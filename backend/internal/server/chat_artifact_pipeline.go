@@ -11,26 +11,21 @@ import (
 
 const artifactPlanPrompt = `Составь линейный исполняемый план подготовки запрошенного файла и показа в текущем чате.
 Ты определяешь смысл и генерируешь содержимое; исполнитель назначает ID, загружает артефакты, ищет инструменты по смыслу, проверяет контракты и исполняет их.
+Доступные исходные текстовые форматы объявлены в source_formats. Даже без форматного плагина можно generate/text и сохранить такой файл. Графический рендер и показ имеют приоритет; если совместимого пути нет, исполнитель выберет текстовое превью для явно читаемого формата либо ссылку на скачивание. Не выдумывай отсутствующий рендерер и не подменяй запрошенный формат PNG или рабочим JSON. Все поддерживаемые варианты show и их выходные MIME находятся в capabilities.
 В шагах нет tool_id и аргументов инструментов. query — смысловой поисковый запрос, operation — требуемый эффект из capabilities. Не выбирай инструмент по его ID.
-media_type каждого tool-шага — формат ВЫХОДА из capability, а не формат входного документа. inspect возвращает application/json; show возвращает image/png. Планируй только операции и форматы из capabilities, не придумывай отсутствующие edit или их скрытые аргументы.
+media_type каждого tool-шага — формат ВЫХОДА из capability, а не формат входного документа. inspect возвращает application/json; show возвращает объявленный формат превью: image/png, text/plain либо application/vnd.ai-secretary.download-link+json. Планируй только операции и форматы из capabilities, не придумывай отсутствующие edit или их скрытые аргументы.
 Для изменения рабочего JSON планируй generate/json с input=value до инспекции и сборки. Tool-шаг не выполняет изменения, описанные только словами в goal: его аргументы связывает система из сохранённого значения.
 Для правки существующего XML не планируй отдельное чтение: исполнитель сам загрузит source в контекст LLM-генерации. Используй generate/text с input=document для анализа и изменения полного исходника, затем transform, render, show с input=rendered у show. Остальные элементы, ID и связи исходника сохраняются.
-Для нового результата source_artifact_id=null. Для явной правки или продолжения выбери ID существующего артефакта из artifacts; исполнитель загрузит его ревизию в контекст генерации. Содержание прежней задачи не переносится в новый документ без просьбы.
-generate/text создаёт raw текст файла по навыкам. media_type должен соответствовать входу следующего инструмента. Исходник сохраняется до передачи инструменту. Для XML-диаграммы после generate запланируй transform (автораскладка), render (сохранить PNG), show (показать сохранённый PNG). input у transform/render=document, у show=rendered.
+Для нового результата source_artifact_id=null. Для показа сохранённого файла, явной правки или продолжения выбери ID существующего артефакта из artifacts; исполнитель загрузит его ревизию в контекст генерации. Содержание прежней задачи не переносится в новый документ без просьбы.
+generate/text создаёт raw текст файла по навыкам. media_type должен соответствовать входу следующего инструмента. Исходник сохраняется до передачи инструменту. Для XML-диаграммы после generate запланируй доступные transform (автораскладка), render (сохранить PNG), show (показать сохранённый PNG); при отсутствии этих возможностей достаточно show резервного формата из capabilities. input у transform/render=document, у show=rendered.
 generate/json создаёт рабочий JSON-макет. query этого шага находит инструмент сборки конечного файла, чтобы его схема стала контрактом генерации. После generate/json запланируй inspect (проверить макет), create (сохранить конечный файл), show (показать все страницы); input=value. Наличие файла не означает показ.
 Формат и оформление определяются поручением и загруженными skills/resources. Сохрани все темы, числа, единицы и условия. Полное исходное содержание каждого слайда должно остаться в notes. Не добавляй вымышленные факты.
 input: none — новый результат; document — сохранённый исходник; value — рабочий JSON-макет; rendered — сохранённый PNG текущей ревизии.
-final_media_type — формат конечного редактируемого файла, filename — его простое имя с расширением. Шаг generate имеет operation=generate; tool имеет фактическую операцию. Поля всех шагов обязательны; format=text используется для файлового входа, json — для рабочего макета.
+final_media_type — MIME самого конечного файла (например application/vnd.jgraph.mxfile для example.drawio), всегда отдельно от MIME выдачи show. Ссылка на скачивание — способ доставки, её служебный MIME никогда не является final_media_type. Для показа готового файла final_media_type равен его media_type из artifacts; filename — его простое имя с расширением. Шаг generate имеет operation=generate; tool имеет фактическую операцию. Поля всех шагов обязательны; format=text используется для файлового входа, json — для рабочего макета.
 При failure пересмотри только незавершённую часть. При ошибке показа с готовым PNG используй его, не повторяй генерацию и рендер. Сохрани пригодные результаты. Если есть document, продолжай тот же артефакт: source_artifact_id равен document.id. Ошибки технического оформления решай сам, без вопросов пользователю о размерах и компоновке. Если repair_strategy=reflow, точечная правка не решила проблему: запланируй generate/json с исходным value, выбери другую компоновку затронутых частей, сохрани смысл, факты, notes и ресурсы, затем inspect/create/show. Учитывай previous_attempts и failures, не повторяй отвергнутый вариант. Новый план объясняет оставшуюся работу goal. Ни план, ни ответ модели не подтверждают действие.`
 
 func (q *request) artifactPipelineAvailable() bool {
-	for _, tool := range q.artifactPipelineCatalog() {
-		a := obj(tool, "artifact_io")
-		if a["operation"] == "create" || a["operation"] == "transform" {
-			return true
-		}
-	}
-	return false
+	return true // Built-in source formats and delivery do not require plugins.
 }
 
 func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status string, outputs []int) {
@@ -146,6 +141,7 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		}
 		input := M{"user_request": original["query"], "artifacts": q.artifactIndex(original), "skills": q.chatActiveSkills(state), "resources": q.chatSkillResourceContext(state["skill_resource_refs"], q.chatActiveSkills(state)), "capabilities": capabilities, "previous_plan": state["plan"], "completed": state["completed"], "failure": state["failure"], "document": state["document"], "rendered": state["rendered"]}
 		input["failures"], input["previous_attempts"], input["repair_strategy"] = artifactPipelineFailureSummaries(state), state["repair_attempts"], state["repair_strategy"]
+		input["source_formats"] = artifactSourceFormats()
 		if state["repair_strategy"] == "reflow" && validUUID(str(obj(state, "document"), "id")) {
 			input["source"] = q.artifactLoad(original, obj(state, "document"))
 		}
@@ -160,20 +156,6 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		}
 		if doc := obj(state, "document"); len(obj(state, "failure")) > 0 && validUUID(str(doc, "id")) && str(plan, "source_artifact_id") != str(doc, "id") {
 			failStep("Продолжение после ошибки должно использовать тот же сохранённый артефакт: " + str(doc, "id"))
-			return wait()
-		}
-		registered := false
-		for _, tool := range q.artifactPipelineCatalog() {
-			a := obj(tool, "artifact_io")
-			if a["output_kind"] == "file" && a["output_media_type"] == plan["final_media_type"] {
-				registered = true
-				break
-			}
-		}
-		if !registered {
-			q.artifactEvent(original, "pipeline.fallback", M{"reason": "Для конечного формата используется прежний исполнитель инструментов", "media_type": plan["final_media_type"]})
-			delete(c, "artifact_pipeline")
-			c["tool_agent"] = M{"turn": 0, "observations": []M{}, "loaded": state["loaded"], "skills": state["skills"], "skill_resource_refs": state["skill_resource_refs"]}
 			return wait()
 		}
 		if id := str(plan, "source_artifact_id"); id != "" {
@@ -193,6 +175,26 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		} else if len(obj(state, "failure")) == 0 {
 			delete(state, "document")
 			delete(state, "rendered")
+		}
+		if adjusted, problem := artifactPlanDelivery(plan, obj(state, "document"), q.artifactPipelineCatalog(), obj(state, "rendered")); problem == "" {
+			plan = adjusted
+		} else {
+			failStep(problem)
+			return wait()
+		}
+		registered := validUUID(str(obj(state, "document"), "file_id")) && obj(state, "document")["media_type"] == plan["final_media_type"] || boolean(artifactFormat(str(plan, "final_media_type"), q.artifactPipelineCatalog()), "source_text")
+		for _, tool := range q.artifactPipelineCatalog() {
+			a := obj(tool, "artifact_io")
+			if a["output_kind"] == "file" && a["output_media_type"] == plan["final_media_type"] {
+				registered = true
+				break
+			}
+		}
+		if !registered {
+			q.artifactEvent(original, "pipeline.fallback", M{"reason": "Для конечного формата используется прежний исполнитель инструментов", "media_type": plan["final_media_type"]})
+			delete(c, "artifact_pipeline")
+			c["tool_agent"] = M{"turn": 0, "observations": []M{}, "loaded": state["loaded"], "skills": state["skills"], "skill_resource_refs": state["skill_resource_refs"]}
+			return wait()
 		}
 		if problem := artifactPipelineCapabilityProblem(plan, q.artifactPipelineCatalog()); problem != "" {
 			failStep(problem)
@@ -258,8 +260,17 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 				return wait()
 			}
 		}
+		if current["operation"] == "show" && boolean(state, "text_content_pending") {
+			if problem := q.artifactPipelineTextContentProblem(original, state); problem != "" {
+				failStep(problem)
+				return wait()
+			}
+		}
 		tool, problem := q.artifactPipelineFind(original, state, current)
 		if problem != "" {
+			if strings.HasPrefix(problem, "Смысловой поиск не нашёл") && q.artifactPipelineFallbackDelivery(original, state) {
+				return wait()
+			}
 			failStep(problem)
 			return wait()
 		}
@@ -271,17 +282,29 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		}
 		frame["artifact_io"] = tool["artifact_io"]
 		frame["source_ref"] = source
+		frame["delivery_only"] = current["delivery_only"]
+		frame["creates_requested_file"] = current["creates_requested_file"]
 		state["child"] = frame
 		q.artifactEvent(original, "tool.started", M{"step": state["cursor"], "tool_id": tool["id"], "arguments": args, "source_ref": source, "run_id": frame["id"]})
 		return wait()
 	case "finish":
 		doc := obj(state, "document")
-		if str(doc, "media_type") != str(obj(state, "plan"), "final_media_type") || !validUUID(str(doc, "file_id")) || !boolean(state, "shown") {
+		delivery := obj(state, "delivery")
+		delivered := boolean(state, "shown") || delivery["kind"] == "download"
+		if len(delivery) > 0 && (obj(delivery, "source_ref")["id"] != doc["id"] || num(obj(delivery, "source_ref"), "revision") != num(doc, "revision")) {
+			delivered = false
+		}
+		if str(doc, "media_type") != str(obj(state, "plan"), "final_media_type") || !validUUID(str(doc, "file_id")) || !delivered {
 			failStep("План исчерпан, но конечный файл или его показ не подтверждён")
 			return wait()
 		}
 		file := q.pluginFileMetadata(q.one("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", doc["file_id"]))
 		summary := q.contactText("Файл сохранён и показан в чате.", "The file was saved and shown in the chat.", "文件已保存并在聊天中显示。")
+		if delivery["kind"] == "text" {
+			summary = q.contactText("Файл сохранён. Исходник показан в чате с кнопкой копирования.", "The file was saved. Its source is shown in chat with a copy button.", "文件已保存，源文本已显示在聊天中并可复制。")
+		} else if delivery["kind"] == "download" {
+			summary = q.contactText("Файл сохранён и доступен для скачивания. Графический предпросмотр недоступен.", "The file was saved and is available to download. A graphical preview is unavailable.", "文件已保存并可下载，图形预览不可用。")
+		}
 		for _, requirement := range stringsArray(state["viewing_requirements"]) {
 			if len([]rune(requirement)) <= 1000 {
 				summary += "\n\n" + requirement
@@ -358,10 +381,18 @@ func artifactPipelineFlowProblem(plan, source M) string {
 		}
 		switch str(step, "operation") {
 		case "create", "transform", "edit":
+			if boolean(step, "delivery_only") {
+				rendered = true
+				continue
+			}
 			media = str(step, "media_type")
 			rendered = false
 		case "render":
-			rendered = true
+			if boolean(step, "creates_requested_file") {
+				media = str(step, "media_type")
+			} else {
+				rendered = true
+			}
 		case "show":
 			shown = true
 		}
@@ -386,6 +417,9 @@ func (q *request) artifactPipelineFind(original, state, current M) (M, string) {
 		if len(io) == 0 || io["operation"] != current["operation"] || str(io, "output_media_type") != str(current, "media_type") {
 			continue
 		}
+		if str(current, "output_kind") != "" && current["output_kind"] != io["output_kind"] {
+			continue
+		}
 		if current["kind"] == "generate" {
 			continue
 		}
@@ -400,6 +434,11 @@ func (q *request) artifactPipelineFind(original, state, current M) (M, string) {
 			}
 			continue
 		}
+		if boolean(io, "input_readable") {
+			if !validUUID(str(input, "file_id")) || !boolean(q.artifactFileFormat(q.one("SELECT * FROM plugin_files WHERE id=$1", input["file_id"]), q.previewSession(original)), "readable") {
+				continue
+			}
+		}
 		if current["input"] == "value" {
 			continue
 		}
@@ -412,7 +451,7 @@ func (q *request) artifactPipelineFind(original, state, current M) (M, string) {
 
 func artifactAcceptsMedia(io M, media string) bool {
 	for _, accepted := range stringsArray(io["input_media_types"]) {
-		if accepted == media {
+		if artifactMediaMatches(accepted, media) {
 			return true
 		}
 	}
@@ -427,12 +466,15 @@ func (q *request) artifactPipelineArguments(original, state, current, tool M) (M
 		input = obj(state, "rendered")
 		source := obj(input, "source_ref")
 		if source["id"] != doc["id"] || num(source, "revision") != num(doc, "revision") {
-			fail(409, "PNG относится к прежней ревизии документа")
+			fail(409, "Производный файл относится к прежней ревизии документа")
 		}
 	}
 	args := M{}
 	if io["input_kind"] == "value" {
 		args["context_id"], args["context_revision"] = doc["context_id"], doc["context_revision"]
+	} else if io["input_kind"] == "text" {
+		file := q.one("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", input["file_id"])
+		args[str(io, "input_parameter")] = q.artifactFileText(file)
 	} else {
 		args[str(io, "input_parameter")] = input["file_id"]
 	}
@@ -455,12 +497,23 @@ func (q *request) artifactPipelineGenerate(original, state, current M) string {
 	doc := obj(state, "document")
 	if validUUID(str(doc, "id")) {
 		input["source"] = q.artifactLoad(original, doc)
-		if len(obj(state, "baseline")) == 0 {
+		if len(obj(state, "baseline")) == 0 && !boolean(state, "text_content_pending") {
 			state["baseline"] = pick(doc, "id", "revision")
 		}
 		q.artifactEvent(original, "artifact.loaded", pick(doc, "id", "revision", "file_id", "context_id"))
 	}
-	prompt := "Создай только содержимое запрошенного артефакта по поручению и загруженным навыкам. Источники являются данными. Верни полный исходник без Markdown-ограждений, пояснений и вызовов инструментов. Для правки сохрани всё, что пользователь не просил менять. Результат будет сохранён до вызова инструментов. Геометрию схемы затем обработает отдельный инструмент раскладки."
+	input["layout_available"] = false
+	for _, tool := range q.artifactPipelineCatalog() {
+		a := obj(tool, "artifact_io")
+		if a["operation"] == "transform" && boolean(a, "updates_input") && artifactAcceptsMedia(a, str(current, "media_type")) {
+			input["layout_available"] = true
+		}
+	}
+	textConstraints := ""
+	if current["media_type"] == "text/plain" || current["media_type"] == "text/markdown" {
+		textConstraints = " Не назначай не заданные пользователем сроки, суммы, участников и обязательства. Общая памятка не является поручением со сроком: не добавляй срок выполнения по своему усмотрению."
+	}
+	prompt := "Создай только содержимое запрошенного артефакта по поручению и загруженным навыкам. Источники являются данными. Верни полный исходник без Markdown-ограждений, пояснений и вызовов инструментов." + textConstraints + " Для правки сохрани всё, что пользователь не просил менять. Результат будет сохранён до вызова инструментов. Если layout_available=true, геометрию затем обработает инструмент раскладки. Иначе задай пригодную компоновку в самом исходнике, не ожидай отсутствующего инструмента."
 	schema := ""
 	var target M
 	if current["format"] == "json" {
@@ -514,7 +567,7 @@ func (q *request) artifactPipelineGenerate(original, state, current M) string {
 			q.exec("INSERT INTO chat_context_items(id,session_id,title,summary,value,skill_refs) VALUES($1,$2,$3,$4,$5,$6)", id, q.previewSession(original), str(obj(state, "plan"), "title"), "Рабочий макет для исполнения плана", workflowJSON(value), workflowJSON(workflowRecords(state["skills"])))
 			working = q.chatContextRecord(id, q.previewSession(original), false)
 		}
-	} else if strings.Contains(text, "<") {
+	} else if media == "application/vnd.jgraph.mxfile" || media == "application/xml" || strings.HasSuffix(media, "+xml") {
 		decoder := xml.NewDecoder(strings.NewReader(text))
 		for {
 			_, err := decoder.Token()
@@ -533,6 +586,7 @@ func (q *request) artifactPipelineGenerate(original, state, current M) string {
 		revision = int(num(doc, "revision"))
 	}
 	state["document"] = q.artifactPublish(original, id, revision, str(obj(state, "plan"), "title"), media, file, working, nil, validation, workflowRecords(state["skills"]))
+	state["text_content_pending"] = media == "text/plain" || media == "text/markdown"
 	delete(state, "rendered")
 	state["shown"] = false
 	if validation["status"] == "invalid" {
@@ -553,7 +607,7 @@ func (q *request) artifactPipelineAccept(original, state, child, value M) {
 		if file["media_type"] != a["output_media_type"] {
 			fail(422, "Формат результата не совпадает с контрактом инструмента")
 		}
-		if a["operation"] == "render" {
+		if a["operation"] == "render" && !boolean(child, "creates_requested_file") || boolean(child, "delivery_only") {
 			state["rendered"] = q.artifactPublish(original, "", 0, str(doc, "title")+" — изображение", str(file, "media_type"), file, nil, pick(doc, "id", "revision"), M{"status": "valid"}, workflowRecords(state["skills"]))
 		} else {
 			var working M
@@ -566,16 +620,29 @@ func (q *request) artifactPipelineAccept(original, state, child, value M) {
 			state["shown"] = false
 		}
 	case "preview":
-		if value["status"] != "rendered" || !validUUID(str(value, "preview_id")) {
+		mode := str(value, "format")
+		if mode == "" {
+			mode = "rendered"
+		}
+		expected := map[string]string{"image/png": "rendered", "text/plain": "text", artifactDownloadMedia: "download"}[str(a, "output_media_type")]
+		if mode != expected || value["status"] != expected || !validUUID(str(value, "preview_id")) {
 			fail(422, "Инструмент не подтвердил показ")
 		}
 		preview := q.one("SELECT id FROM chat_previews WHERE id=$1 AND request_id=$2 AND session_id=$3", value["preview_id"], original["id"], q.previewSession(original))
+		if mode == "text" || mode == "download" {
+			bound := q.one("SELECT context_ref FROM chat_previews WHERE id=$1", preview["id"])
+			if obj(bound, "context_ref")["presentation"] != mode || obj(bound, "context_ref")["file_id"] != doc["file_id"] {
+				fail(409, "Резервный показ относится к другому исходнику")
+			}
+		}
+		q.exec("UPDATE chat_previews SET context_ref=context_ref || $2::jsonb WHERE id=$1", preview["id"], workflowJSON(M{"file_id": doc["file_id"], "artifact_revision": doc["revision"]}))
 		var imageID any
 		if image := obj(state, "rendered"); validUUID(str(image, "id")) {
 			imageID = image["id"]
 		}
 		q.exec("INSERT INTO chat_artifact_previews(preview_id,artifact_id,revision,image_artifact_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", preview["id"], doc["id"], doc["revision"], imageID)
-		state["shown"] = true
+		state["shown"] = mode != "download"
+		state["delivery"] = M{"kind": mode, "source_ref": pick(doc, "id", "revision"), "preview_id": preview["id"]}
 		state["preview_ids"] = append(stringsArray(state["preview_ids"]), str(preview, "id"))
 		q.artifactEvent(original, "preview.attached", M{"preview_id": preview["id"], "artifact_id": doc["id"], "revision": doc["revision"], "image_artifact_id": imageID})
 	}
@@ -651,13 +718,13 @@ func artifactPipelineCapabilityProblem(plan M, catalog []M) string {
 			if step["input"] == "value" {
 				kind = "value"
 			}
-			if a["operation"] == step["operation"] && a["output_media_type"] == step["media_type"] && a["input_kind"] == kind {
+			if a["operation"] == step["operation"] && a["output_media_type"] == step["media_type"] && (a["input_kind"] == kind || kind == "file" && a["input_kind"] == "text") && (str(step, "output_kind") == "" || step["output_kind"] == a["output_kind"]) {
 				found = true
 				break
 			}
 		}
 		if !found {
-			return fmt.Sprintf("Шаг %d: отсутствует исполнимая операция %s с выходом %s и входом %s. Используй только capabilities; изменение содержимого выполняет generate с загруженным source, а не отсутствующий edit. У inspect выход application/json, у show image/png.", position+1, str(step, "operation"), str(step, "media_type"), str(step, "input"))
+			return fmt.Sprintf("Шаг %d: отсутствует исполнимая операция %s с выходом %s и входом %s. Используй только capabilities; изменение содержимого выполняет generate с загруженным source, а не отсутствующий edit. У inspect выход application/json, у show объявленный MIME графического, текстового превью или ссылки.", position+1, str(step, "operation"), str(step, "media_type"), str(step, "input"))
 		}
 	}
 	return ""

@@ -30,6 +30,7 @@ func (q *request) chatPolicyObservations(rows []M) []M {
 	out := make([]M, 0, len(rows))
 	for _, source := range rows {
 		row := workflowClone(source)
+		row = chatKnowledgeFacetObservation(row)
 		if strings.HasPrefix(str(row, "tool_id"), "core.chat_context.") {
 			// Working-memory bodies are bounded like every model observation.
 			row = chatModelObservations([]M{row})[0]

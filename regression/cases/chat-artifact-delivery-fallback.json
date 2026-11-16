@@ -1,0 +1,15 @@
+{
+  "id": "chat-artifact-delivery-fallback",
+  "kind": "chat_artifact_delivery_fallback",
+  "status": "implemented",
+  "condition": "A fictional chat has a saved diagram. Compatible renderers may be installed or absent. Mermaid and PlantUML sources are explicitly readable; draw.io is an editable file.",
+  "reported_behavior": "A mandatory graphical show step fails when its renderer is absent although the requested source was saved.",
+  "expected_behavior": "Use semantic tool discovery constrained by input/output contracts. Prefer compatible rendering, otherwise show a literal readable source with exact copy or provide the original download. Reuse the saved file and revision without regenerating it.",
+  "checks": [
+    "TestArtifactDeliveryPrefersTypedRenderPath",
+    "TestArtifactDeliveryReadableAndDownloadFallbacks",
+    "TestArtifactDeliveryCannotSubstituteWorkingJSONForRequestedFile",
+    "TestCoreFallbackPresentationStoresScopedSource",
+    "TestCoreFallbackPresentationRejectsInvalidTextAndForeignFiles"
+  ]
+}

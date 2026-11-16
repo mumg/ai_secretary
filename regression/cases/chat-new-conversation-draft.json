@@ -1,0 +1,9 @@
+{
+  "id": "chat-new-conversation-draft",
+  "kind": "chat_new_conversation_draft",
+  "status": "implemented",
+  "condition": "A business user clicks New chat and immediately pastes a fictional request while the server is still creating the conversation.",
+  "reported_behavior": "The composer accepts the text before the destination is ready, then clears it when creation completes. The Send click produces no request or can target the old conversation.",
+  "expected_behavior": "Keep the composer read-only and sending unavailable while the new conversation is being created. On success, enable input for the new conversation; on failure, restore input with the previous draft intact. Never submit into an old conversation during the transition.",
+  "checks": ["new conversation locks the composer until creation succeeds or fails"]
+}

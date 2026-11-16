@@ -18,6 +18,9 @@ func (q *request) chatDecisionProgress(original, agent M, phase string) string {
 		}
 	}
 	if problem := str(agent, "last_problem"); problem != "" {
+		if problem == chatRejectedReadBatchProblem {
+			return q.contactText("Готовлю шаг: ", "Preparing the step: ", "正在准备步骤：") + bounded(str(agent, "current_step"), 240)
+		}
 		if problem == q.chatToolSearchNoNewProblem() {
 			return q.contactText("Поиск завершён. Готовлю следующий шаг: ", "Search complete. Preparing the next step: ", "搜索完成。正在准备下一步：") + bounded(str(agent, "current_step"), 240)
 		}

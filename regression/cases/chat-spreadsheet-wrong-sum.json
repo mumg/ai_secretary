@@ -1,0 +1,9 @@
+{
+  "id": "chat-spreadsheet-wrong-sum",
+  "kind": "chat_spreadsheet_wrong_sum",
+  "status": "implemented",
+  "condition": "A fictional budget spreadsheet has three amounts: 731, 1189 and 2080. The user asks for their sum and the last row's quantity.",
+  "reported_behavior": "The chat reads all three amounts correctly but reports 731 + 1189 + 2080 = 3000, and the LLM completion review accepts the wrong total.",
+  "expected_behavior": "Reject a mathematically wrong explicit integer sum independently of LLM agreement. Return the exact sum to the executor for internal correction. Keep the source figures and answer 4000 without technical instructions from the user.",
+  "checks": ["TestChatFinalIntegerSumCannotPassWithWrongResult"]
+}

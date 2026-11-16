@@ -1,5 +1,7 @@
 package server
 
+import "strings"
+
 // planning: no accepted plan (or new chat input requires one); execution: the
 // cursor points to a step; assessment: a batch is verified or legacy steps are complete.
 func chatPipelinePhase(agent M) string {
@@ -7,6 +9,9 @@ func chatPipelinePhase(agent M) string {
 		return "planning"
 	}
 	if boolean(agent, "batch_assessment_ready") {
+		return "assessment"
+	}
+	if chatLegacyMarkdownReplyAssessment(agent) {
 		return "assessment"
 	}
 	if state := obj(agent, "execution_plan"); len(state) > 0 {
@@ -58,5 +63,56 @@ func chatPipelinePrompt(phase string, input ...M) string {
 			}
 		}
 	}
+	if feedback := obj(selected, "completion_feedback"); len(feedback) > 0 && feedback["valid"] == false {
+		if phase == "assessment" {
+			lead = "Предыдущий итоговый ответ отклонён проверкой: цель пока не подтверждена, даже если курсор плана исчерпан. Замечания находятся в completion_feedback. Готовые результаты сохраняются. Для недостающих источников используй prepare_context, для недостающих правил prepare_skills; такое чтение не требует нового плана. Для оставшихся предметных действий верни plan с replan_reason и только недостающей работой. Если замечание касается лишь формулировки и факты уже подтверждены, исправь answer. Не повторяй неподтверждённый ответ и не считай старое усечение препятствием после полного чтения того же источника. Для подтверждённого внешнего препятствия допустим blocked."
+		} else {
+			lead += "\nУчти completion_feedback: исправь замечания предыдущей итоговой проверки по фактическим данным; готовые действия не повторяй."
+		}
+	}
+	if boolean(selected, "requires_complete_sources") {
+		lead += "\nrequires_complete_sources=true: пользователь просит исчерпывающую сводку по источникам. Сначала установи полный перечень нужных объектов/источников, затем собери требуемые сведения для каждого. Ранжированная подборка фрагментов не завершает поручение. Используй доступное чтение и исследование; сохраняй подтверждённые результаты, указывай неизвестные значения без выдумывания."
+	}
+	if phase == "assessment" && chatLegacyMarkdownReplyStep(chatExecutionPlanCurrent(obj(selected, "execution_plan"))) {
+		lead += "\nОставшийся шаг старого плана описывает только текстовую Markdown-таблицу в этом чате. Подготовь саму таблицу в answer сейчас: ядро покажет её после итоговой проверки. Для обычной сводки по продуктам используй одну строку на продукт, перечисли все разные технологии и версии внутри неё, а источники назови кратко по уровням; отдельные строки для каждой технологии и подробные ID контейнеров нужны только по явной просьбе пользователя. Не требуй прежней публикации этого же ответа и не проверяй его отсутствие пустым батчем. Если фактов не хватает, дочитай их через prepare_context или запланируй только недостающие предметные действия."
+	}
+	if chatHasFacetEvidence(workflowRecords(selected["observations"])) {
+		lead += "\n" + chatFacetValueSetInstruction + " Проверяй цепочки страниц по arguments.offset, source_page и next_offset с теми же фильтрами от offset=0 до next_offset=null. Старый ненулевой next_offset не означает пропуск, если соответствующая следующая страница уже есть в observations. Полную закрытую цепочку не обходи заново из-за прежнего замечания проверки. В пользовательском ответе описывай покрытие числами продуктов или объектов; не показывай служебные параметры пагинации, run_id и внутренние ссылки вызовов."
+	}
 	return lead + "\n" + chatPlannerRules(selected)
+}
+
+// Compatibility for old accepted plans that made the core's plain chat reply
+// a tool step. Files, previews and external delivery remain subject actions.
+func chatLegacyMarkdownReplyStep(step M) bool {
+	text := strings.ToLower(str(step, "title") + " " + str(step, "expected_result"))
+	chat := strings.Contains(text, "в чате") || strings.Contains(text, "in chat") || strings.Contains(text, "聊天")
+	table := strings.Contains(text, "таблиц") || strings.Contains(text, "table") || strings.Contains(text, "表格")
+	if !chat || !table || !strings.Contains(text, "markdown") {
+		return false
+	}
+	for _, external := range []string{"файл", "file", ".md", "pptx", "xlsx", "pdf", "предпросмотр", "preview", "скачив", "download", "drawio", "draw.io", "slack", "telegram", "teams", "письм", "email", "文件", "预览"} {
+		if strings.Contains(text, external) {
+			return false
+		}
+	}
+	return true
+}
+
+func chatLegacyMarkdownReplyAssessment(agent M) bool {
+	state := obj(agent, "execution_plan")
+	steps := workflowRecords(state["steps"])
+	cursor := int(num(state, "cursor"))
+	if len(steps) == 0 || cursor != len(steps)-1 || !chatLegacyMarkdownReplyStep(steps[cursor]) || len(obj(agent, "step_batch")) > 0 || len(workflowRecords(agent["children"])) > 0 || boolean(agent, "batch_verification_due") || chatBatchVerificationDue(agent) {
+		return false
+	}
+	if cursor > 0 && (!boolean(obj(agent, "verified_batch_checkpoint"), "verified") || len(workflowRecords(state["completed"])) < cursor) {
+		return false
+	}
+	for _, observation := range workflowRecords(agent["observations"]) {
+		if observation["execution_step_id"] == steps[cursor]["id"] && str(observation, "tool_id") != "" {
+			return false
+		}
+	}
+	return true
 }

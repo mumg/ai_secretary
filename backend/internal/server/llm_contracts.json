@@ -1273,6 +1273,10 @@
             "type": "string",
             "maxLength": 110
           }
+        },
+        "requires_complete_sources": {
+          "type": "boolean",
+          "description": "Нужен полный перечень, исчерпывающая сводка или сопоставление по всем объектам/источникам: краткие ранжированные фрагменты не могут завершить поручение."
         }
       }
     },
@@ -3081,7 +3085,8 @@
               "const": "answer"
             },
             "answer": {
-              "type": "string"
+              "type": "string",
+              "description": "Пользовательский деловой результат. Без явного запроса не выводи служебные поля, cursor/offset, text_complete, truncated, ref/run_id и имена внутренних инструментов. Доказательства для проверки помещай в completion.basis, а не в ответ пользователю."
             },
             "completion": {
               "type": "object",
@@ -3507,7 +3512,8 @@
               "const": "answer"
             },
             "answer": {
-              "type": "string"
+              "type": "string",
+              "description": "Пользовательский деловой результат. Без явного запроса не выводи служебные поля, cursor/offset, text_complete, truncated, ref/run_id и имена внутренних инструментов. Доказательства для проверки помещай в completion.basis, а не в ответ пользователю."
             },
             "completion": {
               "type": "object",

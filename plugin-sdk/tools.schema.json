@@ -161,7 +161,8 @@
         "input_kind": {
           "enum": [
             "file",
-            "value"
+            "value",
+            "text"
           ]
         },
         "input_media_types": {
@@ -189,13 +190,24 @@
         "output_media_type": {
           "type": "string",
           "minLength": 3,
-          "maxLength": 200
+          "maxLength": 200,
+          "pattern": "^[^*]+/[^*]+$"
         },
         "updates_input": {
           "type": "boolean"
         },
         "result_schema": {
           "type": "object"
+        },
+        "output_readable": {
+          "type": "boolean"
+        },
+        "output_language": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,32}$"
+        },
+        "input_readable": {
+          "type": "boolean"
         }
       }
     }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,7 @@ func TestLiveArtifactApplicationJourneys(t *testing.T) {
 	s := artifactApplicationServer(t)
 	session := journeySession(t, s)
 	var diagram M
+	var diagramSource string
 	for _, test := range []struct {
 		name, query, skill, extension string
 		pages                         int
@@ -111,6 +113,16 @@ func TestLiveArtifactApplicationJourneys(t *testing.T) {
 				data := q.pluginFileReadBytes(files[0])
 				if test.name == "c4_drawio_edit" && !strings.Contains(string(data), "Учебный интернет-магазин") {
 					t.Fatal("requested edit missing")
+				}
+				if test.name == "c4_drawio_edit" {
+					beforeIDs, beforeEdges := artifactXMLIdentity(t, diagramSource)
+					afterIDs, afterEdges := artifactXMLIdentity(t, string(data))
+					if !reflect.DeepEqual(beforeIDs, afterIDs) || !reflect.DeepEqual(beforeEdges, afterEdges) {
+						t.Fatal("title edit changed unrelated elements or relationships")
+					}
+				}
+				if test.extension == ".drawio" {
+					diagramSource = string(data)
 				}
 				check(os.WriteFile(filepath.Join(os.Getenv("LIVE_LLM_ARTIFACT_DIR"), test.name+test.extension), data, 0600))
 				if test.extension == ".pptx" {

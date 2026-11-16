@@ -4,6 +4,7 @@
   let session=null,serial=0,items=[],loading=false,last='',destroyed=false,mounted=[],refreshQueued=false;
   const selected=new Map();
   const previewStates=new Map();
+  const textStates=new Map();
   let previewQueue=Promise.resolve();
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const icon=body=>`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
@@ -20,9 +21,10 @@
     const version=p.display_revision??p.context_ref?.revision;
     const state=previewStates.get(p.source_file?.id);
     const file=p.source_file;
+    const textState=textStates.get(p.preview_id);
     const previewError=state?.error||(state?.complete&&p.preview_pending?tr('Предпросмотр пока недоступен'):null);
     const pngLink=page?`<a class="preview-save-image" href="${esc(page.image_url)}" download="${esc((page.title||'image').replace(/[\\/:*?"<>|]/g,'_'))}.png">${esc(tr('Сохранить PNG'))}</a>`:'';
-    return `<section class="chat-preview" data-preview-id="${esc(p.preview_id)}" aria-label="${esc(tr('Предпросмотр'))}">
+    return `<section class="chat-preview" data-preview-id="${esc(p.preview_id)}" aria-label="${esc(tr(p.format==='text'?'Текстовое превью':p.format==='download'?'Файл для скачивания':'Предпросмотр'))}">
      <header class="preview-toolbar"><span class="preview-version">${version?`${esc(tr('Версия'))} ${esc(version)}`:''}</span><div class="preview-actions">
       <details class="preview-download"><summary class="preview-icon-button" title="${esc(tr('Сохранить'))}" aria-label="${esc(tr('Сохранить'))}">${saveIcon}</summary><div class="preview-download-menu">
        ${file?`<a href="${esc(file.download_url)}" download="${esc(file.filename)}">${esc(tr('Сохранить исходник'))}</a>`:''}${pngLink}
@@ -30,6 +32,8 @@
       </div></details>
       ${file?.editor?`<button type="button" class="preview-icon-button" data-preview-edit title="${esc(tr('Редактировать'))}" aria-label="${esc(tr('Редактировать'))}">${editIcon}</button>`:''}
      </div></header>
+     ${p.format==='text'?`<div class="preview-text-actions"><span>${esc(p.language||'text')}</span><button type="button" data-preview-copy ${typeof textState?.text==='string'?'':'disabled'}>${esc(tr(textState?.copied?'Скопировано':'Скопировать'))}</button></div>${textState?.error?`<p role="alert">${esc(textState.error)}</p>`:typeof textState?.text==='string'?`<pre class="preview-source"><code>${esc(textState.text)}</code></pre>`:`<p role="status">${esc(tr('Загружаю текст…'))}</p>`}`:''}
+     ${p.format==='download'&&file?`<p class="preview-file-download"><a href="${esc(file.download_url)}" download="${esc(file.filename)}">${esc(tr('Скачать файл'))}: ${esc(file.filename)}</a></p>`:''}
      ${p.preview_pending?`<div class="preview-render-state" role="status" aria-live="polite" ${previewError?'tabindex="0"':''} aria-label="${esc(previewError?tr('Не удалось создать предпросмотр')+': '+previewError:tr('Создание предпросмотра'))}" title="${esc(previewError||tr('Создание предпросмотра'))}">${previewError?`<span class="preview-render-error">${errorIcon}</span>`:`<span class="preview-hourglass">${hourglassIcon}</span>`}</div>`:''}
      ${page?`${pages.length>1?`<div class="preview-pages" role="group" aria-label="${esc(tr('Страницы'))}">
        <button type="button" data-preview-step="-1" aria-label="${esc(tr('Предыдущая страница'))}" ${index===0?'disabled':''}>←</button>
@@ -54,13 +58,22 @@
     host.hidden=true;
    }
   }
-  function selectSession(value){if(value!==session){session=value;serial++;items=[];last='';for(const [id,state] of previewStates)if(!state.loading)previewStates.delete(id);render();}}
+  function selectSession(value){if(value!==session){session=value;serial++;items=[];last='';textStates.clear();for(const [id,state] of previewStates)if(!state.loading)previewStates.delete(id);render();}}
+  async function loadText(item){
+   const current=session,token=serial,state={loading:true};textStates.set(item.preview_id,state);
+   try{const result=await api(item.text_url.replace(/^\/api\/v1/,''));if(destroyed||session!==current||token!==serial)return;
+    if(typeof result.text!=='string')throw Error(tr('Не удалось загрузить текст'));
+    textStates.set(item.preview_id,{text:result.text});
+   }catch(error){if(!destroyed&&session===current&&token===serial)textStates.set(item.preview_id,{error:tr('Не удалось загрузить текст')});}
+   finally{if(!destroyed&&session===current&&token===serial)render();}
+  }
   async function refresh(value=session){
    if(destroyed)return;selectSession(value);
    if(!session||loading||!isVisible())return;
    const token=serial,current=session;loading=true;
    try{const response=await api(`/chat/sessions/${encodeURIComponent(current)}/previews`);if(token!==serial||current!==session)return;
     const next=response.items||[],key=JSON.stringify(next);if(key!==last){items=next;last=key;render();}
+    for(const item of items)if(item.format==='text'&&item.text_url&&!textStates.has(item.preview_id))void loadText(item);
     for(const item of items)if(item.preview_pending&&item.source_file?.id&&!previewStates.has(item.source_file.id))void generate(item.source_file);
    }catch(e){if(token===serial)onError(e.message||String(e));}finally{loading=false;if(refreshQueued){refreshQueued=false;void refresh();}}
   }
@@ -89,6 +102,17 @@
    return previewQueue;
   }
   const onClick=event=>{
+   const copy=event.target.closest('[data-preview-copy]');
+   if(copy&&!copy.disabled){
+    const id=copy.closest('[data-preview-id]').dataset.previewId,state=textStates.get(id),current=session,token=serial;
+    if(typeof state?.text==='string'){
+     copy.disabled=true;
+     void Promise.resolve().then(()=>root.navigator.clipboard.writeText(state.text)).then(()=>{
+      if(!destroyed&&session===current&&serial===token){state.copied=true;render();}
+     }).catch(error=>{if(!destroyed&&session===current&&serial===token){onError(tr('Не удалось скопировать текст'));render();}});
+    }
+    return;
+   }
    const edit=event.target.closest('[data-preview-edit]');
    if(edit){
     const file=items.find(p=>p.preview_id===edit.closest('[data-preview-id]').dataset.previewId)?.source_file;

@@ -50,5 +50,33 @@
   "artifact-presentation-repair": {
     "tags": "live_llm",
     "run": "^TestLiveArtifactPresentationRepairsLayoutWithoutUserGuidance$"
+  },
+  "artifact-delivery": {
+    "tags": "live_llm",
+    "run": "^TestLiveArtifactDeliveryFallbacks$"
+  },
+  "artifact-delivery-create": {
+    "tags": "live_llm",
+    "run": "^TestLiveArtifactDeliveryCreation$"
+  },
+  "memory-coverage": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatMemoryCoverage(Repair|FromRequest)$"
+  },
+  "user-journeys": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatUserJourneys$"
+  },
+  "business-acceptance": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatBusinessAcceptance$"
+  },
+  "context-budget": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatContextPreparationBudgetReplay$"
+  },
+  "source-pagination": {
+    "tags": "live_llm",
+    "run": "^TestLive(SourceEnumerationPaginationReview|TechnologyInventoryIntent)$"
   }
 }

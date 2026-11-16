@@ -1,5 +1,10 @@
 package server
 
+import (
+	"path"
+	"strings"
+)
+
 const chatSkillPreparationPrompt = `Ядерные функции чтения навыков известны всегда, независимо от выборки tools и наличия совпадений в available_skills. Не ищи их через core.tools.search: он ищет контракты инструментов по arguments.query, а не читает навыки по skill_id.
 Подходящая методика обязательна до плана и итогового ответа; prepare_skills — отдельный ядерный канал чтения, а не запрещённое до плана предметное действие.
 Чтение навыка: {action:"prepare_skills",calls:[{tool_id:"core.skills.read",arguments:{skill_id:"ID навыка"}}]}. Если ID уже есть в available_skills или контексте, читай сразу; иначе найди навык через core.skills.search с arguments:{query:"имя или описание",limit:8} в prepare_skills.
@@ -57,6 +62,24 @@ func (q *request) chatSkillResourceContext(refs any, active []M, summary ...bool
 		results = append(results, entry)
 	}
 	return results
+}
+
+// A read receipt proves that a resource was loaded, not what it says. Reviews
+// of claims naming that resource need its actual versioned, previously read
+// range. Other optional method bodies can stay out of the evidence window.
+func (q *request) chatSkillResourceEvidence(refs any, active []M, claims string) []M {
+	entries := q.chatSkillResourceContext(refs, active, true)
+	for i, entry := range entries {
+		name := str(obj(entry, "result"), "path")
+		if entry["status"] != "loaded" || name == "" || (!strings.Contains(claims, name) && !strings.Contains(claims, path.Base(name))) {
+			continue
+		}
+		full := q.chatSkillResourceContext([]M{entry}, active)
+		if len(full) == 1 {
+			entries[i] = full[0]
+		}
+	}
+	return entries
 }
 
 func (q *request) chatPrepareSkillCall(call, agent, original M) (result M, problem string) {

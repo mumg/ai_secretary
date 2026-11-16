@@ -16,18 +16,24 @@ type artifactIO struct {
 	OutputMediaType string   `json:"output_media_type"`
 	UpdatesInput    bool     `json:"updates_input"`
 	ResultSchema    M        `json:"result_schema,omitempty"`
+	OutputReadable  bool     `json:"output_readable,omitempty"`
+	OutputLanguage  string   `json:"output_language,omitempty"`
+	InputReadable   bool     `json:"input_readable,omitempty"`
 }
 
 func artifactIOSchema() M {
 	return toolObject(M{
 		"operation":         M{"type": "string", "enum": []string{"create", "transform", "render", "show", "inspect", "edit"}},
-		"input_kind":        M{"type": "string", "enum": []string{"file", "value"}},
+		"input_kind":        M{"type": "string", "enum": []string{"file", "value", "text"}},
 		"input_media_types": M{"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": M{"type": "string", "minLength": 3, "maxLength": 200}},
 		"input_parameter":   M{"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
 		"output_kind":       M{"type": "string", "enum": []string{"file", "preview", "inspection"}},
-		"output_media_type": M{"type": "string", "minLength": 3, "maxLength": 200},
+		"output_media_type": M{"type": "string", "minLength": 3, "maxLength": 200, "pattern": "^[^*]+/[^*]+$"},
 		"updates_input":     M{"type": "boolean"},
 		"result_schema":     M{"type": "object"},
+		"output_readable":   M{"type": "boolean"},
+		"output_language":   M{"type": "string", "pattern": "^[a-z0-9_-]{1,32}$"},
+		"input_readable":    M{"type": "boolean"},
 	}, "operation", "input_kind", "input_media_types", "output_kind", "output_media_type", "updates_input")
 }
 
@@ -40,7 +46,7 @@ func validArtifactIO(value *artifactIO, input M, binary bool, preview string) bo
 	if json.Unmarshal(checkJSON, &data) != nil || !workflowValidateSchema(artifactIOSchema(), data) {
 		return false
 	}
-	if value.InputKind == "file" {
+	if value.InputKind == "file" || value.InputKind == "text" {
 		if value.InputParameter == "" || str(obj(obj(input, "properties"), value.InputParameter), "type") != "string" {
 			return false
 		}
@@ -51,6 +57,12 @@ func validArtifactIO(value *artifactIO, input M, binary bool, preview string) bo
 		return false
 	}
 	if value.UpdatesInput && (value.OutputKind != "file" || value.InputKind != "file") {
+		return false
+	}
+	if value.OutputKind == "preview" && (preview == "pages" || preview == "slides") && value.OutputMediaType != "image/png" {
+		return false
+	}
+	if value.OutputReadable && value.OutputKind != "file" || value.OutputLanguage != "" && !value.OutputReadable || value.InputReadable && value.InputKind == "value" {
 		return false
 	}
 	if len(value.ResultSchema) > 0 {

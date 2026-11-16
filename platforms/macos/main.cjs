@@ -209,6 +209,7 @@ else {
           void recordStartup('progress', { message: text }); void status(text);
         } });
     Menu.setApplicationMenu(null);
+    require('./context-menu.cjs').installContextMenu(app, Menu, BrowserWindow, tr);
     if (process.platform === 'darwin') {
       // macOS normally dispatches these shortcuts through the application menu.
       app.on('web-contents-created', (_event, contents) => contents.on('before-input-event', (event, input) => {

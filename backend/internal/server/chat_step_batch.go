@@ -142,6 +142,14 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 	if problem := chatBatchContextDependencyProblem(calls, catalog); problem != "" {
 		return problem
 	}
+	for _, call := range calls {
+		if tool := chatCatalogTool(catalog, str(call, "tool_id")); tool != nil {
+			q.chatSkillArgumentDefaults(workflowRecords(agent["skills"]), obj(tool, "input_schema"), obj(call, "arguments"))
+		}
+	}
+	if problem := chatRejectedReadBatchReplay(M{"execution_step_id": decision["execution_step_id"], "calls": calls}, agent, catalog); problem != "" {
+		return problem
+	}
 	effect := false
 	for _, call := range calls {
 		id := str(call, "tool_id")
@@ -160,10 +168,6 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 	children, runs, invalid := []M{}, []string{}, 0
 	reused := []M{}
 	for i, call := range calls {
-		if tool := chatCatalogTool(catalog, str(call, "tool_id")); tool != nil {
-			// The same defaults the dispatcher applies, so a repeat is recognised.
-			q.chatSkillArgumentDefaults(workflowRecords(agent["skills"]), obj(tool, "input_schema"), obj(call, "arguments"))
-		}
 		if previous := q.chatReusableContextIndex(original, call, seen); previous != nil {
 			reused = append(reused, previous)
 			q.chatActivity(original["id"], key+fmt.Sprint(":reuse:", i), "result_reused", "Использован ранее полученный индекс рабочего контекста", previous)

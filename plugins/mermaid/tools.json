@@ -92,6 +92,18 @@
     ],
     "side_effects": true,
     "idempotent": true,
-    "preview_format": "pages"
+    "preview_format": "pages",
+    "artifact_io": {
+      "operation": "show",
+      "input_kind": "text",
+      "input_parameter": "source",
+      "input_media_types": [
+        "text/vnd.mermaid",
+        "text/x-mermaid"
+      ],
+      "output_kind": "preview",
+      "output_media_type": "image/png",
+      "updates_input": false
+    }
   }
 ]

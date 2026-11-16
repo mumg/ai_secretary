@@ -668,8 +668,91 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatPublicPlannerProgressSurvivesFailedDecision(t)
 				return
 			}
+			if tc.Kind == "chat_exhaustive_source_route" {
+				TestChatExhaustiveSourceIntentCannotUseSnippetOnlyAnswer(t)
+				TestChatSelectedSkillRouteKeepsCompleteSourceScope(t)
+				TestChatAutomaticSkillRouteKeepsCompleteSourceScope(t)
+				return
+			}
+			if tc.Kind == "chat_spreadsheet_wrong_sum" {
+				TestChatFinalIntegerSumCannotPassWithWrongResult(t)
+				return
+			}
+			if tc.Kind == "chat_memo_invented_deadline" {
+				TestArtifactTextRejectsInventedDeadlineAndRechecksRevision(t)
+				return
+			}
+			if tc.Kind == "chat_memory_truncated_card_coverage" {
+				TestChatRejectedCoverageAllowsSourceReadsWithSavedEvidence(t)
+				TestChatCoverageRepairReadsCardAfterRestartAndClearsPendingRepair(t)
+				TestMemorySearchSeparatesEntryPaginationFromOmittedCardText(t)
+				TestMemoryCardReaderReassemblesRequestedCardWithUnicodeCursors(t)
+				TestMemoryCardQueryReportsActualTextCoverageAndMiss(t)
+				TestMemoryCardCoverageMetadataSurvivesOldObservationCompaction(t)
+				return
+			}
+			if tc.Kind == "chat_context_preparation_overflow" {
+				TestChatSourceCoverageClosedChainsAreStructuralFacts(t)
+				TestChatSourceCoverageRejectsGapsAndChangedFilters(t)
+				TestChatSourceCoverageDoesNotProveCardContent(t)
+				TestChatClosedSourcePageViewPreservesFactsAndPendingWork(t)
+				TestGrammarReviewVerdictHasFailureOnlyIssues(t)
+
+				TestChatLegacyEmptyReplyBatchRetiresWithoutVerificationClaim(t)
+				TestChatUnchangedPlanKeepsVerifiedAssessment(t)
+				TestChatLegacyMarkdownReplyIsAssessment(t)
+				TestChatCompletionReviewUsesSourcesInsteadOfPriorBatchVerdicts(t)
+
+				TestChatFacetReadbackIndexKeepsPrimaryFactsAndFreshMetadataRead(t)
+				TestChatFinalFacetMetadataIsCompactBeforeAnyBudgetRefusal(t)
+				TestChatFinalEvidenceKeepsArchivedStepReader(t)
+				TestChatFinalEvidenceExcludesPriorPassedRationale(t)
+				TestChatFacetValueSetRulesFollowSourceEvidence(t)
+				TestLLMInputEstimateCountsPromptInsteadOfTransportEscapes(t)
+				TestChatContextKeepsFacetFactsBeforeAddressableCopies(t)
+				TestChatContextKeepsSourcesBeforeArchivedStepSummaries(t)
+				TestChatFacetCardMetadataCompactionKeepsExactTextsAndPartialRanges(t)
+				TestChatFacetCardMetadataCompactionPreservesDuplicateKeys(t)
+				TestChatFacetCompactionIndexesEmptyObjectsAndRepeatedInstructions(t)
+				TestChatContextPacksDirectPreparations(t)
+				TestChatPreparationIndexSeparatesReadProofFromVisibleFacts(t)
+				TestChatContextDeduplicatesBodiesWithoutRemovingExecutions(t)
+				TestChatContextDoesNotMergeDifferentResultsOrCalls(t)
+				TestChatAssessmentKeepsEvidenceBeforeUnusedToolContracts(t)
+				return
+			}
+			if tc.Kind == "chat_rejected_read_batch_replay" {
+				TestChatRejectedReadBatchCannotRestartIdenticalCalls(t)
+				TestChatRejectedReadBatchAllowsCorrectionsAndFreshReads(t)
+				TestGrammarToolArgumentsKeepFiltersAfterScope(t)
+				return
+			}
+			if tc.Kind == "chat_named_contract_verification" {
+				TestBatchVerificationGetsNamedOfferedSchema(t)
+				TestBatchVerificationSeesOnlyActuallyOfferedCurrentContracts(t)
+				TestReviewsGetSkillResourceSummaries(t)
+				return
+			}
+
+			if tc.Kind == "chat_knowledge_source_continuation" {
+				TestChatKnowledgeFacetViewKeepsFactsAndSourceContinuation(t)
+				TestKnowledgeObjectNextPageKeepsScopeAndAspect(t)
+				TestKnowledgeObjectListingUsesSourceLevelDictionary(t)
+				TestKnowledgeObjectReferenceCannotEraseKnownOwnership(t)
+				TestChatContextStopsCompactingWhenEvidenceFits(t)
+				return
+			}
+			if tc.Kind == "chat_artifact_delivery_fallback" {
+				TestArtifactDeliveryPrefersTypedRenderPath(t)
+				TestArtifactDeliveryReadableAndDownloadFallbacks(t)
+				TestArtifactDeliveryCannotSubstituteWorkingJSONForRequestedFile(t)
+				TestCoreFallbackPresentationStoresScopedSource(t)
+				TestCoreFallbackPresentationRejectsInvalidTextAndForeignFiles(t)
+				return
+			}
 			if tc.Kind == "chat_artifact_technical_failure" {
 				TestChatHistoricalArtifactFailureHidesTechnicalDetails(t)
+				TestChatHistoricalCompletionPauseHidesProtocolButKeepsEvidence(t)
 				TestChatPublicFailurePreservesRequestedContent(t)
 				return
 			}
@@ -922,6 +1005,24 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=deleting the last chat|failed sending retains the new conversation draft|chat conversations can be|failed chat deletion|conversation drafts stay separate", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
 				if output, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("chat deletion draft regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_new_conversation_draft" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=new conversation locks", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("new chat draft regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "desktop_edit_context_menu" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", filepath.Join("..", "..", "..", "platforms", "macos", "tests", "context-menu.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("desktop editing menu regression: %v\n%s", err, output)
 				}
 				return
 			}

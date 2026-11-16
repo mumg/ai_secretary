@@ -8,6 +8,40 @@ import (
 	"testing"
 )
 
+func TestChatHistoricalCompletionPauseHidesProtocolButKeepsEvidence(t *testing.T) {
+	s := testServer(t)
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Собери сводку учебных технологий"}, 202).(map[string]any))
+	raw := "Выполнение приостановлено: AI повторяет шаги без продвижения.\n\nПричина: В observations core.memory.search ref_demo truncated=true; proposed_decision не подтверждён."
+	artifactTestJob(t, s, func(q *request) {
+		q.exec("UPDATE chat_requests SET control_state='PAUSED' WHERE id=$1", turn["id"])
+		q.exec("UPDATE chat_request_live SET message=$2 WHERE request_id=$1", turn["id"], raw)
+		q.chatActivity(turn["id"], "synthetic-pause", "assistant", raw, M{"reason": raw})
+		q.chatActivity(turn["id"], "synthetic-quotation", "user", raw, M{})
+	})
+	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	visible := str(obj(row, "live"), "message")
+	for _, m := range workflowRecords(row["messages"]) {
+		if m["role"] == "assistant" {
+			visible += str(m, "content")
+		} else if m["content"] != raw {
+			t.Error("user quotation was changed")
+		}
+	}
+	for _, internal := range []string{"observations", "core.memory.search", "ref_demo", "truncated=true", "proposed_decision"} {
+		if strings.Contains(visible, internal) {
+			t.Error("ordinary chat leaked internal completion evidence", internal)
+		}
+	}
+	if !strings.Contains(visible, "приостановлено") {
+		t.Fatal("pause was hidden rather than explained")
+	}
+	artifactTestJob(t, s, func(q *request) {
+		if str(q.chatDialogue(turn["id"])[0], "content") != raw {
+			t.Fatal("raw diagnostic was destructively removed")
+		}
+	})
+}
+
 func TestChatHistoricalArtifactFailureHidesTechnicalDetails(t *testing.T) {
 	s := testServer(t)
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))

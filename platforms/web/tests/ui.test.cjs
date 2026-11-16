@@ -1316,6 +1316,30 @@ test('chat conversations can be created, switched and deleted without mixing mes
  assert.equal(d.getElementById('message').value,'Draft for the remaining conversation');
 });
 
+test('new conversation locks the composer until creation succeeds or fails',async t=>{
+ for(const fail of [false,true]){
+  const api=createAPI(),original=api.handle;let finish;
+  api.handle=async(url,options={})=>options.method==='POST'&&String(url).endsWith('/chat/sessions')?new Promise(resolve=>finish=()=>resolve(fail?{ok:false,status:503,json:async()=>({detail:'Synthetic creation failure'})}:original(url,options))):original(url,options);
+  const {d,w}=setup(t,api);await settle();click(d,'[data-tab="chat"]');await settle();
+  const input=d.getElementById('message'),send=d.getElementById('send');
+  input.value='Предыдущий вымышленный черновик';input.dispatchEvent(new w.Event('input'));
+  const previous=d.getElementById('chat-session').value;
+  click(d,'#chat-new');
+  assert.equal(input.readOnly,true,'new typing must wait for the destination conversation');
+  assert.equal(send.disabled,true,'never send into the previous conversation during the switch');
+  await settle();assert.equal(typeof finish,'function');finish();await settle();
+  assert.equal(input.readOnly,false);assert.equal(send.disabled,false);
+  if(fail){assert.equal(d.getElementById('chat-session').value,previous);assert.equal(input.value,'Предыдущий вымышленный черновик');}
+  else{
+   assert.notEqual(d.getElementById('chat-session').value,previous);assert.equal(input.value,'');
+   input.value='Вопрос нового разговора';input.dispatchEvent(new w.Event('input'));
+   d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+   assert.equal(api.data.chat.at(-1).session_id,d.getElementById('chat-session').value);
+   assert.equal(api.data.chat.at(-1).query,'Вопрос нового разговора');
+  }
+ }
+});
+
 test('failed chat deletion preserves conversation and history',async t=>{
  const api=createAPI();api.data.chat=[{id:"initial-turn",query:"Initial synthetic question",answer:"Initial synthetic answer",status:"COMPLETED",created_at:"2026-01-01T00:00:00Z",references:[],tag_ids:[],context_valid:true}];const original=api.handle;
  api.handle=async(url,options={})=>options.method==='DELETE'&&String(url).includes('/chat/sessions/')?{ok:false,status:503,json:async()=>({detail:'Temporary failure'})}:original(url,options);
