@@ -315,34 +315,15 @@ func TestExchangeConnectionReportsAuthenticationFailure(t *testing.T) {
 		t.Fatalf("unexpected authentication failure: %v", failure)
 	}
 }
-func TestOpenAIStreamAndReferences(t *testing.T) {
+func TestRetiredChatEndpoints(t *testing.T) {
 	s := testServer(t)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer test-key" {
-			t.Error("invalid OpenAI request")
+	for _, route := range []string{"/api/v1/chat/query", "/api/v1/chat/stream"} {
+		request := httptest.NewRequest(http.MethodPost, route, strings.NewReader(`{"query":"Учебный запрос"}`))
+		response := httptest.NewRecorder()
+		s.ServeHTTP(response, request)
+		if response.Code != http.StatusNotFound {
+			t.Errorf("%s: expected 404, got %d", route, response.Code)
 		}
-		var body M
-		json.NewDecoder(r.Body).Decode(&body)
-		if boolean(body, "stream") {
-			w.Header().Set("Content-Type", "text/event-stream")
-			if obj(body, "response_format")["type"] == "json_schema" {
-				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"reference_ids\\\":[\\\"E1\\\"]}\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-				return
-			}
-			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Отчёт готов [E1].\"}}]}\n\ndata: [DONE]\n\n")
-			return
-		}
-		writeJSON(w, 200, M{"choices": []M{{"message": M{"content": `{"reference_ids":["E1"]}`}}}})
-	}))
-	defer upstream.Close()
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL, "model": "test"}}, "llm_api_key": "test-key"}, 200)
-	call(t, s, "PUT", "/api/v1/external-task-sources/mail", M{"label": "Mail"}, 200)
-	call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "external_tasks", "external_id": "one", "body": "Отчёт готов", "subject": "Отчёт", "occurred_at": "2026-09-17T10:00:00Z"}, 202)
-	req := httptest.NewRequest("POST", "/api/v1/chat/stream", strings.NewReader(`{"query":"отчёт"}`))
-	response := httptest.NewRecorder()
-	s.ServeHTTP(response, req)
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"type":"answer_delta"`) || !strings.Contains(response.Body.String(), `"key":"E1"`) || !strings.Contains(response.Body.String(), `"type":"complete"`) {
-		t.Fatal(response.Code, response.Body.String())
 	}
 }
 func TestConcurrentTaskUpdates(t *testing.T) {

@@ -4,6 +4,8 @@
   "status": "implemented",
   "condition": "A user asks for slide titles and selected graphics from a saved large presentation draft.",
   "reported_behavior": "The assistant repeatedly reads the same root object, receives only its overview, then pauses without answering.",
-  "expected_behavior": "The overview names graphic resources. An identical overview-only read directs the agent to a specific page, and parallel page results remain available until token-based compaction is necessary.",
-  "checks": ["TestChatContextIndexIncludesGraphicsAndKeepsParallelReads", "TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing"]
+  "expected_behavior": "Include graphic resources in the working data index and retain independent page results until compaction is necessary.",
+  "checks": [
+    "TestChatContextIndexIncludesGraphicsAndKeepsParallelReads"
+  ]
 }

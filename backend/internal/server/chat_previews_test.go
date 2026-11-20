@@ -349,20 +349,17 @@ func TestChatLLMChoosesPreviewThenFinalToolFromConversation(t *testing.T) {
 }
 
 func TestOfficePreviewDoesNotRequireFinalFilename(t *testing.T) {
-	var tools []pluginTool
+	var tools []M
 	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &tools))
-	for _, tool := range tools {
-		if tool.ID != "preview_pptx" && tool.ID != "create_pptx" {
-			continue
-		}
-		spec := M{"title": "Synthetic draft", "slides": []M{{"id": "intro", "title": "Макет", "blocks": []M{}}}}
-		if got := workflowValidateSchema(tool.InputSchema, spec); got != (tool.ID == "preview_pptx") {
-			t.Fatal("Output filename contract mismatch", tool.ID, got)
-		}
-		spec["filename"] = "overview.pptx"
-		if !workflowValidateSchema(tool.InputSchema, spec) {
-			t.Fatal("Named presentation rejected", tool.ID)
-		}
+	args := M{"resource_id": newID()}
+	preview := obj(chatCatalogTool(tools, "preview_pptx"), "input_schema")
+	save := obj(chatCatalogTool(tools, "save_pptx"), "input_schema")
+	if !workflowValidateSchema(preview, args) || workflowValidateSchema(save, args) {
+		t.Fatal("Only saving should require the final filename")
+	}
+	args["filename"] = "overview.pptx"
+	if workflowValidateSchema(preview, args) || !workflowValidateSchema(save, args) {
+		t.Fatal("Preview and export contracts were mixed")
 	}
 }
 
@@ -418,57 +415,6 @@ func TestChatContextIndexIncludesGraphicsAndKeepsParallelReads(t *testing.T) {
 		if result := obj(row, "result"); obj(result, "value")["title"] != fmt.Sprintf("Page %d", n) || result["id"] != id || obj(row, "arguments")["path"] != fmt.Sprintf("/slides/%d", n) {
 			t.Fatalf("Parallel page %d lost its reference or its body", n)
 		}
-	}
-}
-
-func TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing(t *testing.T) {
-	s, _, session, turn := previewFixture(t)
-	spec := previewSpec()
-	pages := workflowRecords(spec["slides"])
-	for _, slide := range pages {
-		slide["blocks"] = []M{{"type": "text", "text": strings.Repeat("Нейтральное содержание. ", 220)}}
-	}
-	spec["slides"] = pages
-	saved := contextSave(t, s, turn, M{"title": "Synthetic indexed draft", "value": spec})
-	policySQL(t, s, "UPDATE chat_requests SET status='COMPLETED' WHERE id=$1", turn["id"])
-	n := 0
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools"}
-		}
-		n++
-		call := M{"action": "call", "tool_id": "core.chat_context.read", "arguments": M{"id": saved["id"], "revision": 1}}
-		switch n {
-		case 1:
-			call["understanding"] = M{"goal": "Объяснить сохранённый макет", "completion_criteria": []string{"Прочитан второй слайд"}, "scope": []string{"Чтение без изменений"}}
-			call["plan"] = []string{"Прочитать индекс и второй слайд"}
-			call["current_step"] = "Читаю макет"
-		case 2:
-		case 3:
-			obs := workflowRecords(input["observations"])
-			last := obs[len(obs)-1]
-			// The repeated root read is rejected before start with guidance to
-			// select a page path from the index already received.
-			guided := last["status"] == "COMPLETED" && strings.Contains(str(obj(last, "result"), "instruction"), "path") || last["status"] == "invalid_call" && strings.Contains(str(last, "error"), "path")
-			if !guided {
-				t.Fatal("Repeated overview lacked actionable guidance", last)
-			}
-			obj(call, "arguments")["path"] = "/slides/1"
-		default:
-			obs := workflowRecords(input["observations"])
-			if obj(obs[len(obs)-1], "result")["value"] == nil {
-				t.Fatal("Target page was not actually delivered")
-			}
-			return M{"action": "answer", "answer": "Второй слайд прочитан, макет не менялся.", "completion": M{"status": "achieved", "basis": "Получена запрошенная часть рабочего контекста."}}
-		}
-		return call
-	})
-	next := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session, "query": "Объясни второй слайд сохранённого макета без изменений."}, 202).(map[string]any))
-	s.processChat(t.Context())
-	pumpToolWorkflow(t, s, 40)
-	response := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(next, "id"), nil, 200).(map[string]any))
-	if response["status"] != "COMPLETED" || response["control_state"] == "PAUSED" || n != 4 {
-		t.Fatal("Agent did not advance from index to page", response["status"], response["control_state"], n)
 	}
 }
 

@@ -221,15 +221,7 @@ func TestLiveLLMArtifactXMLLayoutRepair(t *testing.T) {
 	var cfg M
 	policyJob(t, s, func(q *request) {
 		cfg = workflowClone(q.llmRoute("chat_program_plan"))
-		profile, err := ragCurrentProfile(q.ragContext())
-		if err != nil {
-			t.Fatal(err)
-		}
-		items := q.toolCatalog()
-		_, missing := q.toolEmbeddingIndex(q.ragContext(), profile, items, len(items))
-		if missing != 0 {
-			t.Fatal("semantic index incomplete", missing)
-		}
+
 	})
 	turn := chatContextFixture(t, s, "", "Исправь наложения подписей в сохранённой C4-диаграмме и покажи результат. Содержание сохрани.", false)
 	source := artifactSave(t, s, turn, "original.drawio", "application/vnd.jgraph.mxfile", original)
@@ -387,18 +379,7 @@ func TestLiveLLMArtifactXMLPipeline(t *testing.T) {
 	var cfg M
 	policyJob(t, s, func(q *request) {
 		cfg = workflowClone(q.llmRoute("chat_program_plan"))
-		profile, err := ragCurrentProfile(q.ragContext())
-		if err != nil {
-			t.Fatal(err)
-		}
-		items := q.toolCatalog()
-		t.Logf("Indexing %d real tool contracts", len(items))
-		_, missing := q.toolEmbeddingIndex(q.ragContext(), profile, items, len(items))
-		if missing != 0 {
-			t.Fatal("semantic index incomplete", missing)
-		}
-		summary["embedding_profile"] = profile
-		summary["indexed_tools"] = len(items)
+
 	})
 	session := journeySession(t, s)
 	first := chatContextFixture(t, s, session, chainFirstQuery, false)

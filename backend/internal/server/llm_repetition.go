@@ -98,7 +98,7 @@ func llmRepetitionFailure(schema, content string) *llmFailure {
 }
 
 func llmDecisionRecoverySchema(name string) bool {
-	return chatStepResponseSchema(name) || name == "ChatGoalReview" || name == "ChatBatchAchievementReview" || name == "ChatCompletionReview" || name == "ChatSkillSelection"
+	return chatStepResponseSchema(name) || name == "ChatGoalReview" || name == "ChatBatchAchievementReview" || name == "ChatCompletionReview" || name == "ChatSkillSelection" || name == "ChatSemanticArtifactStep" || name == "ArtifactContentReview" || name == "ChatArtifactPlan"
 }
 
 func llmTruncatedDecisionFailure(schema, content string) *llmFailure {

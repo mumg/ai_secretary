@@ -126,14 +126,19 @@ func TestOfficePackagedPreviewReadsDeclaredResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := pluginNodeArgs(node, directory, manifest.Entrypoint, "", manifest.RuntimeFiles)
+	workspace := t.TempDir()
+	check(preparePluginWorkspaceRuntime(directory, workspace))
+	args := pluginNodeArgs(node, directory, manifest.Entrypoint, "", manifest.RuntimeFiles, workspace)
 	entry := args[len(args)-1]
-	code := `const {handlers}=require(process.argv[1]);handlers().preview_pptx({slides:[{title:'Учебная схема',blocks:[{type:'text',text:'Проверка ресурсов',x:1,y:2,w:8,h:1}]}]}).then(result=>process.stdout.write(result.preview_output.pages[0].data_base64)).catch(error=>{console.error(error);process.exitCode=1});`
-	args = append(args[:len(args)-1], "--disallow-code-generation-from-strings", "-e", code, entry)
+	code := `const {handlers}=require(process.argv[1]);const api=handlers(),execution={stepId:'00000000-0000-4000-8000-000000000001',workspace:{scopeDirectory:process.argv[2]}};api.create_pptx({slides:[{title:'Учебная схема',notes:'',blocks:[{type:'text',text:'Проверка ресурсов',box:[1,2,8,1]}]}]},execution).then(draft=>api.preview_pptx({resource_id:draft.resource_id},execution)).then(result=>process.stdout.write(result.preview_output.pages[0].data_base64)).catch(error=>{console.error(error);process.exitCode=1});`
+	args = append(args[:len(args)-1], "--disallow-code-generation-from-strings", "-e", code, entry, workspace)
 	command := exec.Command(node, args...)
 	command.Env = append(os.Environ(), "SECRETARY_PLUGIN_ID=")
 	output, err := command.Output()
 	if err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			t.Fatalf("packaged raster: %v %s", err, exit.Stderr)
+		}
 		t.Fatalf("packaged raster: %v", err)
 	}
 	image := must(base64.StdEncoding.DecodeString(string(output)))

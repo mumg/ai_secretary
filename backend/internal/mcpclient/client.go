@@ -18,8 +18,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const MaxBody = 4 << 20
-
 type Config struct {
 	Endpoint, Transport, AuthMode, Header, Token string
 	Timeout                                      time.Duration
@@ -65,14 +63,14 @@ func Validate(c Config) error {
 	if c.Transport != "streamable_http" && c.Transport != "sse" {
 		return errors.New("Выберите транспорт MCP: Streamable HTTP или SSE")
 	}
-	if c.Timeout < 5*time.Second || c.Timeout > 300*time.Second {
-		return errors.New("Таймаут MCP должен быть от 5 до 300 секунд")
+	if c.Timeout < 0 {
+		return errors.New("Таймаут MCP должен быть неотрицательным")
 	}
 	if c.AuthMode != "none" && c.AuthMode != "bearer" && c.AuthMode != "header" {
 		return errors.New("Выберите способ авторизации MCP")
 	}
 	if c.AuthMode == "header" {
-		if len(c.Header) == 0 || len(c.Header) > 128 {
+		if c.Header == "" {
 			return errors.New("Укажите имя заголовка с API-ключом")
 		}
 		for _, r := range c.Header {
@@ -87,9 +85,6 @@ func Validate(c Config) error {
 		case "host", "connection", "content-length", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "transfer-encoding", "cookie", "authorization", "proxy-authorization", "proxy-connection", "upgrade", "te", "trailer", "origin":
 			return errors.New("Этот заголовок управляется транспортом MCP")
 		}
-	}
-	if len(c.Token) > 8192 {
-		return errors.New("Токен MCP слишком длинный")
 	}
 	for _, r := range c.Token {
 		if r < 33 || r > 126 {
@@ -117,10 +112,6 @@ type transport struct {
 	origin string
 	status atomic.Int64
 }
-type body struct {
-	io.Reader
-	io.Closer
-}
 
 func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.User != nil || origin(r.URL) != t.origin {
@@ -135,11 +126,8 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		r.Header.Set(t.config.Header, t.config.Token)
 	}
 	resp, err := t.base.RoundTrip(r)
-	if resp != nil {
-		if resp.StatusCode >= 400 {
-			t.status.Store(int64(resp.StatusCode))
-		}
-		resp.Body = &body{Reader: io.LimitReader(resp.Body, MaxBody+1), Closer: resp.Body}
+	if resp != nil && resp.StatusCode >= 400 {
+		t.status.Store(int64(resp.StatusCode))
 	}
 	return resp, err
 }
@@ -154,12 +142,11 @@ func Connect(ctx context.Context, c Config, version string) (*Session, error) {
 	u, _ := url.Parse(c.Endpoint)
 	base := http.DefaultTransport.(*http.Transport).Clone()
 	base.ResponseHeaderTimeout = c.Timeout
-	base.IdleConnTimeout = 15 * time.Second
 	tr := &transport{base: base, config: c, origin: origin(u)}
 	client := &http.Client{Transport: tr, Timeout: c.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	var wire mcp.Transport = &mcp.StreamableClientTransport{Endpoint: c.Endpoint, HTTPClient: client, MaxRetries: -1, DisableStandaloneSSE: true, MaxEventSize: MaxBody}
+	var wire mcp.Transport = &mcp.StreamableClientTransport{Endpoint: c.Endpoint, HTTPClient: client, MaxRetries: -1, DisableStandaloneSSE: true, MaxEventSize: -1}
 	if c.Transport == "sse" {
-		wire = &mcp.SSEClientTransport{Endpoint: c.Endpoint, HTTPClient: client, MaxEventSize: MaxBody}
+		wire = &mcp.SSEClientTransport{Endpoint: c.Endpoint, HTTPClient: client, MaxEventSize: -1}
 	}
 	sdk := mcp.NewClient(&mcp.Implementation{Name: "ai-secretary", Version: version}, &mcp.ClientOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	session, err := sdk.Connect(ctx, wire, nil)
@@ -185,7 +172,7 @@ func (s *Session) Info() (string, string) {
 }
 func object(v any) map[string]any {
 	raw, err := json.Marshal(v)
-	if err != nil || len(raw) > 65536 {
+	if err != nil {
 		return nil
 	}
 	var m map[string]any
@@ -197,12 +184,11 @@ func object(v any) map[string]any {
 func (s *Session) Tools(ctx context.Context) ([]Tool, error) {
 	tools := []Tool{}
 	seen := map[string]bool{}
-	bytes := 0
 	for t, err := range s.client.Tools(ctx, nil) {
 		if err != nil {
 			return nil, &Failure{Timeout: errors.Is(ctx.Err(), context.DeadlineExceeded)}
 		}
-		if t == nil || t.Name == "" || len(t.Name) > 256 || len(t.Title) > 2000 || len(t.Description) > 16000 || seen[t.Name] || len(tools) >= 256 {
+		if t == nil || t.Name == "" || seen[t.Name] {
 			return nil, errors.New("Каталог MCP содержит недопустимые или повторные инструменты")
 		}
 		input := object(t.InputSchema)
@@ -215,13 +201,11 @@ func (s *Session) Tools(ctx context.Context) ([]Tool, error) {
 			description = strings.ReplaceAll(description, s.token, "[скрыто]")
 		}
 		item := Tool{Name: t.Name, Title: title, Description: description, InputSchema: input, OutputSchema: object(t.OutputSchema)}
-		raw, _ := json.Marshal(item)
-		if s.token != "" && strings.Contains(string(raw), s.token) {
-			return nil, errors.New("Каталог MCP содержит секрет авторизации")
-		}
-		bytes += len(raw)
-		if bytes > 2<<20 {
-			return nil, errors.New("Каталог MCP превышает допустимый размер")
+		if s.token != "" {
+			raw, _ := json.Marshal(item)
+			if strings.Contains(string(raw), s.token) {
+				return nil, errors.New("Каталог MCP содержит секрет авторизации")
+			}
 		}
 		seen[t.Name] = true
 		tools = append(tools, item)
@@ -255,8 +239,8 @@ func (s *Session) Call(ctx context.Context, name string, args map[string]any) (m
 		return nil, &Failure{Timeout: errors.Is(ctx.Err(), context.DeadlineExceeded)}
 	}
 	raw, err := json.Marshal(result)
-	if err != nil || len(raw) > MaxBody {
-		return nil, errors.New("Результат MCP превышает допустимый размер")
+	if err != nil {
+		return nil, errors.New("MCP вернул некорректный результат")
 	}
 	var out map[string]any
 	if json.Unmarshal(raw, &out) != nil {

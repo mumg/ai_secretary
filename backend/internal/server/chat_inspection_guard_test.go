@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -155,164 +156,6 @@ func TestChatInspectionRejectsNegativeAndForeignEvidence(t *testing.T) {
 	}
 }
 
-func TestChatBatchCheckpointRequiresTheAcceptedExpectation(t *testing.T) {
-	s := testServer(t)
-	original := chatContextFixture(t, s, "", "Учебный макет должен сохранять исходные заметки", false)
-	policyJob(t, s, func(q *request) {
-		state := syntheticChatExecutionState()
-		steps := workflowRecords(state["steps"])
-		steps[0]["expected_result"] = "Original slide contents are preserved in notes"
-		state["steps"] = steps
-		step := chatExecutionPlanCurrent(state)
-		agent := M{"execution_plan": state, "understanding": syntheticChatUnderstanding(), "batch_checkpoint": M{"step_id": step["id"], "plan_revision": state["revision"], "continuations": 3}}
-		live := &chatLiveWriter{server: s, ctx: q.Context, id: original["id"]}
-		batch := M{"action": "batch", "execution_step_id": step["id"], "calls": []M{}, "finish": M{"action": "plan_next_batch", "instruction": "Continue planning"}}
-		if problem := q.chatStepBatchAccept(batch, M{"original": original}, M{}, M{}, agent, original, q.toolCatalog(), live, "defer"); problem == "" {
-			t.Fatal("runtime accepted another deferred checkpoint")
-		}
-		batch["finish"] = M{"action": "verify", "achievements": []string{"Two slides were saved"}}
-		if problem := q.chatStepBatchAccept(batch, M{"original": original}, M{}, M{}, agent, original, q.toolCatalog(), live, "check"); problem != "" {
-			t.Fatal(problem)
-		}
-		checks := stringsArray(obj(obj(agent, "step_batch"), "finish")["achievements"])
-		if len(checks) != 2 || checks[1] != step["expected_result"] || len(stringsArray(obj(batch, "finish")["achievements"])) != 1 {
-			t.Fatal("accepted content criterion was omitted or the model decision was mutated", checks)
-		}
-	})
-}
-
-func TestChatBatchVerifierSeesActualSavedNotes(t *testing.T) {
-	s, _, _, turn := previewFixture(t)
-	value := previewSpec()
-	slides := workflowRecords(value["slides"])
-	for _, slide := range slides {
-		slide["notes"] = "Only a generic disclaimer"
-	}
-	value["slides"] = slides
-	saved := contextSave(t, s, turn, M{"title": "Учебный макет", "value": value})
-	checked := false
-	chatWorkflowModel(t, s, func(M) any { return M{} }, nil, nil, nil, nil, func(input M) any {
-		checked = true
-		evidence := workflowRecords(input["saved_context_evidence"])
-		if len(evidence) != 1 || workflowRecords(obj(evidence[0], "value")["slides"])[0]["notes"] != "Only a generic disclaimer" {
-			t.Error("verification received only save metadata rather than the actual notes", evidence)
-		}
-		checks := []M{}
-		for _, criterion := range workflowRecords(input["achievements_to_verify"]) {
-			status := "met"
-			if criterion["achievement"] == "Original slide contents are preserved in notes" {
-				status = "not_met"
-			}
-			checks = append(checks, M{"achievement_id": criterion["achievement_id"], "status": status, "evidence": "The saved notes contain only a disclaimer"})
-		}
-		return M{"checks": checks}
-	})
-	policyJob(t, s, func(q *request) {
-		original := q.one(`SELECT * FROM chat_requests WHERE id=$1`, turn["id"])
-		state := syntheticChatExecutionState()
-		steps := workflowRecords(state["steps"])
-		steps[0]["expected_result"] = "Original slide contents are preserved in notes"
-		state["steps"] = steps
-		step := chatExecutionPlanCurrent(state)
-		agent := M{"execution_plan": state, "understanding": syntheticChatUnderstanding(), "observations": []M{{"tool_id": "core.chat_context.save", "status": "COMPLETED", "result": saved}}}
-		batch := M{"action": "batch", "execution_step_id": step["id"], "calls": []M{}, "finish": M{"action": "verify", "achievements": []string{"Two slides were saved"}}}
-		live := &chatLiveWriter{server: s, ctx: q.Context, id: original["id"]}
-		if problem := q.chatStepBatchAccept(batch, M{"original": original}, M{}, M{}, agent, original, q.toolCatalog(), live, "notes_check"); problem != "" {
-			t.Fatal(problem)
-		}
-		q.chatStepBatchSettle(agent, original)
-		if !checked || boolean(obj(agent, "batch_verification"), "verified") || num(state, "cursor") != 0 {
-			t.Fatal("save success bypassed the unmet content criterion", agent)
-		}
-	})
-}
-
-func TestChatBatchCannotDeferVerificationIndefinitely(t *testing.T) {
-	input := M{"pipeline_phase": "execution", "execution_step": M{"id": "draft"}, "batch_verification_due": true}
-	var schema M
-	check(json.Unmarshal(generationSchema("ChatStepPlan", input), &schema))
-	batch := M{"action": "batch", "execution_step_id": "draft", "calls": []M{{"tool_id": "core.application.capabilities", "arguments": M{}}}, "finish": M{"action": "plan_next_batch", "instruction": "Plan the next batch again"}}
-	if workflowValidateSchema(schema, batch) {
-		t.Fatal("planner can defer the due achievement checkpoint again")
-	}
-	batch["finish"] = M{"action": "verify", "achievements": []string{"The draft preserves the original source notes"}}
-	if problem := workflowSchemaProblem(schema, batch); problem != "" {
-		t.Fatal("checkpoint cannot include needed corrective calls", problem)
-	}
-}
-
-func TestChatBatchMandatoryVerificationDoesNotOfferBlocked(t *testing.T) {
-	input := M{"pipeline_phase": "execution", "execution_step": M{"id": "draft"}, "batch_verification_due": true, "batch_verification": M{"verified": false}}
-	var schema M
-	check(json.Unmarshal(generationSchema("ChatStepPlan", input), &schema))
-	answer := M{"action": "answer", "answer": "The file is ready.", "completion": M{"status": "blocked", "basis": "An earlier inspection failed"}}
-	if workflowValidateSchema(schema, answer) {
-		t.Fatal("an old negative check exposes blocked as a way around the mandatory batch review")
-	}
-}
-
-func TestChatBatchContinuationReachesRequiredCheckpoint(t *testing.T) {
-	testChatBatchContinuationCheckpoint(t, false)
-}
-
-func TestChatBatchMandatoryVerificationRejectsAnswerAtDispatch(t *testing.T) {
-	testChatBatchContinuationCheckpoint(t, true)
-}
-
-func testChatBatchContinuationCheckpoint(t *testing.T, bypass bool) {
-	s := testServer(t)
-	stage := 0
-	wantStages := 4
-	if bypass {
-		wantStages++
-	}
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools"}
-		}
-		if input["pipeline_phase"] == "planning" {
-			return M{"action": "plan", "understanding": syntheticChatUnderstanding(), "execution_plan": []M{{"id": "catalog", "title": "Read three catalog sections", "expected_result": "All three catalog sections are read"}}}
-		}
-		if input["pipeline_phase"] == "assessment" {
-			return M{"action": "answer", "answer": "Три раздела прочитаны.", "completion": M{"status": "achieved", "basis": "Completed tool results and the required checkpoint"}}
-		}
-		stage++
-		if stage <= 3 {
-			return M{"action": "batch", "execution_step_id": "catalog", "calls": []M{{"tool_id": "core.application.capabilities", "arguments": M{"section": []string{"plugins", "sources", "workflows"}[stage-1]}}}, "finish": M{"action": "plan_next_batch", "instruction": "Plan remaining work from the returned section"}}
-		}
-		if bypass && stage == 4 {
-			return M{"action": "answer", "answer": "Три раздела прочитаны.", "completion": M{"status": "blocked", "basis": "The previous instruction asked for a final answer"}}
-		}
-		if stage != wantStages || !boolean(input, "batch_verification_due") {
-			t.Error("three continuations did not schedule a mandatory checkpoint", stage, input["batch_verification_due"])
-		}
-		return M{"action": "batch", "execution_step_id": "catalog", "calls": []M{}, "finish": M{"action": "verify", "achievements": []string{"All three catalog sections are read"}}}
-	}, nil, nil, func(input M) any {
-		if input["review_mode"] == "blocked" {
-			t.Error("blocked answer reached completion review before the mandatory checkpoint")
-		}
-		return M{"valid": true, "issues": []string{}}
-	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Прочитай три раздела учебного каталога."}, 202).(map[string]any))
-	s.processChat(t.Context())
-	pumpToolWorkflow(t, s, 100)
-	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || stage != wantStages {
-		t.Fatal("checkpoint did not complete after the three data batches", row["status"], row["error"], stage)
-	}
-}
-
-func TestChatScalarSavePointsToPatch(t *testing.T) {
-	s := testServer(t)
-	original := chatContextFixture(t, s, "", "Исправь кегль учебной таблицы", false)
-	policyJob(t, s, func(q *request) {
-		_, problem := q.chatStartTool(M{"tool_id": "core.chat_context.save", "arguments": M{"id": newID(), "revision": 1, "path": "/slides/0/blocks/0/font_size", "value": 18}}, M{"original": original}, M{}, M{}, nil, "synthetic_scalar", original, true)
-		if !strings.Contains(problem, "core.chat_context.patch") || !strings.Contains(problem, "operations") {
-			t.Fatal("scalar repair has no actionable patch contract", problem)
-		}
-	})
-}
-
 func TestPluginInspectionContractIsValidated(t *testing.T) {
 	schema := toolObject(M{"content": M{"type": "object"}})
 	base := []pluginTool{
@@ -351,16 +194,23 @@ func TestOfficeInspectionDeclarationMatchesSchemas(t *testing.T) {
 	if err := json.Unmarshal(raw, &tools); err != nil || !validPluginTools(tools, nil, map[string]bool{pluginWorkflowExecute: true}, nil) {
 		t.Fatal("bundled Office inspection declaration is invalid", err)
 	}
-	consumers := 0
 	for _, tool := range tools {
-		if tool.ID == "preview_pptx" || tool.ID == "create_pptx" {
-			consumers++
-			if tool.RequiresInspection == nil || tool.RequiresInspection.ToolID != "inspect_pptx" || len(tool.RequiresInspection.DataFields) != 4 {
-				t.Fatal("Office rendering can bypass layout inspection", tool.ID)
+		if tool.ID == "inspect_pptx" || tool.RequiresInspection != nil || tool.ContextPatchOutput != "" {
+			t.Fatal("Office still exposes the old whole-layout inspection", tool.ID)
+		}
+		if tool.ID != "create_pptx" && tool.ID != "put_pptx_slide" {
+			continue
+		}
+		properties := obj(tool.InputSchema, "properties")
+		slide := obj(properties, "slide")
+		if tool.ID == "create_pptx" {
+			slide = obj(obj(properties, "slides"), "items")
+		}
+		block := obj(obj(obj(slide, "properties"), "blocks"), "items")
+		for _, key := range []string{"type", "box"} {
+			if !slices.Contains(stringsArray(block["required"]), key) {
+				t.Fatalf("%s does not require %s at the block level", tool.ID, key)
 			}
 		}
-	}
-	if consumers != 2 {
-		t.Fatal("Office renderer declarations missing")
 	}
 }

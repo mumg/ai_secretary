@@ -5,7 +5,13 @@
   "initial_condition": "Модель сохраняет смысловую модель учебной C4-диаграммы в рабочем контексте: title и value с полями elements, relations, assumptions и source. Доступен инструмент предпросмотра диаграммы.",
   "reported_behavior": "Модель передаёт validate_tool_id=core.chat_context.save. Сервер проверяет содержимое value по внешнему контракту save и отвечает missing property value и additional properties elements/relations. До этого модель выбирала выдуманный ID валидатора или пыталась проверить смысловую модель как готовые аргументы предпросмотра.",
   "expected_behavior": "Смысловые модели, планы и заметки сохраняются без validate_tool_id. При подготовке аргументов доступного инструмента validate_tool_id связан с форматом вложенного value. Самопроверка save отклоняется с точной диагностикой до запуска/записи; не добавляется второй value и не ослабляется проверка аргументов плагина. Изменение по path проверяется по полному будущему объекту.",
-  "automated_checks": ["TestChatContextSaveGenerationDistinguishesDataAndToolArguments", "TestChatContextSaveTargetSchemaPreservesPartialUpdates", "TestChatContextSaveTargetSchemaRejectsReferenceValues", "TestChatContextSaveRejectsSelfValidationBeforeWriting", "TestChatContextSaveValidatesMergedPartialRecord", "TestChatContextValidatesBeforeSaving"],
-  "automated_live_checks": ["TestLiveContextSaveRepairsValidationTarget", "TestLiveContextSaveCapturedRequest"],
+  "automated_checks": [
+    "TestChatContextSaveGenerationDistinguishesDataAndToolArguments",
+    "TestChatContextSaveTargetSchemaPreservesPartialUpdates",
+    "TestChatContextSaveTargetSchemaRejectsReferenceValues",
+    "TestChatContextSaveRejectsSelfValidationBeforeWriting",
+    "TestChatContextSaveValidatesMergedPartialRecord",
+    "TestChatContextValidatesBeforeSaving"
+  ],
   "verification": "До исправления адресная проверка воспроизвела допуск самопроверки, выдуманного валидатора и несовместимого содержимого. Исправленный минимальный вызов с настоящей моделью сохранил объект без потери полей. Прямой повтор сохранённого запроса текущего шага с исправленным контрактом также прошёл. Приватные трассы хранятся только в dist/."
 }

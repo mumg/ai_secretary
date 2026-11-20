@@ -5,5 +5,7 @@
   "condition": "A completed request in the same chat involved two synthetic colleagues. The user starts an independent new request with another synthetic colleague. The planner correctly formulates the new goal.",
   "reported_behavior": "The goal reviewer treats old participants as mandatory conditions, rejects the correct new goal three times and pauses the new request.",
   "expected_behavior": "Review the current request, its updates and explicitly selected historical references. Preserve ordinary history without turning past goals into new constraints. Validate reference indexes and retire obsolete rejected-goal feedback once after the review policy changes, retaining real tool results and current feedback.",
-  "checks": ["TestDynamicChatNewRequestDoesNotInheritPriorParticipants", "TestDynamicChatHistoryReferencesAreExplicitAndBounded", "TestDynamicChatOldGoalReviewFeedbackIsRetiredOnce"]
+  "checks": [
+    "TestDynamicChatHistoryReferencesAreExplicitAndBounded"
+  ]
 }

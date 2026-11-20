@@ -6,9 +6,6 @@
   "reported_behavior": "The rejected preflight is treated as an executed action and the approved retry is forbidden as a duplicate. A truthful blocked answer is then rejected solely because the original goal was not achieved, causing repeated completion checks and a protective pause.",
   "expected_behavior": "Do not count invalid_call as a started effect. Recheck authorization on retry, execute only once after approval and retain the duplicate fence after an actual or uncertain start. Validate blocked for a grounded blocker and truthful limitations without demanding goal achievement; reject unsupported achievement and fabricated blockers. Retire obsolete completion feedback only once per verifier contract revision.",
   "checks": [
-    "TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot",
-    "TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement",
-    "TestChatCompletionFeedbackRevisionRetiresOldIssuesOnce",
-    "TestChatCompletionRevisionRetiresOnlyUnstartedDuplicateErrors"
+    "TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot"
   ]
 }

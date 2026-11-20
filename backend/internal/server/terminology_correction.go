@@ -29,7 +29,6 @@ func (q *request) transcriptTerminology(event M) []terminologyRule {
 	rows := q.rows(`SELECT t.id AS term_id,t.canonical,t.revision,v.id AS variant_id,v.value,v.kind,v.policy
 		FROM terminology_terms t JOIN terminology_variants v ON v.term_id=t.id
 		WHERE t.status='CONFIRMED' AND (v.status='CONFIRMED' OR (v.status='HYPOTHESIS' AND v.origin='generated'))
-		AND v.policy<>'BLOCK'
 		AND (t.project_id IS NULL OR t.project_id::text=ANY($1::text[]))
 		AND (t.origin='manual' OR EXISTS(
 		  SELECT 1 FROM terminology_evidence e JOIN terminology_sources ts ON ts.document_id=e.document_id
@@ -48,8 +47,6 @@ func (q *request) transcriptTerminology(event M) []terminologyRule {
 	}
 	return rules
 }
-
-var transcriptTimeLabel = regexp.MustCompile(`^\d{2}:\d{2}:\d{2} · `)
 
 func termBoundary(body string, start, end int) bool {
 	if start > 0 {
@@ -78,27 +75,7 @@ func termPosition(body string, start, end int) M {
 }
 
 func correctionBodyRanges(body string) [][2]int {
-	ranges := [][2]int{}
-	start := 0
-	for start < len(body) {
-		end := strings.Index(body[start:], "\n\n")
-		if end < 0 {
-			end = len(body)
-		} else {
-			end += start
-		}
-		segment := body[start:end]
-		textStart := start
-		if line := strings.IndexByte(segment, '\n'); line >= 0 &&
-			(transcriptTimeLabel.MatchString(segment) || line <= 128) {
-			textStart += line + 1
-		}
-		if textStart < end {
-			ranges = append(ranges, [2]int{textStart, end})
-		}
-		start = end + 2
-	}
-	return ranges
+	return asrSpeechRanges(body)
 }
 
 type termHit struct {
@@ -111,7 +88,7 @@ func applyTermCorrections(body string, rules []terminologyRule) (string, []M, []
 	for _, bounds := range correctionBodyRanges(body) {
 		segment := body[bounds[0]:bounds[1]]
 		for _, rule := range rules {
-			if rule.Value == "" || strings.EqualFold(rule.Value, rule.Canonical) || protectedTermFragment(rule.Value) {
+			if rule.Policy == "BLOCK" || rule.Value == "" || strings.EqualFold(rule.Value, rule.Canonical) || protectedTermFragment(rule.Value) {
 				continue
 			}
 			pattern, err := regexp.Compile(`(?i)` + regexp.QuoteMeta(rule.Value))
@@ -221,7 +198,7 @@ func pronunciationSuggestions(body string, rules []terminologyRule, replacements
 				var best terminologyRule
 				conflict := false
 				for _, rule := range rules {
-					if rule.Kind != "pronunciation" || rule.Value == "" || !strings.ContainsAny(rule.Value, "абвгдежзийклмнопрстуфхцчшщыэюя") {
+					if rule.Policy == "BLOCK" || rule.Kind != "pronunciation" || rule.Value == "" || !strings.ContainsAny(rule.Value, "абвгдежзийклмнопрстуфхцчшщыэюя") {
 						continue
 					}
 					want := compactReading(rule.Value)
@@ -308,12 +285,13 @@ func (q *request) correctedTranscript(event M) M {
 		return event
 	}
 	rules := q.transcriptTerminology(event)
-	encoded, err := json.Marshal(rules)
+	asrLexicon()
+	encoded, err := json.Marshal([]any{rules, transcriptPostprocessFingerprint})
 	check(err)
 	sum := sha256.Sum256(encoded)
 	digest := hex.EncodeToString(sum[:])
 	body := str(event, "body")
-	corrected, replacements, ambiguous := applyTermCorrections(body, rules)
+	corrected, replacements, ambiguous := applyTranscriptCorrections(body, rules)
 	if q.workflowRun == nil || q.workflowRun["mode"] != "simulation" {
 		q.exec(`INSERT INTO transcript_corrections(event_id,original_hash,dictionary_hash,corrected_body,replacements,ambiguous)
 			VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(event_id,original_hash,dictionary_hash) DO NOTHING`,
@@ -329,11 +307,37 @@ func (q *request) correctedTranscript(event M) M {
 	return copy
 }
 
+func transcriptReplacementKey(replacement M) string {
+	return hash([]any{replacement["byte_start"], replacement["byte_end"], replacement["original"], replacement["corrected"]})
+}
+
+func (q *request) transcriptCorrectionFeedback(correction M) []M {
+	// A new dictionary or bundled-rules fingerprint creates a new correction
+	// row. Carry feedback only for the identical edit in the identical source.
+	decisions := map[string]M{}
+	for _, row := range q.rows(`SELECT r.value AS replacement,f.accepted,f.created_at
+		FROM transcript_corrections c
+		JOIN transcript_corrections active_correction ON active_correction.id=$1 AND active_correction.event_id=c.event_id AND active_correction.original_hash=c.original_hash
+		CROSS JOIN LATERAL jsonb_array_elements(c.replacements::jsonb) WITH ORDINALITY AS r(value,ordinal)
+		JOIN transcript_correction_feedback f ON f.correction_id=c.id AND f.replacement_index=r.ordinal-1
+		ORDER BY f.created_at,(c.id=$1)`, correction["id"]) {
+		decisions[transcriptReplacementKey(obj(row, "replacement"))] = row
+	}
+	feedback := []M{}
+	for index, replacement := range workflowRecords(correction["replacements"]) {
+		if decision := decisions[transcriptReplacementKey(replacement)]; decision != nil {
+			feedback = append(feedback, M{"replacement_index": index, "accepted": decision["accepted"], "created_at": decision["created_at"]})
+		}
+	}
+	return feedback
+}
+
 func (q *request) effectiveCorrection(original string, correction M) string {
 	rejected := map[int]bool{}
-	for _, row := range q.rows(`SELECT replacement_index FROM transcript_correction_feedback
-		WHERE correction_id=$1 AND NOT accepted`, correction["id"]) {
-		rejected[int(num(row, "replacement_index"))] = true
+	for _, row := range q.transcriptCorrectionFeedback(correction) {
+		if !boolean(row, "accepted") {
+			rejected[int(num(row, "replacement_index"))] = true
+		}
 	}
 	if len(rejected) == 0 {
 		return str(correction, "corrected_body")

@@ -1,12 +1,10 @@
 {
   "id": "chat-queued-work-not-awaited",
   "kind": "chat_queued_work_not_awaited",
-  "status": "implemented",
+  "status": "retired",
   "condition": "The user asks the chat to analyze the documents of a connected folder again; the tool queues the documents and reports that analysis continues in the background.",
   "reported_behavior": "The plan step promised 'all documents analyzed'. The step check failed after every batch, so the chat polled the document list and processing status, forced delayed retries, and was paused by the repetition guard without an answer.",
   "expected_behavior": "A step that only queues background work expects the confirmed queueing and a way to see progress; the chat answers without waiting for or polling the background work unless the user asked to wait. A check of an accepted completion promise names the queued result and leads to a corrected step instead of polling.",
-  "checks": [
-    "TestChatQueuedBackgroundWorkIsNotAwaited"
-  ],
-  "validation": "Local checks; the planner and step check are LLM-judged."
+  "validation": "Local checks; the planner and step check are LLM-judged.",
+  "retired_reason": "The former chat planner and its decision protocol were replaced by the native tool loop."
 }

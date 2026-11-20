@@ -55,7 +55,7 @@ test('MCP source form discovers tools without mail history fields or credentials
   assert.equal(tests.length,1);
   assert.equal(writes[0].payload.source_type,'mcp');
   assert.equal(writes[0].payload.credential,null);
-  assert.deepEqual(writes[0].payload.settings,{endpoint:'https://mcp.example.test/mcp',transport:'streamable_http',auth_mode:'none',timeout_seconds:60});
+  assert.deepEqual(writes[0].payload.settings,{endpoint:'https://mcp.example.test/mcp',transport:'streamable_http',auth_mode:'none',timeout_seconds:0});
   assert.equal(el('sourceDialog').open,false);
   assert.match(el('sourceList').textContent,/Инструментов MCP: 2/);
 });

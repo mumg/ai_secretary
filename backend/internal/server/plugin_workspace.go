@@ -142,7 +142,27 @@ func (q *request) pluginWorkspaceClaim(plugin, step M) M {
 		check(root.Rename(relative+".partial", relative))
 		inputs[id] = M{"path": relative, "file": file}
 	}
-	return M{"root": directory, "inputs": inputs, "output_directory": prefix + "/outputs", "cache_directory": "cache", "max_file_bytes": maxPluginFileBytes}
+	scope := q.pluginWorkspaceScope(step)
+	return M{"root": directory, "inputs": inputs, "output_directory": prefix + "/outputs",
+		"cache_directory": "cache", "scope_directory": path.Join("cache", "work", hash(scope)), "max_file_bytes": maxPluginFileBytes}
+}
+
+// Related calls share private working data inside a single chat session, MCP
+// workspace, or root workflow. The scope comes from the leased run, not arguments.
+func (q *request) pluginWorkspaceScope(step M) string {
+	run := q.wfOne(`SELECT object_type,object_id FROM wf_runs WHERE id=$1`, step["run_id"])
+	if run["object_type"] == "chat" && validUUID(str(run, "object_id")) {
+		rows := q.rows(`SELECT session_id FROM chat_requests WHERE id=$1`, run["object_id"])
+		if len(rows) == 1 && validUUID(str(rows[0], "session_id")) {
+			return "chat:" + str(rows[0], "session_id")
+		}
+	}
+	root := q.wfOne(`WITH RECURSIVE lineage AS (
+		SELECT id,parent_id FROM wf_runs WHERE id=$1
+		UNION ALL
+		SELECT parent.id,parent.parent_id FROM wf_runs parent JOIN lineage child ON parent.id=child.parent_id
+	) SELECT id FROM lineage WHERE parent_id IS NULL`, step["run_id"])
+	return "workflow:" + str(root, "id")
 }
 
 func (q *request) pluginWorkspaceOutput(plugin, step, descriptor M, parameters M) M {

@@ -1,0 +1,16 @@
+{
+  "id": "chat-linked-meeting-context",
+  "kind": "chat_linked_meeting_context",
+  "condition": "Пользователь вручную связал учебную задачу с итогами встречи. Решение о запуске пилота на трёх учебных складах записано после длинного резюме. В чате задачи спрашивает о согласованном масштабе пилота.",
+  "reported_behavior": "Чат не видит нужного содержания связанных итогов: передаётся только начало текста, без признака усечения и инструмента полного чтения.",
+  "expected_behavior": "Чат видит связанную карточку и самостоятельно читает нужный текст целиком, включая решения и договорённости. Учитывает обратные, новые и удалённые связи; обозначает ограничение числа карточек и сохраняет границы пространства.",
+  "automated_checks": [
+    "TestChatLinkedReadersPassResponseValidation",
+    "TestChatLinkedMeetingResultsCanBeReadCompletely",
+    "TestChatLinkedContextRefreshesBothDirections",
+    "TestChatLinkedContextReportsHiddenCards",
+    "TestChatLinkedMaterialReaderKeepsSpaceScope"
+  ],
+  "live_check": "TestLiveChatReadsLinkedMeetingDecision",
+  "validation": "2026-11-17: API-сценарий и проверка приёма ответа LLM воспроизвели отказ до исправления и прошли после него. Пройден адресный набор из 14 Go-проверок и этот случай через TestReportedProcessingRegressions. Полная цепочка с реальной qwen3.8:27b завершилась за 76 секунд: модель сама прочитала связанные итоги и ответила о трёх учебных складах; проверки цели и ответа успешны. Установленное приложение не обновлялось."
+}

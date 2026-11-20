@@ -1,6 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {configureRasterResources,createTextMeasurer} from './raster-runtime.mjs';
 import {renderPresentationPreview,presentationLayout,preparePresentationLayout,drawChart,inspectPresentation} from './presentation-preview.mjs';
 import {createPptx,readPptx,unpack} from './engine.mjs';
@@ -8,6 +11,15 @@ import {handlers} from './plugin.mjs';
 configureRasterResources({wasm:(await readFile(new URL('./node_modules/@resvg/resvg-wasm/index_bg.wasm',import.meta.url))).toString('base64'),font:(await readFile(new URL('./assets/fonts/Arimo.ttf',import.meta.url))).toString('base64')});
 const spec={filename:'overview.pptx',theme:{font:'Arial',accent:'FF0032'},slides:[{id:'intro',title:'Нейтральный заголовок',notes:'Тестовые заметки',blocks:[{type:'text',text:'A & B < C',x:1,y:2,w:9,h:1},{type:'table',rows:[['A','B'],['1','2']],x:1,y:4,w:8,h:2}]},{id:'body',title:'Второй слайд',blocks:[{type:'text',text:'Кириллица отображается автономно',x:1,y:2,w:9,h:1}]}]};
 const bytes=page=>Buffer.from(page.data_base64,'base64');
+const asDraft=input=>({...input,slides:input.slides.map(slide=>({notes:'',...slide,blocks:slide.blocks.map(
+ ({x,y,w,h,...block})=>({...block,box:[x,y,w,h]}))}))});
+test('the same brand image remains visible on every rendered slide',async()=>{
+ const logo=await readFile(new URL('../../skills/mts-presentation/assets/brand/mws-logo.png',import.meta.url));
+ const slide={blocks:[{type:'image',file_id:'logo',x:11.7,y:.4,w:.9,h:.9}]};
+ const input={theme:{image_fit:'contain'},slides:[{id:'first',...slide},{id:'second',...slide}]};
+ const result=await renderPresentationPreview(input,async()=>({bytes:logo}));
+ assert.deepEqual(bytes(result.pages[0]),bytes(result.pages[1]),'Reusing an image must not drop it on later slides');
+});
 test('filled text and bullets keep editable backgrounds and matching inset geometry in PNG and PPTX',async()=>{
  for(const type of ['text','bullets']){
   const text='Нейтральный принцип работы',block={type,...(type==='text'?{text}:{items:[text]}),x:1,y:1,w:6,h:1.4,font_size:20,fill:'DADDE2',padding:.2};
@@ -47,10 +59,10 @@ test('invalid fills and padding cannot be silently ignored or consume the text a
 });
 test('Office contracts expose filled padded text consistently for preview and export',async()=>{
  const tools=JSON.parse(await readFile(new URL('./tools.json',import.meta.url),'utf8'));
- for(const id of ['create_pptx','preview_pptx']){
-  const tool=tools.find(t=>t.id===id),schema=tool.context_schema||tool.input_schema;
+ for(const id of ['create_pptx','put_pptx_slide']){
+  const {properties}=tools.find(t=>t.id===id).input_schema,slide=properties.slide||properties.slides.items;
   for(const type of ['text','bullets']){
-   const block=schema.properties.slides.items.properties.blocks.items.anyOf.find(b=>b.properties.type.const===type);
+   const block=slide.properties.blocks.items.anyOf.find(b=>b.properties.type.const===type);
    assert.equal(block.properties.fill?.pattern,'^[0-9A-Fa-f]{6}$');
    assert.equal(block.properties.padding?.minimum,0);assert.equal(block.properties.padding?.maximum,1);
   }
@@ -62,8 +74,12 @@ test('preview chart keeps every series in the supplied theme palette',()=>{
  assert.ok(colors.includes('FF0032')&&colors.includes('000000')&&colors.includes('EBEDF2'));
  assert.ok(colors.every(color=>['FF0032','000000','EBEDF2'].includes(color)));
 });
-test('Office returns raster pages without creating PPTX or changing source input',async()=>{
- const before=JSON.stringify(spec),result=await handlers().preview_pptx(spec,{});assert.equal(JSON.stringify(spec),before);assert.equal(result.binary_output,undefined);assert.equal(result.preview_output.format,'pages');
+test('Office returns raster pages without creating PPTX or changing source input',async t=>{
+ const api=handlers(),scopeDirectory=await mkdtemp(path.join(tmpdir(),'office-preview-'));
+ t.after(()=>rm(scopeDirectory,{recursive:true,force:true}));
+ const execution={stepId:randomUUID(),workspace:{scopeDirectory}};
+ const before=JSON.stringify(spec),{resource_id}=await api.create_pptx(asDraft(spec),execution);
+ const result=await api.preview_pptx({resource_id},execution);assert.equal(JSON.stringify(spec),before);assert.equal(result.binary_output,undefined);assert.equal(result.preview_output.format,'pages');
  const page=result.preview_output.pages[0],png=bytes(page);assert.equal(page.key,'intro');assert.equal(page.notes,'Тестовые заметки');assert.equal(page.media_type,'image/png');assert.equal(page.svg,undefined);assert.deepEqual([...png.subarray(0,8)],[137,80,78,71,13,10,26,10]);assert.equal(png.readUInt32BE(16),1280);assert.equal(png.readUInt32BE(20),720);assert.ok(png.length>10000);
 });
 test('requested page alone is rendered and custom fonts are supplied as bytes',async()=>{
@@ -130,10 +146,13 @@ test('preview rejects external images and overflowing blocks',async()=>{
  await assert.rejects(renderPresentationPreview({slides:[{id:'bad',blocks:[{type:'image',file_id:'outside',x:1,y:1,w:1,h:1}]}]},async()=>({data_base64:Buffer.from('<svg/>').toString('base64')})),/PNG\/JPEG/);
  await assert.rejects(renderPresentationPreview({slides:[{id:'bad',blocks:[{type:'text',text:'Overflow',x:13,y:7,w:2,h:2}]}]}),/block exceeds .*canvas:/);
 });
-test('worker keeps PNG bytes outside ordinary model output',async()=>{
+test('worker keeps PNG bytes outside ordinary model output',async t=>{
  const {runToolWorker}=await import('../../plugin-sdk/tools.mjs');const controller=new AbortController();let completion;
+ const root=await mkdtemp(path.join(tmpdir(),'office-worker-preview-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const workspace={root,cache_directory:'cache',scope_directory:'scope',output_directory:'out'};
+ const {resource_id}=await handlers().create_pptx(asDraft(spec),{stepId:randomUUID(),workspace:{scopeDirectory:path.join(root,'scope')}});
  await runToolWorker({signal:controller.signal,pollMs:1,handlers:handlers(),transport:{baseUrl:'http://localhost',pluginId:'synthetic_preview',secret:'a'.repeat(64),fetchImpl:async(url,options)=>{
-  if(url.endsWith('component-claim'))return {status:200,json:async()=>({step:{id:'step',lease_token:'lease',operation_id:'operation',component:'synthetic_preview:preview_pptx',mode:'live',file_transport:'binary',parameters:{...spec,page:2},binary_inputs:{}}})};
+  if(url.endsWith('component-claim'))return {status:200,json:async()=>({step:{id:'step',lease_token:'lease',operation_id:'operation',component:'synthetic_preview:preview_pptx',mode:'live',file_transport:'binary',parameters:{resource_id,slide_number:2},workspace}})};
   completion=JSON.parse(options.body);controller.abort();return {status:200,json:async()=>({accepted:true})};
  }},onError:error=>{throw error;}});
  assert.equal(completion.preview_output.format,'pages');assert.equal(completion.preview_output.pages.length,1);assert.deepEqual(completion.result,{});assert.equal(completion.binary_output,undefined);
@@ -236,7 +255,7 @@ test('null table cells render empty instead of the word null',async()=>{
  }
 });
 test('create tools explain a missing output extension instead of concealing it',async()=>{
- await assert.rejects(handlers().create_pptx({slides:[{blocks:[]}]}),error=>error.name==='ToolInputError'&&/\/filename: a file name ending with \.pptx/.test(error.message));
+ await assert.rejects(handlers().save_pptx({resource_id:randomUUID()}),error=>error.name==='ToolInputError'&&/\/filename:.*\.pptx/.test(error.message));
 });
 test('inspection reports every layout problem with its correction without rendering',async()=>{
  const text=Array.from({length:12},(_,i)=>`Учебный пункт ${i+1}`).join('\n');
@@ -268,9 +287,50 @@ test('inspection passes a corrected layout and reports a reduced font with the h
  const fixed=await inspectPresentation(input);
  assert.equal(fixed.ok,true);assert.deepEqual(fixed.warnings,[]);
 });
-test('inspect_pptx handler returns a plain result without preview or file output',async()=>{
- const result=await handlers().inspect_pptx({slides:[{id:'only',blocks:[{type:'text',text:'Учебный текст',x:1,y:1,w:6,h:1}]}]});
- assert.equal(result.ok,true);assert.equal(result.preview_output,undefined);assert.equal(result.binary_output,undefined);
+test('a PowerPoint draft can be repaired slide by slide and saved once checked',async t=>{
+ const api=handlers(),scopeDirectory=await mkdtemp(path.join(tmpdir(),'office-draft-'));
+ t.after(()=>rm(scopeDirectory,{recursive:true,force:true}));
+ const context={workspace:{scopeDirectory}},execution={...context,stepId:randomUUID()};
+ const first={id:'only',notes:'Учебная заметка',blocks:[
+  {type:'text',text:'Первый блок',box:[1,1,6,1]},
+  {type:'text',text:'Второй блок',box:[2,1,6,1]},
+ ]};
+ const second={id:'unchanged',title:'Учебный заголовок',notes:'',blocks:[]};
+ const draft=await api.create_pptx({slides:[first,second]},execution);
+ assert.deepEqual(draft,{resource_id:execution.stepId,status:'draft',slides_count:2});
+ const {resource_id}=draft,args={resource_id,slide_number:1};
+ const get=await api.get_pptx_slide(args,context);
+ assert.deepEqual(get.slide,first);
+ await assert.rejects(api.get_pptx_slide(args,{workspace:{scopeDirectory:path.join(scopeDirectory,'other')}}),/не найден в текущей сессии/);
+ const broken=await api.inspect_pptx_slide(args,context);
+ assert.equal(broken.ok,false);
+ assert.ok(broken.errors.some(item=>item.other_path==='/slides/0/blocks/1'));
+ assert.equal(broken.automatic_patch,undefined);
+ assert.equal((await api.inspect_pptx_slide({...args,slide_number:2},context)).ok,true);
+ const save={resource_id,filename:'neutral.pptx'};
+ await assert.rejects(api.save_pptx(save,context),/inspect_pptx_slide/);
+ const corrected=structuredClone(get.slide);
+ corrected.blocks[1].box[1]=3;
+ const edit={...context,stepId:randomUUID()};
+ await api.put_pptx_slide({...args,slide:corrected},edit);
+ assert.deepEqual((await api.get_pptx_slide({...args,slide_number:2},context)).slide,second);
+ await assert.rejects(api.save_pptx(save,context),/inspect_pptx_slide/);
+ assert.equal((await api.inspect_pptx_slide(args,context)).ok,true);
+ const changed=structuredClone(corrected);
+ changed.blocks[1].box[1]=4;
+ await api.put_pptx_slide({...args,slide:changed},{...context,stepId:randomUUID()});
+ await api.put_pptx_slide({...args,slide:corrected},edit);
+ assert.deepEqual((await api.get_pptx_slide(args,context)).slide,changed);
+ await assert.rejects(api.save_pptx(save,context),/inspect_pptx_slide/);
+ assert.equal((await api.inspect_pptx_slide(args,context)).ok,true);
+ const result=await api.save_pptx(save,context);
+ const file=readPptx(result.binary_output.bytes);
+ assert.equal(file.total,2);
+ assert.equal(file.items[0].notes,first.notes);
+ assert.deepEqual(file.items[0].blocks.map(block=>block.text),['Первый блок','Второй блок']);
+ const preview=await api.preview_pptx({...args,slide_number:2},context);
+ assert.equal(preview.preview_output.pages.length,1);
+ assert.equal(preview.preview_output.pages[0].position,1);
 });
 test('inspection page filter cannot approve errors on another slide',async()=>{
  const result=await inspectPresentation({page:1,theme:{min_font_size:18},slides:[
@@ -307,4 +367,41 @@ test('bold heading height advice preserves the requested size with actual MTS fo
  const fixed=await inspectPresentation(input,load);
  assert.equal(fixed.presentation.slides[0].blocks[0].font_size,48,'following the suggested height must preserve the requested bold font');
  assert.equal(fixed.automatic_adjustments.some(item=>item.kind==='font_size'),false);
+});
+
+test('a theme title line limit rejects tall wrapped titles and accepts wider titles',async()=>{
+ const title='Архитектура корпоративной ИТ-платформы 2027';
+ const spec={theme:{title_max_lines:2,min_font_size:18},slides:[{id:'cover',notes:title,blocks:[{type:'text',text:title,x:.6,y:.8,w:5,h:5,font_size:48,bold:true}]}]};
+ const inspected=await inspectPresentation(spec);
+ assert.equal(inspected.ok,false);
+ assert.ok(inspected.errors.some(e=>e.path==='/slides/0/blocks/0'&&e.message.includes('title_max_lines=2')));
+ await assert.rejects(renderPresentationPreview(spec),/title_max_lines=2/);
+ await assert.rejects(createPptx(spec),/title_max_lines=2/);
+ const unrestricted=structuredClone(spec);delete unrestricted.theme.title_max_lines;
+ assert.equal((await inspectPresentation(unrestricted)).ok,true);
+ spec.slides[0].blocks[0].w=11;
+ assert.equal((await inspectPresentation(spec)).ok,true);
+});
+
+test('cover title minimum is enforced before fitting without enlarging body titles',async()=>{
+ const spec={theme:{min_font_size:18,cover_title_min_font_size:48},slides:[
+  {id:'cover',title:'Учебный пример',blocks:[{type:'text',text:'Учебный пример',x:.6,y:.8,w:10,h:2,font_size:44,bold:true}]},
+  {id:'body',title:'Показатели',blocks:[{type:'text',text:'Показатели',x:.6,y:.45,w:10,h:1,font_size:32,bold:true}]}
+ ]};
+ const rejected=await inspectPresentation(spec);
+ assert.equal(rejected.ok,false);
+ assert.ok(rejected.errors.some(e=>e.path==='/slides/0/blocks/0'&&e.message.includes('cover_title_min_font_size')));
+ await assert.rejects(renderPresentationPreview(spec),/cover_title_min_font_size/);
+ await assert.rejects(createPptx(spec),/cover_title_min_font_size/);
+ const optional=structuredClone(spec);delete optional.theme.cover_title_min_font_size;
+ assert.equal((await inspectPresentation(optional)).ok,true);
+ spec.slides[0].blocks[0].font_size=48;
+ spec.slides[0].blocks[0].h=.2;
+ const cramped=await inspectPresentation(spec);
+ assert.equal(cramped.ok,false,'fitting must not shrink below the cover minimum');
+ spec.slides[0].blocks[0].h=2;
+ const accepted=await inspectPresentation(spec);
+ assert.equal(accepted.ok,true);
+ assert.equal(accepted.presentation.slides[0].blocks[0].font_size,48);
+ assert.equal(accepted.presentation.slides[1].blocks[0].font_size,32);
 });

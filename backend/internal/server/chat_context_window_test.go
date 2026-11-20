@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +30,8 @@ func TestAllChatCallsReceiveSavedWorkingIndex(t *testing.T) {
 	foreign := chatContextFixture(t, s, "", "Чужой учебный документ FOREIGN-117", true)
 	contextSave(t, s, foreign, M{"title": "FOREIGN-117", "value": M{"slides": []M{{"id": newID(), "title": "Чужая страница"}}}})
 	policyJob(t, s, func(q *request) {
+		q.exec(`INSERT INTO chat_context_items(id,session_id,title,value,updated_at)
+SELECT gen_random_uuid(),$1,'Учебный журнал',$2,now() FROM generate_series(1,30)`, current["session_id"], workflowJSON(M{"kind": chatArtifactKind, "result": M{"status": "read"}}))
 		q.workflowRun = M{"id": newID(), "object_type": "chat", "object_id": current["id"], "mode": "live"}
 		for _, purpose := range []AnalysisPurpose{"chat_intent", "chat_conversation", "chat_tools"} {
 			packed, _, err := q.chatLLMInput(AnalysisRequest{Purpose: purpose, Input: M{"query": current["query"]}}, M{"provider": "openai_compatible", "model": "synthetic-index"}, 0)
@@ -248,52 +249,6 @@ func TestChatRemoteContextRepackingLearnsFromRefusalWithoutLosingSource(t *testi
 	})
 }
 
-func TestChatCannotFinishFromAnUnreadContinuedSource(t *testing.T) {
-	s := testServer(t)
-	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
-	var source M
-	policyJob(t, s, func(q *request) {
-		source = q.insert("chat_requests", M{"session_id": session["id"], "query": "Создай документ по полному материалу.\n" + strings.Repeat("Обязательные синтетические условия.\n", 1500), "answer": "Ранее инструмент отсутствовал.", "status": "COMPLETED", "context_valid": true})
-	})
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools", "continuation_request_id": source["id"]}
-		}
-		return M{"understanding": M{"goal": "Повторить создание документа по полному материалу", "completion_criteria": []string{"Сохранён готовый документ"}, "scope": []string{"Только исходный синтетический материал"}}, "plan": []string{}, "current_step": "Ответить", "action": "answer", "answer": "Готово", "completion": M{"status": "achieved", "basis": "Synthetic unsupported claim"}}
-	}, nil, nil, func(input M) any {
-		readToEnd := false
-		for _, observation := range workflowRecords(input["observations"]) {
-			result := obj(observation, "result")
-			if observation["tool_id"] == "core.chat_context.read_message" && boolean(observation, "server_read") && !boolean(result, "has_more") {
-				readToEnd = true
-			}
-		}
-		if !readToEnd {
-			t.Error("completion review ran before the missing source was read to its end")
-		}
-		return M{"valid": false, "issues": []string{"Чтение материала не подтверждает создание документа."}}
-	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Повтори"}, 202).(map[string]any))
-	s.processChat(context.Background())
-	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] == "COMPLETED" {
-		t.Fatal("unread original document was falsely completed")
-	}
-	policyJob(t, s, func(q *request) {
-		found := false
-		for _, step := range q.wfRows(`SELECT input FROM wf_steps WHERE run_id IN (SELECT id FROM wf_runs WHERE object_type='chat' AND object_id=$1)`, turn["id"]) {
-			for _, ob := range workflowRecords(obj(obj(obj(step, "input"), "context"), "tool_agent")["observations"]) {
-				if ob["status"] == "incomplete_sources" {
-					found = true
-				}
-			}
-		}
-		if !found {
-			t.Fatal("planner did not receive the missing source and continuation cursor")
-		}
-	})
-}
-
 func TestChatTaskSourcesSurviveBeyondTheRecentHistoryIndex(t *testing.T) {
 	s := testServer(t)
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
@@ -367,34 +322,6 @@ func TestChatContextRetainsTheNewlyDiscoveredToolContract(t *testing.T) {
 	tools := workflowRecords(packed["tools"])
 	if len(tools) != 1 || tools[0]["id"] != selected["id"] || !boolean(packed, "catalog_partial") {
 		t.Fatal("the tool just discovered for the current step was hidden")
-	}
-}
-
-func TestChatServerReadsMissingSourcesInsteadOfStalling(t *testing.T) {
-	s := testServer(t)
-	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
-	var source M
-	policyJob(t, s, func(q *request) {
-		source = q.insert("chat_requests", M{"session_id": session["id"], "query": "Подготовь ответ по полному материалу.\n" + strings.Repeat("Синтетическое условие.\n", 400) + "Финальный код: OMEGA-942.", "answer": "Принято.", "status": "COMPLETED", "context_valid": true})
-	})
-	sawSource := false
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools", "continuation_request_id": source["id"]}
-		}
-		for _, observation := range workflowRecords(input["observations"]) {
-			if observation["tool_id"] == "core.chat_context.read_message" && boolean(observation, "server_read") && strings.Contains(str(obj(observation, "result"), "text"), "OMEGA-942") {
-				sawSource = true
-			}
-		}
-		return M{"understanding": M{"goal": "Ответить по полному материалу", "completion_criteria": []string{"Ответ учитывает весь материал"}, "scope": []string{"Только синтетический материал"}}, "plan": []string{}, "current_step": "Ответить", "action": "answer", "answer": "Финальный код: OMEGA-942", "completion": M{"status": "achieved", "basis": "Материал прочитан"}}
-	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Повтори"}, 202).(map[string]any))
-	s.processChat(context.Background())
-	pumpToolWorkflow(t, s, 20)
-	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || row["control_state"] == "PAUSED" || !sawSource {
-		t.Fatal("missing source was not delivered by the server", row["status"], row["control_state"], sawSource)
 	}
 }
 

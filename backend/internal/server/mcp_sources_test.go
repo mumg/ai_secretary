@@ -197,7 +197,7 @@ func TestMCPToolDurableExecutionSimulationAndUnknownOutcome(t *testing.T) {
 	}
 }
 
-func TestMCPAvailableToLLMChatThroughToolDiscovery(t *testing.T) {
+func TestMCPToolDeclaredDirectlyToLLMChat(t *testing.T) {
 	var calls atomic.Int64
 	remote := syntheticMCP(t, nil, &calls)
 	s := testServer(t)
@@ -210,11 +210,9 @@ func TestMCPAvailableToLLMChatThroughToolDiscovery(t *testing.T) {
 		}
 		observations := workflowRecords(input["observations"])
 		if len(observations) == 0 {
-			return M{"action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "Synthetic MCP lookup"}}
-		}
-		if len(observations) == 1 {
-			for _, tool := range workflowRecords(input["tools"]) {
-				if tool["id"] == toolID && workflowValidateSchema(obj(tool, "input_schema"), M{"key": "synthetic-key"}) {
+			for _, tool := range workflowRecords(input["native_tool_declarations"]) {
+				function := obj(tool, "function")
+				if function["name"] == chatToolWireName(toolID) && str(function, "description") != "" && workflowValidateSchema(obj(function, "parameters"), M{"key": "synthetic-key"}) {
 					seen.Store(true)
 				}
 			}

@@ -1,7 +1,7 @@
 {
   "id": "chat-program-research-only-final",
   "kind": "chat_program_research_only_final",
-  "status": "implemented",
+  "status": "retired",
   "condition": "A synthetic architecture request requires source research, a saved draw.io file and a preview. The first batch reads two source records and saves research, but omits continue_execution. Its assertions cover only those reads.",
   "reported_behavior": "The host marks the batch verified and enters an answer-only final contract. The model reports completion.status=blocked because file creation and preview remain, and asks the user to continue the work. The request is marked completed despite successful research and available next actions.",
   "expected_behavior": "Batch verification does not mean the entire goal is achieved. Final assessment can return action=continue with remaining work. Legacy answer/blocked from a successful batch also returns to planning, retaining the goal, memory references and completed-call ledger. The next batch uses the saved source and displays the preview without repeating prior work. Repeated incomplete final assessments are bounded and pause rather than falsely complete the request.",
@@ -13,8 +13,5 @@
     "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and database, embedding, parser, API and worker running. New execution-plan and result-log implementation markers present in installed runtime; desktop window ready. Tests and a new live LLM scenario were not run."
   },
   "remaining_validation": "Executable coverage now checks replacement plans and executable first steps returned directly by the final assessment, worker restart and single source-save/preview execution. Legacy deterministic_answer does not bypass final LLM assessment. Compatibility recovery limits remain covered. Test binary compiles, but tests have not been executed; local installation is recorded below.",
-  "checks": [
-    "TestChatExecutionPipelineReplansInFinalResponseAfterRestart",
-    "TestChatFailedBatchKeepsStepCurrent"
-  ]
+  "retired_reason": "The former chat planner and its decision protocol were replaced by the native tool loop."
 }

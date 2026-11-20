@@ -74,7 +74,7 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (state s
 
 func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (string, []int) {
 	if n.Type == "builtin.chat.answer" {
-		return q.workflowChatAnswer(n, env, step, run)
+		return q.workflowSessionChat(env, step, run)
 	}
 	if n.Type == "core.chat_program" {
 		fail(422, "Сохранённые программы чата больше не поддерживаются: шаги поручения выполняет модель. Пересоздайте функцию из инструментов каталога")
@@ -153,13 +153,15 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowChatContextTool(n, env, step, run)
 	case "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget", "core.memory.clear":
 		return q.workflowMemoryTool(n, env, step, run)
+	case chatAIInstructionAppendTool:
+		return q.workflowAppendAIInstruction(n, env, step, run)
 	case "core.knowledge.list", "core.knowledge.read", "core.knowledge.diagnose", "core.knowledge.ignore", "core.knowledge.reanalyze", "core.knowledge.reanalyze_folder":
 		return q.workflowKnowledgeTool(n, env)
 	case "core.knowledge.objects":
 		return q.workflowKnowledgeObjects(n, env)
 	case "core.knowledge.extract":
 		return q.workflowKnowledgeExtract(n, env)
-	case "core.links.search", "core.links.list", "core.links.create", "core.links.remove":
+	case "core.links.search", "core.links.list", "core.links.read", "core.links.create", "core.links.remove":
 		return q.workflowContextLinks(n, env)
 	case "core.archive.search":
 		return q.workflowArchiveSearch(n, env)

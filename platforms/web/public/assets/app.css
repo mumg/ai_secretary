@@ -491,6 +491,25 @@ html[data-theme="light"] .toolbar select {
   display: flex;
   flex-direction: column;
 }
+.card-findbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.card-findbar[hidden] { display: none; }
+.card-findbar input { flex: 1; width: 0; min-width: 70px; }
+.card-findbar input[aria-invalid="true"] { border-color: var(--danger, #cf3333); }
+.card-find-count { flex: none; font-size: 12px; color: var(--muted); }
+.card-findbar button { flex: none; padding: 4px 8px; min-width: 30px; }
+::highlight(card-find) { background-color: #fff08a; color: #161616; }
+::highlight(card-find-active) { background-color: #ffb454; color: #161616; }
+.card-find-marks { position: fixed; inset: 0; pointer-events: none; z-index: 40; }
+.card-find-mark { position: fixed; background: #ffd83d70; }
+.card-find-mark.active { background: #ff9d3280; outline: 1px solid #b96c16; }
 .result-editor {
   display: flex;
   flex: 1;

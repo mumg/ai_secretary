@@ -1,12 +1,10 @@
 {
   "id": "chat-table-format-in-chat",
   "kind": "chat_table_format_in_chat",
-  "status": "implemented",
+  "status": "retired",
   "condition": "The user asks in the AI chat to collect details from indexed knowledge and 'put them into a table', without naming a file, format or download.",
   "reported_behavior": "While preparing, the planner searched skills for 'Excel table' on its own, planned to create an .xlsx file and show a download link, the goal review accepted this understanding as faithful, and the final answer listed the products with a link to the spreadsheet instead of showing the table in the chat.",
   "expected_behavior": "A table, list or summary requested without a file, format or download is answered in the chat as a Markdown table in the answer text. Planning creates a file only when the user names it or asks to download, save or send the result; the goal review treats an understanding that replaces the chat answer with a file as unfaithful; the completion review does not accept a file link instead of the requested table.",
-  "checks": [
-    "TestChatTableRequestStaysInChatAnswer"
-  ],
-  "validation": "Local checks."
+  "validation": "Local checks.",
+  "retired_reason": "The former chat planner and its decision protocol were replaced by the native tool loop."
 }

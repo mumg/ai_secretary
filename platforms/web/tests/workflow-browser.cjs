@@ -580,16 +580,15 @@ const { chromium } = require("playwright-core");
       .locator('[data-open-kind="review"]')
       .filter({ hasText: "Synthetic browser approval" })
       .click();
-    await page
-      .locator("#review-context-editor")
-      .fill(JSON.stringify({ name: "Synthetic browser edited" }));
+    await page.getByRole("button", { name: "Изменить: Название" }).click();
+    await page.locator("#review-field-input").fill("Synthetic browser edited");
     assert.equal(
       await page.locator('[data-review-decision="APPROVED"]').isDisabled(),
       true,
     );
-    await page.locator("[data-review-save]").click();
-    await page.locator('#review-context-editor[data-revision="2"]').waitFor();
-    await page.locator('[data-review-decision="APPROVED"]').click();
+    await page.locator("#review-field-done").click();
+    await page.locator("#review-field-dialog").waitFor({ state: "hidden" });
+    await page.locator('[data-review-decision="APPROVED"][data-revision="2"]').click();
     await page.goto(base + "/admin");
     await page
       .locator(".wf-debug-banner")

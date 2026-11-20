@@ -25,8 +25,11 @@ func TestToolCatalogRequiresConnectedSources(t *testing.T) {
 			if got := chatCatalogTool(workflowRecords(input["components"]), "core.send_mail") != nil; got != want {
 				t.Error("mail component availability", got, want)
 			}
-			if chatCatalogTool(catalog, "core.chat_context.read") == nil || chatCatalogTool(catalog, "core.files.read_text") == nil {
+			if chatCatalogTool(catalog, "core.memory.search") == nil || chatCatalogTool(catalog, "core.files.read_text") == nil {
 				t.Error("local tools must remain available without external connections")
+			}
+			if chatCatalogTool(catalog, "core.chat_context.read") != nil {
+				t.Error("private chat context must not be advertised as a tool")
 			}
 			previous = catalog
 		}

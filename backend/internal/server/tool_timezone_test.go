@@ -58,16 +58,13 @@ func TestDynamicChatToolTimezoneNeedsNoModelConversion(t *testing.T) {
 		}
 		observations := workflowRecords(input["observations"])
 		if len(observations) == 0 {
-			return M{"action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "core.calendar.common_slots"}}
-		}
-		if len(observations) == 1 {
 			return M{"action": "call", "tool_id": "core.calendar.common_slots", "arguments": M{"availability_id": id, "duration_minutes": 60, "statuses": []string{"free"}}}
 		}
-		slot := workflowRecords(obj(observations[1], "result")["slots"])[0]
-		if slot["start"] != "2026-11-05T15:30:00+03:00" || slot["end"] != "2026-11-05T16:30:00+03:00" || observations[1]["timezone"] != "Europe/Moscow" {
+		slot := workflowRecords(obj(observations[0], "result")["slots"])[0]
+		if slot["start"] != "2026-11-05T15:30:00+03:00" || slot["end"] != "2026-11-05T16:30:00+03:00" || observations[0]["timezone"] != "Europe/Moscow" {
 			t.Error("model is still required to convert UTC", slot)
 		}
-		return M{"action": "answer", "answer": fmt.Sprint(slot["start"], " — ", slot["end"], " (", observations[1]["timezone"], ")")}
+		return M{"action": "answer", "answer": fmt.Sprint(slot["start"], " — ", slot["end"], " (", observations[0]["timezone"], ")")}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Покажи свободный интервал из сохранённой проверки " + id + " в моей таймзоне"}, 202).(map[string]any))
 	s.processChat(context.Background())

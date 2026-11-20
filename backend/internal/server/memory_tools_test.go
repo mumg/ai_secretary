@@ -238,8 +238,8 @@ func TestMemorySearchMatchesAllWordsAndPagesThroughMany(t *testing.T) {
 		q.exec("UPDATE memory_entries SET project_id=$1 WHERE title='Карточка DEMO_01'", space["id"])
 		env := M{"original": M{"tag_ids": []any{}}, "context": M{}}
 		q.workflowMemoryTool(workflowNode{Type: "core.memory.search", Parameters: M{"query": "DEMO_01", "scope": "common"}}, env, M{}, M{})
-		if common := obj(obj(env, "context"), "tool_result"); num(common, "total") != 0 || num(common, "outside_common_total") != 1 {
-			t.Fatal("Matches outside common memory were not pointed out", common)
+		if common := obj(obj(env, "context"), "tool_result"); num(common, "total") != 1 || common["outside_common_total"] != nil {
+			t.Fatal("Root search should return the matching project entry in one call", common)
 		}
 		if none := search("стек регламент", 0); num(none, "total") != 0 {
 			t.Fatal("A card must contain every word", none["total"])

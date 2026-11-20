@@ -2,11 +2,11 @@
   "id": "chat-intent-provider-wait",
   "kind": "chat_intent_provider_wait",
   "status": "implemented",
-  "condition": "A synthetic chat starts intent classification while a background request owns the only provider slot; a provider may be unresponsive until its inactivity timeout.",
+  "condition": "A synthetic chat requests generation while another request owns the only provider slot.",
   "reported_behavior": "The chat displays intent classification indefinitely although the intent request is still waiting and has not reached the model.",
-  "expected_behavior": "Display waiting_llm only during real provider admission waiting, preserve the chat priority and existing timeout, restore intent on admission, finish the answer after release, and stop queue observation on cancellation. Availability probes alone do not establish successful inference.",
+  "expected_behavior": "Display waiting_llm during provider admission waiting, preserve chat priority and timeout, report generation on admission, finish the answer after release, and stop queue observation on cancellation.",
   "checks": [
-    "TestChatIntentReportsProviderQueueAndResumes",
+    "TestChatReportsProviderQueueAndResumes",
     "TestFixedLLMQueueObserverStopsOnCancellation",
     "TestChatLLMPriorityAcrossProcessesAndDocumentStages"
   ]

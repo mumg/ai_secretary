@@ -1,0 +1,13 @@
+{
+  "kind": "mcp_agent_tool_contract_handoff",
+  "id": "mcp-agent-tool-contract-handoff",
+  "status": "implemented",
+  "initial_condition": "Внешний агент через MCP запрашивает навык с обязательной учебной памяткой и ищет инструмент инспекции учебной презентации. Контракт инспекции допускает прямое содержимое либо ссылку на сохранённый объект.",
+  "reported_behavior": "В клиентском объявлении альтернативы имеют вид произвольных объектов без обязательных полей. Инспекция отвергает пустой объект. Вызов чтения памятки с путём в file_id проходит в очередь и заканчивается общей ошибкой.",
+  "expected_behavior": "Общие альтернативы в MCP имеют обязательные поля. Текущие операции Office публикуют отдельные контракты черновика, номера слайда и итогового файла. Неверный file_id отклоняется до очереди, чтение навыка возвращает готовые аргументы обязательной памятки.",
+  "automated_checks": [
+    "TestMCPAgentPublishesOfficeDraftContracts",
+    "TestMCPAgentPreservesReferencesInPublishedAlternatives",
+    "TestMCPAgentSkillResourceHandoff"
+  ]
+}

@@ -18,13 +18,9 @@ func TestChatContextSourceIDsAreNotFileOrRunIDs(t *testing.T) {
 		{str(saved, "id"), "core.chat_context.read"},
 	} {
 		policyJob(t, s, func(q *request) {
-			q.workflowSeed()
-			definition := q.workflowDefinition("builtin.chat")
-			env := workflowEventEnvelope(M{})
-			env["original"] = original
-			frame, problem := q.chatStartTool(M{"tool_id": "core.chat_context.read_source", "arguments": M{"source_id": tc.id}}, env, M{"id": newID()}, M{"definition_id": definition["id"], "mode": "live", "object_id": original["id"]}, nil, "source_reference_"+tc.id, original, false)
-			if frame != nil || !strings.Contains(problem, tc.next) {
-				t.Error("wrong identifier starts a source reader instead of reporting its real kind", tc.next, frame, problem)
+			problem := q.chatContextSourceReferenceProblem(original, M{"source_id": tc.id})
+			if !strings.Contains(problem, tc.next) {
+				t.Error("source reference preflight gives no actionable identifier diagnostic", tc.next, problem)
 			}
 		})
 		_, err := s.job(t.Context(), func(q *request) bool {

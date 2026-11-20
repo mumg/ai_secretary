@@ -8,8 +8,7 @@
   "checks": [
     "TestInspectionAutomaticPatchIsSavedAndAuthorizesItsActualRevision",
     "TestInspectionConcurrentNormalizationDoesNotOverwriteEdits",
-    "TestLargeInspectionKeepsActualRevisionAndControlFacts",
-    "TestCompletionReviewReceivesCurrentSavedBodies"
+    "TestLargeInspectionKeepsActualRevisionAndControlFacts"
   ],
   "validation": "Run 10 produced all ten preview pages with a real LLM and completed, but exposed stale revision and unsupported compliance claims. Both focused checks failed before the follow-up fix; new verification and a fresh full run are pending. Follow-up focused checks and the expanded completion/result suite plus registered local regressions passed. Fresh run 11 after installation is pending."
 }

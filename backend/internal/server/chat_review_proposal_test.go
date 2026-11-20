@@ -75,16 +75,6 @@ func TestChatConfirmationProposalIsRequiredAndVisible(t *testing.T) {
 	}
 }
 
-func TestChatOldEmptyConfirmationReturnsToPlanner(t *testing.T) {
-	for _, reply := range []bool{false, true} {
-		name := "background-recovery"
-		if reply {
-			name = "answer-to-old-question"
-		}
-		t.Run(name, func(t *testing.T) { testChatOldEmptyConfirmation(t, reply) })
-	}
-}
-
 func testChatOldEmptyConfirmation(t *testing.T, reply bool) {
 	s := testServer(t)
 	chatWorkflowModel(t, s, func(input M) any {

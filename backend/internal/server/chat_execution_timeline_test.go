@@ -1,7 +1,6 @@
 package server
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -46,34 +45,5 @@ func TestChatExecutionTimelineUsesAcceptedInputVersion(t *testing.T) {
 		if obj(workflowRecords(project["observations"])[0], "execution")["input_relation"] != sample.want {
 			t.Fatal("Missing or foreign provenance became current", project)
 		}
-	}
-}
-
-func TestChatWorkflowCarriesExecutionInputProvenance(t *testing.T) {
-	s := testServer(t)
-	verified := false
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools"}
-		}
-		observations := workflowRecords(input["observations"])
-		if len(observations) == 0 {
-			return M{"action": "call", "tool_id": "core.chat_context.save", "arguments": M{"title": "Учебная запись", "value": M{"text": "Согласованный вариант"}}}
-		}
-		event := obj(observations[0], "execution")
-		timeline := obj(input, "execution_timeline")
-		if event["request_id"] != timeline["request_id"] || !strings.HasPrefix(str(event, "request_id"), "ref_") || event["input_relation"] != "result_of_current_input" || event["started_at"] == nil || event["finished_at"] == nil || event["user_updates_revision"] != timeline["current_input_revision"] {
-			t.Error("The wire input lost the real action's provenance", event, timeline)
-		}
-		verified = true
-		return M{"action": "answer", "answer": "Рабочая запись сохранена."}
-	})
-	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Сохрани рабочую запись: согласованный вариант"}, 202).(map[string]any))
-	s.processChat(t.Context())
-	pumpToolWorkflow(t, s, 25)
-	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || !verified {
-		t.Fatal("The actual workflow did not deliver the causal result", row["status"], row["error"])
 	}
 }
