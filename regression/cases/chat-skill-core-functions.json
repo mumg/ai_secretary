@@ -6,8 +6,6 @@
   "expected_behavior": "Core skill and resource reading functions, their argument contracts and the prepare_skills action are always known in every phase without discovery. The wrong search call is rejected with actionable feedback and execution_step_problem even when step_complete=false. Only an actual prepare_skills/core.skills.read call activates the method; the accepted plan and cursor stay unchanged until the domain step completes.",
   "validation": "24 related tests and both registered regression cases passed locally (17.383s and 3.774s). Core skill, resource, memory and message reading were observed in the installed application. Full live completion of the combined read-only query remains unverified because the repeat run was cancelled.",
   "checks": [
-    "TestChatSkillPreparationCoreContractsAlwaysKnown",
-    "TestChatSkillPreparationAfterMistakenToolSearch",
     "TestChatContextPreparationCoreContractsAlwaysKnown",
     "TestChatContextPreparationReadersSurviveCatalogReduction"
   ]

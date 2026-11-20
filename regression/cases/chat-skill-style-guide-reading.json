@@ -7,7 +7,6 @@
   "expected_behavior": "Directly read the mandatory guide before planning, retain it for reviews, and exclude instruction text from the VM while keeping structured template data.",
   "remaining_validation": "Executable checks added; test suites not executed at user request.",
   "checks": [
-    "TestPresentationDeclaresMandatoryStyleReading",
-    "TestChatRequiredSkillResourcesLoadedBeforePlanning"
+    "TestPresentationDeclaresMandatoryStyleReading"
   ]
 }

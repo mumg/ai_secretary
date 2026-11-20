@@ -1,0 +1,5 @@
+The backend includes Go Harness, copied from the local go-harness source tree.
+Its agent loop, Responses transport, and tool contract are Go ports of parts
+of OpenAI Codex (Copyright 2025 OpenAI). The Secretary integration adds
+synchronous tool execution for workflow transactions and uses the existing
+application tool catalog.

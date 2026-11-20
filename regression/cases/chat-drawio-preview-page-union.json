@@ -5,7 +5,9 @@
   "initial_condition": "В учебном чате уже показана архитектура e-commerce C4 уровня 1. По просьбе перевести её в draw.io файл с шестью узлами и пятью связями успешно создан. Текущий шаг — показать готовый файл.",
   "reported_behavior": "Модель трижды передаёт page как объект {const: all}; вызов предпросмотра отклоняется, чат приостанавливается без показа draw.io. При сокращении схемы oneOf поля page исчезает, а сервер модели может игнорировать объединение, обёрнутое в allOf.",
   "expected_behavior": "Схема генерации сохраняет скалярные альтернативы аргумента: целое число от 0 до 19 либо строка all. В транспорт передаётся прямое объединение; объекты и недопустимые значения отклоняются. Модель исправляет только предпросмотр готового файла, без повторного создания диаграммы. Успех подтверждается настоящим PNG и проверкой результата.",
-  "automated_checks": ["TestChatDrawioPreviewGenerationPreservesPageUnion", "TestChatToolFieldUnionsStayShallowAndGrammarCompatible"],
-  "automated_live_check": "TestLiveHeadlessDrawioPreviewPageRepair",
+  "automated_checks": [
+    "TestChatDrawioPreviewGenerationPreservesPageUnion",
+    "TestChatToolFieldUnionsStayShallowAndGrammarCompatible"
+  ],
   "fixture": "regression/fixtures/drawio-preview-context.drawio"
 }

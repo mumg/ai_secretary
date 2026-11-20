@@ -60,6 +60,23 @@ func chatEssentialContextTool(id string) bool {
 // Only model-visible copies are shortened. Full sources, accepted goals and
 // workflow observations stay durable and addressable through their readers.
 func packChatInput(input M, system string, schema json.RawMessage, contextTokens, outputTokens int, observedRatios ...float64) (M, error) {
+	ratio := 0.0
+	if len(observedRatios) > 0 {
+		ratio = observedRatios[0]
+	}
+	return packChatInputWithTools(input, system, schema, contextTokens, outputTokens, ratio, false)
+}
+
+func chatInputTokens(input M, system string, schema json.RawMessage, observedRatio float64) int {
+	text, _ := llmUserContent(input)
+	n, size := llmInputEstimate([]M{{"role": "system", "content": system}, {"role": "user", "content": text}}, schema)
+	if observedRatio > 0 {
+		n = max(n, int(math.Ceil(float64(size)*observedRatio))+512)
+	}
+	return n
+}
+
+func packChatInputWithTools(input M, system string, schema json.RawMessage, contextTokens, outputTokens int, observedRatio float64, keepTools bool) (M, error) {
 	user := workflowClone(input)
 	preferred := stringSet{}
 	for _, id := range stringsArray(user["preferred_tool_ids"]) {
@@ -71,12 +88,7 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 	}
 	limit := contextTokens - reserve - 64
 	measure := func() int {
-		text, _ := llmUserContent(user)
-		n, size := llmInputEstimate([]M{{"role": "system", "content": system}, {"role": "user", "content": text}}, schema)
-		if len(observedRatios) > 0 && observedRatios[0] > 0 {
-			n = max(n, int(math.Ceil(float64(size)*observedRatios[0]))+512)
-		}
-		return n
+		return chatInputTokens(user, system, schema, observedRatio)
 	}
 	window := M{"context_tokens": contextTokens, "output_tokens_reserved": reserve, "input_tokens_before": measure(), "reader": "core.chat_context.read_message"}
 	user["context_window"] = window
@@ -162,7 +174,7 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 				changed = true
 			}
 		}
-		if measure() > limit {
+		if !keepTools && measure() > limit {
 			tools := workflowRecords(user["tools"])
 			for i := len(tools) - 1; i >= 0 && measure() > limit; i-- {
 				if !chatEssentialContextTool(str(tools[i], "id")) && !preferred[str(tools[i], "id")] {
@@ -401,9 +413,33 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 	if boolean(input, "classification_only") {
 		input["previous_tasks"] = q.chatPriorTasks(row)
 	}
-	system := call.Prompt + "\n" + chatContextWindowInstruction + "\n" + chatConversationMemoryInstruction
-	if len(chatKnowledgeSourceCoverage(workflowRecords(input["observations"]))) > 0 {
-		system += "\n" + chatSourceCoverageInstruction
+	system := call.Prompt
+	if call.chatFinalOnly {
+		delete(input, "available_skills")
+		delete(input, "application_info")
+		skills := workflowRecords(input["active_skills"])
+		for i, skill := range skills {
+			skills[i] = pick(skill, "id", "name", "description", "version", "status")
+		}
+		input["active_skills"] = skills
+		observations := []M{}
+		var rejected M
+		for _, row := range workflowRecords(input["observations"]) {
+			if row["status"] == "invalid_call" {
+				rejected = pick(row, "tool_id", "status", "error")
+				continue
+			}
+			observations = append(observations, pick(row, "tool_id", "status", "run_id", "result", "error", "errors", "artifact", "timezone", "calendar_dates"))
+		}
+		if rejected != nil {
+			observations = append(observations, rejected)
+		}
+		input["observations"] = observations
+	} else {
+		system += "\n" + chatContextWindowInstruction + "\n" + chatConversationMemoryInstruction
+		if len(chatKnowledgeSourceCoverage(workflowRecords(input["observations"]))) > 0 {
+			system += "\n" + chatSourceCoverageInstruction
+		}
 	}
 	var schema json.RawMessage
 	if call.Schema != "" {
@@ -412,6 +448,10 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 			// Count the actual grammar alternatives, not just the source schema.
 			schema = grammarPropertyOrder(ollamaGrammarSchema(schema))
 		}
+	}
+	ratio := 0.0
+	if value, ok := q.server.llmTokenRatios.Load(llmBudgetKey(cfg)); ok {
+		ratio = value.(float64)
 	}
 	target := sharedLLMContext(cfg)
 	source := "runner_configuration"
@@ -424,21 +464,18 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 			target = int(num(state, "budget"))
 			source = str(state, "source")
 			known = boolean(state, "known")
-		} else {
+		} else if !call.chatFinalOnly {
 			// Unknown is not a 16K server limit. Initially retain the complete
 			// input; an actual provider refusal triggers bounded repacking.
-			content, _ := llmUserContent(input)
-			estimated, _ := llmInputEstimate([]M{{"role": "system", "content": system}, {"role": "user", "content": content}}, schema)
+			estimated := chatInputTokens(input, system, schema, ratio)
 			target = max(target, estimated+max(512, estimated/7)+1024)
 			source = "server_window_unknown"
 			known = false
+		} else {
+			source, known = "final_answer_window", false
 		}
 	}
-	ratio := 0.0
-	if value, ok := q.server.llmTokenRatios.Load(llmBudgetKey(cfg)); ok {
-		ratio = value.(float64)
-	}
-	packed, err := packChatInput(input, system, schema, target, outputTokens, ratio)
+	packed, err := packChatInputWithTools(input, system, schema, target, outputTokens, ratio, call.nativeChatTools)
 	if err != nil {
 		return nil, system, err
 	}
@@ -454,7 +491,7 @@ func (q *request) chatRecordContext(call AnalysisRequest, user any) {
 		return
 	}
 	ranges := []M{}
-	if call.Schema == "ChatToolStart" || call.Schema == "ChatToolDecision" || call.Schema == "ChatStepPlan" || call.Schema == "ChatStepFinal" || call.Schema == "ChatDeliveryCheck" {
+	if call.nativeChatTools || call.Schema == "ChatToolStart" || call.Schema == "ChatToolDecision" || call.Schema == "ChatStepPlan" || call.Schema == "ChatStepFinal" || call.Schema == "ChatDeliveryCheck" {
 		ranges = chatDeliveredRanges(input)
 	}
 	details := copyMap(obj(input, "context_window"))

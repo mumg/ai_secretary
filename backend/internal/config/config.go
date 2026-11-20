@@ -14,22 +14,26 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata"
+
+	"github.com/mumg/ai_secretary/backend/internal/chatharness"
 )
 
 type Object map[string]any
 type Config struct {
-	Preconfiguration Preconfiguration
-	ClientCAFile     string
-	ClientCAKeyFile  string
-	DatabaseURL      string
-	MasterKeyFile    string
-	DataDir          string
-	LocalOnly        bool
-	PublicURL        string
-	ParserURL        string
-	LLMURL           string
-	Listen           string
-	WebDir           string
+	Preconfiguration   Preconfiguration
+	ClientCAFile       string
+	ClientCAKeyFile    string
+	DatabaseURL        string
+	MasterKeyFile      string
+	DataDir            string
+	LocalOnly          bool
+	PublicURL          string
+	ParserURL          string
+	LLMURL             string
+	Listen             string
+	WebDir             string
+	ChatHarness        *chatharness.Config
+	ChatHarnessActions bool
 }
 
 func Env(k, d string) string {
@@ -83,6 +87,20 @@ func Load() (Config, error) {
 		u.User = url.UserPassword(u.User.Username(), password)
 	}
 	c.DatabaseURL = u.String()
+	if base := strings.TrimSpace(os.Getenv("CHAT_HARNESS_RESPONSES_URL")); base != "" {
+		profile := chatharness.Config{BaseURL: base, Model: strings.TrimSpace(os.Getenv("CHAT_HARNESS_MODEL"))}
+		if e := profile.Validate(); e != nil {
+			return c, e
+		}
+		if path := os.Getenv("CHAT_HARNESS_API_KEY_FILE"); path != "" {
+			profile.APIKey, e = Secret(path)
+			if e != nil {
+				return c, e
+			}
+		}
+		c.ChatHarness = &profile
+		c.ChatHarnessActions = os.Getenv("CHAT_HARNESS_ACTIONS") == "1"
+	}
 	e = c.loadAdjacentPreconfiguration()
 	return c, e
 }

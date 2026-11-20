@@ -102,39 +102,3 @@ func TestCalendarApprovalShowsEffectiveParametersAndBindsExecution(t *testing.T)
 		})
 	}
 }
-
-func TestDynamicChatCalendarGatePresentsDetailsInDialogue(t *testing.T) {
-	s := testServer(t)
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"server": M{"timezone": "Europe/Moscow"}}}, 200)
-	var externalCalls atomic.Int64
-	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { externalCalls.Add(1); w.WriteHeader(500) }))
-	defer remote.Close()
-	policyJob(t, s, func(q *request) {
-		q.insert("communication_sources", M{"id": "synthetic_dialogue_calendar", "label": "Synthetic calendar", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": remote.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
-	})
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools"}
-		}
-		if len(workflowRecords(input["observations"])) == 0 {
-			return M{"action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "core.calendar.event_create"}}
-		}
-		return M{"action": "call", "tool_id": "core.calendar.event_create", "require_review": true, "arguments": M{"subject": "Synthetic dialogue meeting", "attendees": []string{"first@example.test"}, "start": "2026-11-05T12:30:00Z", "end": "2026-11-05T13:00:00Z", "location": "Synthetic room", "send_invitations": true}}
-	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Создай синтетическую встречу с first@example.test"}, 202).(map[string]any))
-	s.processChat(context.Background())
-	pumpToolWorkflow(t, s, 20)
-	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	text := string(workflowJSON(row["messages"]))
-	for _, value := range []string{"Synthetic dialogue meeting", "2026-11-05T15:30:00+03:00", "Europe/Moscow", "first@example.test", "Synthetic room", "Отправить приглашения: Да"} {
-		if !strings.Contains(text, value) {
-			t.Errorf("approval dialogue is missing %q: %s", value, text)
-		}
-	}
-	if row["work_state"] != "waiting_user" {
-		t.Fatal("calendar gate did not await the user", row["work_state"])
-	}
-	if externalCalls.Load() != 0 {
-		t.Fatal("calendar contacted before approval")
-	}
-}

@@ -24,7 +24,7 @@ test("Markdown skill guidance is not a drawio document and explains how to recov
   const guidance = '# Diagram guidance\nUse <font> labels.\nExample: <mxfile><diagram><mxGraphModel><root><object><UserObject>';
   await assert.rejects(handlers(async request => engine.inspect(Buffer.from(request.arguments.data_base64, 'base64').toString()))
     .inspect_drawio({file_id:'synthetic-guidance'}, {workspace:{read:async()=>Buffer.from(guidance)}}),
-    /Expected a draw\.io XML document.*core\.skills\.read_file/);
+    /Expected a draw\.io XML document.*file_id of a saved diagram/);
   assert.equal(engine.inspect(simple).cells.length, 7);
 });
 test("AI edit automatically lays out only the edited page and preserves semantic changes", async () => {

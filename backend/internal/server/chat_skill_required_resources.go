@@ -28,7 +28,7 @@ func (q *request) chatPrepareRequiredSkillResources(agent, original M) string {
 				}
 				var page M
 				if loaded {
-					page = q.skillReadFile(str(files[0], "id"), offset, 16000)
+					page = q.skillReadFile(str(files[0], "id"), float64(offset), 16000)
 				} else {
 					args := M{"file_id": id, "offset": offset, "limit": 16000}
 					var problem string

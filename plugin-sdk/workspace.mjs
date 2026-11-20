@@ -20,6 +20,7 @@ export function createFileWorkspace(spec) {
   return {
     root: spec.root,
     cacheDirectory: resolve(spec.cache_directory),
+    scopeDirectory: spec.scope_directory ? resolve(spec.scope_directory) : undefined,
     input,
     read: id => readFile(input(id).path),
     readStream: id => createReadStream(input(id).path),

@@ -72,11 +72,9 @@ func TestOutgoingPeopleDraftDoesNotStartReplyWait(t *testing.T) {
 		obs := workflowRecords(input["observations"])
 		switch len(obs) {
 		case 0:
-			return M{"action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "core.people.request core.people.wait"}}
-		case 1:
 			return M{"action": "call", "tool_id": "core.people.request", "arguments": M{"to": []string{"recipient@example.test"}, "subject": "Synthetic question", "body": "Synthetic message", "deadline": time.Now().Add(time.Hour).Format(time.RFC3339)}}
-		case 2:
-			result := obj(obs[1], "result")
+		case 1:
+			result := obj(obs[0], "result")
 			if result["status"] != "draft" || result["sent"] != false {
 				t.Error("people request mislabeled a draft as sent", result)
 			}

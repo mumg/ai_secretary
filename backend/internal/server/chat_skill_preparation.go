@@ -57,7 +57,7 @@ func (q *request) chatSkillResourceContext(refs any, active []M, summary ...bool
 			entry["result"] = M{"path": rows[0]["path"], "size_bytes": rows[0]["size_bytes"], "text_omitted": "Ресурс прочитан моделью; текст не нужен для этой проверки"}
 		} else {
 			entry["status"] = "loaded"
-			entry["result"] = q.skillReadFile(str(ref, "file_id"), int(num(ref, "offset")), int(num(ref, "limit")))
+			entry["result"] = q.skillReadFile(str(ref, "file_id"), num(ref, "offset"), num(ref, "limit"))
 		}
 		results = append(results, entry)
 	}
@@ -130,7 +130,7 @@ func (q *request) chatPrepareSkillCall(call, agent, original M) (result M, probl
 		if limit == 0 {
 			limit = 16000
 		}
-		value := q.skillReadFile(str(args, "file_id"), int(num(args, "offset")), limit)
+		value := q.skillReadFile(str(args, "file_id"), num(args, "offset"), float64(limit))
 		ref := M{"file_id": args["file_id"], "skill_id": file["skill_id"], "digest": file["digest"], "offset": value["offset"], "limit": limit}
 		if ref["offset"] == nil {
 			ref["offset"] = 0

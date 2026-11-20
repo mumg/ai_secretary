@@ -120,7 +120,10 @@ func artifactDeliveryPath(media string, value bool, catalog []M, declared ...M) 
 		readable     bool
 	}
 	format := artifactFormat(media, catalog)
-	if len(declared) > 0 && declared[0]["media_type"] == media {
+	// A generated source is transported as plain text before its format-specific
+	// method has parsed it. Its declared language/readability still governs the
+	// fallback: XML drawio must not be presented as a readable prose document.
+	if len(declared) > 0 && (declared[0]["media_type"] == media || media == "text/plain" && boolean(declared[0], "source_text")) {
 		format = declared[0]
 	}
 	queue := []candidate{{media, "document", nil, map[string]bool{media: true}, boolean(format, "readable")}}
@@ -256,6 +259,9 @@ func artifactPlanDelivery(plan, source M, catalog []M, rendered ...M) (M, string
 }
 
 func (q *request) artifactPipelineFallbackDelivery(original, state M) bool {
+	if semanticArtifact(state) {
+		return q.artifactSemanticFallback(original, state)
+	}
 	current, doc := artifactPipelineCurrent(state), obj(state, "document")
 	if current == nil || current["operation"] != "show" && current["operation"] != "render" || !validUUID(str(doc, "file_id")) || doc["media_type"] != obj(state, "plan")["final_media_type"] {
 		return false

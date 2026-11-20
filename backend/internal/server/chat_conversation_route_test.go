@@ -1,9 +1,6 @@
 package server
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestChatConversationBypassesArchive(t *testing.T) {
 	for _, query := range []string{"Ответь одним словом: готово.", "Объясни разницу между списком и множеством без обращения к моим данным.", "Перефразируй текст: учебный отчёт готов.", "Опиши общие возможности этого приложения."} {
@@ -12,32 +9,26 @@ func TestChatConversationBypassesArchive(t *testing.T) {
 			t.Setenv("RAG_EMBEDDING_URL", "")
 			t.Setenv("RAG_EMBEDDING_MANAGED_URL", "")
 			memoryFixture(t, s, "Нейтральная запись", "Отдельные сведения учебного архива.", "ACTIVE", nil, nil)
-			classifications, selections, answers := 0, 0, 0
+			answers := 0
 			chatWorkflowModel(t, s, func(input M) any {
-				if boolean(input, "classification_only") {
-					classifications++
-					// The provider must obey the actual constrained grammar. With
-					// no conversation category it can only fall back to search.
-					category := "conversation"
-					if !strings.Contains(string(generationSchema("ChatIntent", input)), `"conversation"`) {
-						category = "search"
-					}
-					return M{"category": category, "continuation_request_id": nil}
-				}
-				if _, ok := input["candidates"]; ok {
-					selections++
-					return M{"reference_ids": []string{}, "search_queries": []string{}}
+				if boolean(input, "classification_only") || input["candidates"] != nil {
+					t.Error("ordinary conversation entered separate archive routing")
 				}
 				answers++
-				if input["query"] != query {
+				if input["user_request"] != query {
 					t.Error("direct response lost the original request")
+				}
+				for _, item := range workflowRecords(input["native_tool_declarations"]) {
+					if obj(item, "function")["name"] == chatToolWireName("core.workflow.save") {
+						t.Error("the chat advertised workflow management")
+					}
 				}
 				return "Готово."
 			})
 			session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 			row := chatWorkflowTurn(t, s, session, query)
-			if classifications != 1 || selections != 0 || answers != 1 {
-				t.Fatalf("ordinary conversation used archive relevance selection: intent=%d selection=%d answer=%d", classifications, selections, answers)
+			if answers != 1 {
+				t.Fatalf("ordinary conversation took %d model requests, want 1", answers)
 			}
 			if row["answer"] != "Готово." || len(workflowRecords(row["references"])) != 0 {
 				t.Fatal("direct response has unrelated archive references or lost its answer")

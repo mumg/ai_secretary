@@ -2610,7 +2610,7 @@
         },
         "permissions": {
           "type": "array",
-          "maxItems": 6,
+          "maxItems": 7,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -2627,6 +2627,7 @@
                   "calendar_write",
                   "task_write",
                   "memory_write",
+                  "ai_instructions_write",
                   "app_admin",
                   "external_write"
                 ]
@@ -3422,6 +3423,8 @@
                       "core.chat_context.read_preview",
                       "core.memory.search",
                       "core.memory.read",
+                      "core.links.list",
+                      "core.links.read",
                       "core.context.refresh",
                       "core.execution.result"
                     ]
@@ -3727,6 +3730,8 @@
                       "core.chat_context.read_preview",
                       "core.memory.search",
                       "core.memory.read",
+                      "core.links.list",
+                      "core.links.read",
                       "core.context.refresh",
                       "core.execution.result"
                     ]
@@ -3873,108 +3878,139 @@
       }
     },
     "ChatArtifactPlan": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "goal",
-        "title",
-        "filename",
-        "source_artifact_id",
-        "final_media_type",
-        "steps"
-      ],
-      "properties": {
-        "goal": {
-          "type": "string",
-          "maxLength": 3000
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "goal",
+            "steps"
+          ],
+          "properties": {
+            "action": {
+              "const": "plan"
+            },
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 3000
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "goal"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "llm",
+                      "tool"
+                    ]
+                  },
+                  "goal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
         },
-        "title": {
-          "type": "string",
-          "maxLength": 200
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "calls"
+          ],
+          "properties": {
+            "action": {
+              "const": "prepare_context"
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "properties": {
+                  "tool_id": {
+                    "type": "string",
+                    "enum": [
+                      "core.chat_context.list",
+                      "core.chat_context.search",
+                      "core.chat_context.read",
+                      "core.chat_context.list_messages",
+                      "core.chat_context.read_message",
+                      "core.chat_context.read_source",
+                      "core.chat_context.read_preview",
+                      "core.memory.search",
+                      "core.memory.read",
+                      "core.links.list",
+                      "core.links.read",
+                      "core.context.refresh",
+                      "core.execution.result"
+                    ]
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
         },
-        "filename": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "source_artifact_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "final_media_type": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "steps": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 12,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "kind",
-              "goal",
-              "query",
-              "operation",
-              "input",
-              "format",
-              "media_type"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "generate",
-                  "tool"
-                ]
-              },
-              "goal": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 3000
-              },
-              "query": {
-                "type": "string",
-                "maxLength": 1000
-              },
-              "operation": {
-                "type": "string",
-                "enum": [
-                  "generate",
-                  "create",
-                  "transform",
-                  "render",
-                  "show",
-                  "inspect",
-                  "edit"
-                ]
-              },
-              "input": {
-                "type": "string",
-                "enum": [
-                  "none",
-                  "document",
-                  "value",
-                  "rendered"
-                ]
-              },
-              "format": {
-                "type": "string",
-                "enum": [
-                  "text",
-                  "json"
-                ]
-              },
-              "media_type": {
-                "type": "string",
-                "maxLength": 200
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "calls"
+          ],
+          "properties": {
+            "action": {
+              "const": "prepare_skills"
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "properties": {
+                  "tool_id": {
+                    "enum": [
+                      "core.skills.search",
+                      "core.skills.read",
+                      "core.skills.read_file"
+                    ]
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                }
               }
             }
           }
         }
-      }
+      ]
     },
     "ChatArtifactData": {
       "type": "object",
@@ -4160,6 +4196,580 @@
       "required": [
         "tasks",
         "completion_candidates"
+      ]
+    },
+    "ChatLegacyArtifactPlan": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "goal",
+            "title",
+            "filename",
+            "source_artifact_id",
+            "final_media_type",
+            "steps"
+          ],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "plan"
+            },
+            "goal": {
+              "type": "string",
+              "maxLength": 3000
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "filename": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "source_artifact_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "final_media_type": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "goal",
+                      "query",
+                      "operation",
+                      "input",
+                      "format",
+                      "media_type"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "generate"
+                      },
+                      "goal": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 3000
+                      },
+                      "query": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "operation": {
+                        "type": "string",
+                        "const": "generate"
+                      },
+                      "input": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "document",
+                          "value",
+                          "rendered"
+                        ]
+                      },
+                      "format": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "json"
+                        ]
+                      },
+                      "media_type": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "goal",
+                      "query",
+                      "operation",
+                      "input",
+                      "format",
+                      "media_type"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "tool"
+                      },
+                      "goal": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 3000
+                      },
+                      "query": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "operation": {
+                        "type": "string",
+                        "enum": [
+                          "create",
+                          "transform",
+                          "render",
+                          "show",
+                          "inspect",
+                          "edit"
+                        ]
+                      },
+                      "input": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "document",
+                          "value",
+                          "rendered"
+                        ]
+                      },
+                      "format": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "json"
+                        ]
+                      },
+                      "media_type": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "calls"
+          ],
+          "properties": {
+            "action": {
+              "const": "prepare_context"
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "properties": {
+                  "tool_id": {
+                    "type": "string",
+                    "enum": [
+                      "core.chat_context.list",
+                      "core.chat_context.search",
+                      "core.chat_context.read",
+                      "core.chat_context.list_messages",
+                      "core.chat_context.read_message",
+                      "core.chat_context.read_source",
+                      "core.chat_context.read_preview",
+                      "core.memory.search",
+                      "core.memory.read",
+                      "core.links.list",
+                      "core.links.read",
+                      "core.context.refresh",
+                      "core.execution.result"
+                    ]
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ArtifactAssemblyReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "faithful",
+        "issues"
+      ],
+      "properties": {
+        "faithful": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "location",
+              "expected",
+              "actual"
+            ],
+            "properties": {
+              "location": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "expected": {
+                "type": "string",
+                "maxLength": 1500
+              },
+              "actual": {
+                "type": "string",
+                "maxLength": 1500
+              }
+            }
+          }
+        }
+      }
+    },
+    "ArtifactContentReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage",
+        "faithful",
+        "issues"
+      ],
+      "properties": {
+        "coverage": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "line_id",
+              "status",
+              "quote",
+              "reason"
+            ],
+            "properties": {
+              "line_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "enum": [
+                  "supported",
+                  "missing",
+                  "instruction"
+                ]
+              },
+              "quote": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "faithful": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 1500
+          }
+        }
+      }
+    },
+    "ChatSemanticArtifactStep": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "filename",
+            "text"
+          ],
+          "properties": {
+            "action": {
+              "const": "write_text"
+            },
+            "filename": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "value"
+          ],
+          "properties": {
+            "action": {
+              "const": "write_value"
+            },
+            "value": {
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "reason"
+          ],
+          "properties": {
+            "action": {
+              "const": "continue"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "reason",
+            "steps"
+          ],
+          "properties": {
+            "action": {
+              "const": "replan"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "goal"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "llm",
+                      "tool"
+                    ]
+                  },
+                  "goal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "artifact_id",
+            "reason"
+          ],
+          "properties": {
+            "action": {
+              "const": "load"
+            },
+            "artifact_id": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "text"
+          ],
+          "properties": {
+            "action": {
+              "const": "analysis"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "changes"
+          ],
+          "properties": {
+            "action": {
+              "const": "edit_value"
+            },
+            "changes": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "path"
+                ],
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "add",
+                      "replace",
+                      "remove"
+                    ]
+                  },
+                  "path": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "description": "Адрес в загруженном содержимом, предпочтительно JSON Pointer: /slides/0/notes."
+                  },
+                  "value": {}
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "calls"
+          ],
+          "properties": {
+            "action": {
+              "const": "prepare_skills"
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "properties": {
+                  "tool_id": {
+                    "enum": [
+                      "core.skills.search",
+                      "core.skills.read",
+                      "core.skills.read_file"
+                    ]
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ChatArtifactSource": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action"
+          ],
+          "properties": {
+            "action": {
+              "const": "new"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "artifact_id",
+            "reference"
+          ],
+          "properties": {
+            "action": {
+              "enum": [
+                "edit",
+                "show",
+                "analyze",
+                "convert"
+              ]
+            },
+            "artifact_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
+        }
       ]
     }
   }

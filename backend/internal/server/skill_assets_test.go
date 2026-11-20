@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const syntheticAssetSkill = "---\nname: synthetic-brand\ndescription: Synthetic brand style\nmetadata:\n  secretary:\n    required_resources:\n      - references/guide.md\n    argument_defaults:\n      theme:\n        fonts:\n          - file_id: font.synthetic-regular\n---\n# Synthetic brand\nUse icon.synthetic for the cover.\n"
+const syntheticAssetSkill = "---\nname: synthetic-brand\ndescription: Synthetic brand style\nmetadata:\n  secretary:\n    required_resources:\n      - references/guide.md\n    argument_defaults:\n      theme:\n        title_max_lines: 2\n        fonts:\n          - file_id: font.synthetic-regular\n---\n# Synthetic brand\nUse icon.synthetic for the cover.\n"
 
 func installSyntheticAssetSkill(t *testing.T, s *Server) {
 	t.Helper()
@@ -76,7 +76,7 @@ func TestSkillArgumentDefaultsFillOnlyMissingFields(t *testing.T) {
 			t.Fatal("defaults were not applied", layout)
 		}
 		fonts := workflowRecords(obj(layout, "theme")["fonts"])
-		if len(fonts) != 1 || str(fonts[0], "file_id") != font || str(obj(layout, "theme"), "font") != "Synthetic Sans" {
+		if obj(layout, "theme")["title_max_lines"] != nil || len(fonts) != 1 || str(fonts[0], "file_id") != font || str(obj(layout, "theme"), "font") != "Synthetic Sans" {
 			t.Error("default fonts must be resolved installed files and keep model values", layout)
 		}
 		explicit := M{"theme": M{"fonts": []any{M{"file_id": "00000000-0000-4000-8000-000000000001"}}}, "slides": []any{}}

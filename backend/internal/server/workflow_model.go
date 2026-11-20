@@ -36,6 +36,13 @@ func workflowDecode(v any) workflowGraph {
 	if json.Unmarshal(must(json.Marshal(v)), &g) != nil {
 		fail(422, "Invalid workflow graph")
 	}
+	ids := coreToolComponentIDs()
+	for i := range g.Nodes {
+		node := &g.Nodes[i]
+		if id := ids[node.Type]; id != "" {
+			node.Type = id
+		}
+	}
 	return g
 }
 func workflowMap(v any) M { var m M; check(json.Unmarshal(must(json.Marshal(v)), &m)); return m }
@@ -174,6 +181,7 @@ func workflowBuiltinComponents() []M {
 	c = append(c, workflowSkillActivationComponent())
 	c = append(c, skillToolComponents()...)
 	c = append(c, memoryToolComponents()...)
+	c = append(c, chatAIInstructionComponent())
 	c = append(c, archiveToolComponents()...)
 	c = append(c, knowledgeToolComponents()...)
 	c = append(c, knowledgeExtractComponent())

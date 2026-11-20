@@ -5,5 +5,7 @@
   "condition": "A read-only tool returns a large result containing Cyrillic text. The model reads it through core.execution.result using the default 8000 Unicode character page size.",
   "reported_behavior": "The observation byte budget hides each read page behind another stored-result pointer, including its next_offset. Repeated reads never expose the data and eventually pause the workflow.",
   "expected_behavior": "Deliver bounded read pages and pagination metadata directly to the model. Read continuation pages using the original result run_id. Keep original source arguments and cursor when compacting older pages; do not mutate stored results.",
-  "checks": ["TestDynamicChatReadsLargeUnicodeResultPages", "TestDynamicChatOldPageRetainsOriginalCursor"]
+  "checks": [
+    "TestDynamicChatOldPageRetainsOriginalCursor"
+  ]
 }

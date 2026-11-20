@@ -42,27 +42,13 @@ func TestChatConfirmationReturnsExplicitDecisionAcrossRestart(t *testing.T) {
 			path := "/api/v1/review/" + str(review, "id") + "/decision"
 			call(t, s, "POST", path, body, 200)
 			call(t, s, "POST", path, body, 200)
-			if tc.mode == "" {
-				// Reproduce an older worker that already consumed the approval
-				// as null and retained failed completion checks across a restart.
-				s.drainWorkflow(context.Background(), str(review, "run_id"))
-				policyJob(t, s, func(q *request) {
-					parent := q.wfOne(`SELECT s.* FROM wf_steps s WHERE s.run_id=(SELECT parent_id FROM wf_runs WHERE id=$1) AND s.input->'context' ? 'tool_agent'`, review["run_id"])
-					env := obj(parent, "input")
-					agent := obj(obj(env, "context"), "tool_agent")
-					agent["children"] = []M{}
-					agent["observations"] = []M{{"run_id": review["run_id"], "tool_id": "core.review", "status": "COMPLETED", "result": nil}, {"status": "invalid_completion", "error": "Synthetic missing approval"}}
-					agent["stalled_turns"], agent["last_problem"], agent["progress_warning"] = 2, "Synthetic missing approval", "Synthetic old warning"
-					q.wfExec(`UPDATE wf_steps SET input=$2 WHERE id=$1`, parent["id"], workflowJSON(env))
-				})
-			}
 			restarted := New(s.Pool, s.Config, s.Version)
 			pumpToolWorkflow(t, restarted, 15)
 			row := M(call(t, restarted, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
 			if row["status"] != "COMPLETED" || row["control_state"] == "PAUSED" {
 				t.Fatal("confirmation led to a stalled chat", row["status"], row["error"])
 			}
-			if tc.status == "REJECTED" && (calls.Load() != 1 || !strings.Contains(str(row, "answer"), "отменено")) {
+			if tc.status == "REJECTED" && (calls.Load() != 1 || !strings.Contains(str(row, "answer"), "остановлено")) {
 				t.Fatal("rejected confirmation continued the agent", calls.Load(), row["answer"])
 			}
 			policyJob(t, restarted, func(q *request) {

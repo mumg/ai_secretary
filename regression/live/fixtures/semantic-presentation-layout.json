@@ -1,0 +1,446 @@
+{
+  "protocol": "semantic-v1",
+  "value": {
+    "filename": "Архитектура корпоративной ИТ-платформы 2027.pptx",
+    "slides": [
+      {
+        "blocks": [
+          {
+            "alt": "Логотип MWS",
+            "file_id": "brand.mws-logo",
+            "h": 0.9,
+            "type": "image",
+            "w": 0.9,
+            "x": 11.7,
+            "y": 0.4
+          },
+          {
+            "bold": true,
+            "font_size": 48,
+            "h": 2.46,
+            "text": "Архитектура корпоративной ИТ-платформы 2027",
+            "type": "text",
+            "w": 9.6,
+            "x": 0.6,
+            "y": 0.8
+          },
+          {
+            "font_size": 24,
+            "h": 1.65,
+            "text": "От монолитных приложений к масштабируемой, отказоустойчивой и интеллектуальной цифровой экосистеме.",
+            "type": "text",
+            "w": 6.3,
+            "x": 0.6,
+            "y": 3.35
+          },
+          {
+            "font_size": 18,
+            "h": 1.1,
+            "text": "Технологии: Kubernetes, Kafka, PostgreSQL, API Gateway, LLM, RAG.",
+            "type": "text",
+            "w": 6.3,
+            "x": 0.6,
+            "y": 5.1
+          },
+          {
+            "alt": "Титульная композиция MWS",
+            "file_id": "illustration.cover",
+            "h": 3.7,
+            "type": "image",
+            "w": 5.188431,
+            "x": 7.5,
+            "y": 3.4
+          },
+          {
+            "font_size": 9,
+            "h": 0.3,
+            "role": "page_number",
+            "text": "1",
+            "type": "text",
+            "w": 0.5,
+            "x": 12.5,
+            "y": 7
+          }
+        ],
+        "id": "slide-1-title",
+        "notes": "Архитектура корпоративной ИТ-платформы 2027\nОт монолитных приложений к масштабируемой, отказоустойчивой и интеллектуальной цифровой экосистеме.\nТехнологии: Kubernetes, Kafka, PostgreSQL, API Gateway, LLM, RAG.",
+        "title": "Титульный слайд"
+      },
+      {
+        "blocks": [
+          {
+            "alt": "Логотип MWS",
+            "file_id": "brand.mws-logo",
+            "h": 0.9,
+            "type": "image",
+            "w": 0.9,
+            "x": 11.7,
+            "y": 0.4
+          },
+          {
+            "bold": true,
+            "font_size": 32,
+            "h": 0.9,
+            "text": "Вызовы современной ИТ-инфраструктуры",
+            "type": "text",
+            "w": 10.4,
+            "x": 0.6,
+            "y": 0.45
+          },
+          {
+            "bold": true,
+            "font_size": 18.5,
+            "h": 0.63,
+            "text": "Основные проблемы традиционной архитектуры:",
+            "type": "text",
+            "w": 5.7,
+            "x": 0.6,
+            "y": 1.65
+          },
+          {
+            "font_size": 18,
+            "h": 3.24,
+            "items": [
+              "Монолитные приложения ограничивают независимое развитие компонентов.",
+              "Внедрение новых функций требует длительного тестирования.",
+              "Масштабирование отдельных подсистем затруднено.",
+              "Отказы одного компонента могут влиять на всю систему.",
+              "Интеграции между приложениями становятся сложнее."
+            ],
+            "type": "bullets",
+            "w": 5.7,
+            "x": 0.6,
+            "y": 2.3
+          },
+          {
+            "bold": true,
+            "font_size": 20,
+            "h": 0.63,
+            "text": "Текущие показатели:",
+            "type": "text",
+            "w": 5.7,
+            "x": 0.6,
+            "y": 5.6
+          },
+          {
+            "font_size": 18,
+            "h": 1.71,
+            "items": [
+              "Среднее время выпуска релиза — 14 дней.",
+              "Среднее время восстановления после сбоя — 4 часа.",
+              "Доступность сервисов — 99,5%.",
+              "Покрытие мониторингом — 68%."
+            ],
+            "type": "bullets",
+            "w": 5.7,
+            "x": 0.6,
+            "y": 6.3
+          },
+          {
+            "alt": "Инфраструктура в облаке",
+            "file_id": "illustration.infrastructure",
+            "h": 2.219438,
+            "type": "image",
+            "w": 5.7,
+            "x": 6.9,
+            "y": 3.140281
+          },
+          {
+            "font_size": 9,
+            "h": 0.3,
+            "role": "page_number",
+            "text": "2",
+            "type": "text",
+            "w": 0.5,
+            "x": 12.5,
+            "y": 7
+          }
+        ],
+        "id": "slide-2-challenges",
+        "notes": "Вызовы современной ИТ-инфраструктуры\nОсновные проблемы традиционной архитектуры:\n• Монолитные приложения ограничивают независимое развитие компонентов.\n• Внедрение новых функций требует длительного тестирования.\n• Масштабирование отдельных подсистем затруднено.\n• Отказы одного компонента могут влиять на всю систему.\n• Интеграции между приложениями становятся сложнее.\nТекущие показатели:\n• Среднее время выпуска релиза — 14 дней.\n• Среднее время восстановления после сбоя — 4 часа.\n• Доступность сервисов — 99,5%.\n• Покрытие мониторингом — 68%.",
+        "title": "Вызовы современной ИТ-инфраструктуры"
+      }
+    ],
+    "style": "business",
+    "theme": {
+      "accent": "FF0032",
+      "background": "FFFFFF",
+      "font": "MTS Sans",
+      "fonts": [
+        {
+          "file_id": "font.mts-sans-regular"
+        },
+        {
+          "file_id": "font.mts-sans-bold"
+        }
+      ],
+      "foreground": "000000",
+      "image_fit": "contain",
+      "min_font_size": 18,
+      "muted": "333333"
+    },
+    "title": "Архитектура корпоративной ИТ-платформы 2027"
+  },
+  "failure": {
+    "kind": "execution",
+    "message": "Инструмент сообщил об ошибке; диагностика сохранена в tool_result",
+    "tool_result": {
+      "automatic_adjustments": [
+        {
+          "kind": "text_wrapping",
+          "lines": 3,
+          "path": "/slides/0/blocks/1"
+        },
+        {
+          "kind": "text_wrapping",
+          "lines": 4,
+          "path": "/slides/0/blocks/2"
+        },
+        {
+          "kind": "text_wrapping",
+          "lines": 2,
+          "path": "/slides/0/blocks/3"
+        },
+        {
+          "from": 20,
+          "kind": "font_size",
+          "path": "/slides/1/blocks/2/font_size",
+          "to": 18.5
+        },
+        {
+          "kind": "text_wrapping",
+          "lines": 2,
+          "path": "/slides/1/blocks/2"
+        },
+        {
+          "kind": "text_wrapping",
+          "lines": 10,
+          "path": "/slides/1/blocks/3"
+        },
+        {
+          "from": 1.65,
+          "kind": "y",
+          "path": "/slides/1/blocks/6/y",
+          "to": 3.140281
+        },
+        {
+          "from": 5.2,
+          "kind": "h",
+          "path": "/slides/1/blocks/6/h",
+          "to": 2.219438
+        }
+      ],
+      "automatic_patch": [
+        {
+          "op": "replace",
+          "path": "/slides/1/blocks/2/font_size",
+          "value": 18.5
+        },
+        {
+          "op": "replace",
+          "path": "/slides/1/blocks/6/y",
+          "value": 3.140281
+        },
+        {
+          "op": "replace",
+          "path": "/slides/1/blocks/6/h",
+          "value": 2.219438
+        }
+      ],
+      "errors": [
+        {
+          "message": "block exceeds the 13.333 x 7.5 in canvas: x+w=6.300, y+h=8.010; omitted x/y/w/h default to 0.6/1.35/12.1/4.8",
+          "path": "/slides/1/blocks/5"
+        }
+      ],
+      "layout_constraints": [
+        {
+          "blocks": [
+            {
+              "h": 0.9,
+              "path": "/slides/0/blocks/0",
+              "type": "image",
+              "w": 0.9,
+              "x": 11.7,
+              "y": 0.4
+            },
+            {
+              "h": 2.46,
+              "max_y": 7.18,
+              "min_font_size": 18,
+              "minimum_h": 0.32,
+              "path": "/slides/0/blocks/1",
+              "type": "text",
+              "w": 9.6,
+              "x": 0.6,
+              "y": 0.8
+            },
+            {
+              "h": 1.65,
+              "max_y": 6.57,
+              "min_font_size": 18,
+              "minimum_h": 0.93,
+              "path": "/slides/0/blocks/2",
+              "type": "text",
+              "w": 6.3,
+              "x": 0.6,
+              "y": 3.35
+            },
+            {
+              "h": 1.1,
+              "max_y": 6.87,
+              "min_font_size": 18,
+              "minimum_h": 0.63,
+              "path": "/slides/0/blocks/3",
+              "type": "text",
+              "w": 6.3,
+              "x": 0.6,
+              "y": 5.1
+            },
+            {
+              "h": 3.699999856875,
+              "path": "/slides/0/blocks/4",
+              "type": "image",
+              "w": 5.188431,
+              "x": 7.5,
+              "y": 3.4000000715625003
+            },
+            {
+              "h": 0.3,
+              "max_y": 7.35,
+              "min_font_size": 8,
+              "minimum_h": 0.15,
+              "path": "/slides/0/blocks/5",
+              "type": "text",
+              "w": 0.5,
+              "x": 12.5,
+              "y": 7
+            }
+          ],
+          "body_height": 5.85,
+          "canvas": {
+            "h": 7.5,
+            "w": 13.333
+          },
+          "path": "/slides/0",
+          "requires_columns_or_condensing": false,
+          "single_column_minimum_h": 1.71
+        },
+        {
+          "blocks": [
+            {
+              "h": 0.9,
+              "path": "/slides/1/blocks/0",
+              "type": "image",
+              "w": 0.9,
+              "x": 11.7,
+              "y": 0.4
+            },
+            {
+              "h": 0.9,
+              "max_y": 7.18,
+              "min_font_size": 18,
+              "minimum_h": 0.32,
+              "path": "/slides/1/blocks/1",
+              "type": "text",
+              "w": 10.4,
+              "x": 0.6,
+              "y": 0.45
+            },
+            {
+              "h": 0.63,
+              "max_y": 6.87,
+              "min_font_size": 18,
+              "minimum_h": 0.63,
+              "path": "/slides/1/blocks/2",
+              "type": "text",
+              "w": 5.7,
+              "x": 0.6,
+              "y": 1.65
+            },
+            {
+              "h": 3.24,
+              "max_y": 4.26,
+              "min_font_size": 18,
+              "minimum_h": 3.24,
+              "path": "/slides/1/blocks/3",
+              "type": "bullets",
+              "w": 5.7,
+              "x": 0.6,
+              "y": 2.3
+            },
+            {
+              "h": 0.63,
+              "max_y": 7.18,
+              "min_font_size": 18,
+              "minimum_h": 0.32,
+              "path": "/slides/1/blocks/4",
+              "type": "text",
+              "w": 5.7,
+              "x": 0.6,
+              "y": 5.6
+            },
+            {
+              "h": 1.71,
+              "max_y": 5.79,
+              "min_font_size": 18,
+              "minimum_h": 1.71,
+              "path": "/slides/1/blocks/5",
+              "type": "bullets",
+              "w": 5.7,
+              "x": 0.6,
+              "y": 6.3
+            },
+            {
+              "h": 2.2194375,
+              "path": "/slides/1/blocks/6",
+              "type": "image",
+              "w": 5.7,
+              "x": 6.9,
+              "y": 3.14028125
+            },
+            {
+              "h": 0.3,
+              "max_y": 7.35,
+              "min_font_size": 8,
+              "minimum_h": 0.15,
+              "path": "/slides/1/blocks/7",
+              "type": "text",
+              "w": 0.5,
+              "x": 12.5,
+              "y": 7
+            }
+          ],
+          "body_height": 5.85,
+          "canvas": {
+            "h": 7.5,
+            "w": 13.333
+          },
+          "path": "/slides/1",
+          "requires_columns_or_condensing": true,
+          "single_column_minimum_h": 6.05
+        }
+      ],
+      "ok": false,
+      "repair_guidance": "Use layout_constraints for the entire affected slide. Never shrink h below minimum_h to remove an overlap. Move blocks within max_y, change columns, or condense visible text while keeping original notes and table cells. Another inspection without changed content returns the same warnings.",
+      "slides_count": 2,
+      "total_errors": 1,
+      "total_warnings": 2,
+      "warnings": [
+        {
+          "message": "blocks overlap by 0.19 x 0.10 in; move or resize one of them unless the overlap is intended",
+          "other_path": "/slides/0/blocks/5",
+          "path": "/slides/0/blocks/4"
+        },
+        {
+          "fits_canvas": true,
+          "font_size": 18.5,
+          "message": "font_size 20 is reduced to 18.5 to fit; use h >= 0.7 in to keep 20pt",
+          "path": "/slides/1/blocks/2",
+          "requested_font_size": 20,
+          "suggested_h": 0.7
+        }
+      ]
+    }
+  }
+}

@@ -46,7 +46,7 @@
     "id": "read_docx",
     "name": "Прочитать документ Word",
     "description": "Чтение документ Word по file_id с ограниченной страницей результата.",
-    "instructions": "Чтение документ Word по file_id с ограниченной страницей результата. Не выполняет макросы, формулы или внешние запросы. Для XLSX cached_result — сохранённое ранее значение, не результат свежего пересчёта. Переходи по next_offset/next_row; не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image.",
+    "instructions": "Чтение документ Word по file_id с ограниченной страницей результата. Не выполняет макросы, формулы или внешние запросы. Переходи по next_offset/next_row; не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image.",
     "version": 1,
     "input_schema": {
       "type": "object",
@@ -129,9 +129,9 @@
   {
     "id": "read_pptx",
     "name": "Прочитать презентацию PowerPoint",
-    "description": "Чтение презентацию PowerPoint по file_id с ограниченной страницей результата.",
-    "instructions": "Чтение презентацию PowerPoint по file_id с ограниченной страницей результата. Не выполняет макросы, формулы или внешние запросы. Для XLSX cached_result — сохранённое ранее значение, не результат свежего пересчёта. Переходи по next_offset/next_row; не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image. Инструмент не показывает макет: для показа используй preview_pptx.",
-    "version": 1,
+    "description": "Читает содержимое собранного файла PowerPoint PPTX: слайды, тексты, изображения и заметки для проверки результата сборки. Возвращает страницу элементов JSON и next_offset.",
+    "instructions": "Передай file_id готового PPTX. items содержит блоки и заметки слайдов. Используй total для проверки их количества. Если next_offset задан, передай его в offset следующего вызова с тем же file_id. Для извлечения встроенного изображения передай в extract_image file_id презентации, images[].part и имя выходного файла filename с тем же расширением. Для предпросмотра черновика используй его resource_id в preview_pptx.",
+    "version": 2,
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -159,13 +159,24 @@
       "type": "object"
     },
     "side_effects": false,
-    "idempotent": true
+    "idempotent": true,
+    "artifact_io": {
+      "operation": "inspect",
+      "input_kind": "file",
+      "input_parameter": "file_id",
+      "input_media_types": [
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      ],
+      "output_kind": "inspection",
+      "output_media_type": "application/json",
+      "updates_input": false
+    }
   },
   {
     "id": "create_docx",
     "name": "Создать документ Word",
     "description": "Создать документ Word в формате .docx и сохранить через сервер в разрешённую папку.",
-    "instructions": "Создать документ Word в формате .docx и сохранить через сервер в разрешённую папку. Сохраняет файл через сервер. Верни пользователю download_url из результата. filename обязателен и должен оканчиваться на .docx. Папка: destination=temporary — временная папка; destination=project — папка проекта project_id, бери его из подтверждённых данных проекта. Без destination файл сохраняется в проект project_id, если он передан, иначе в проект по умолчанию, если он настроен для плагина, иначе во временную папку. Созданные файлы доступны через core.files.list. Не передавай пути файловой системы. Файл не публикуется и не отправляется другим людям. Изображения задаются file_id загруженных PNG/JPEG, размеры изображений — в пикселях.",
+    "instructions": "Создать документ Word в формате .docx и сохранить через сервер в разрешённую папку. Сохраняет файл через сервер. Верни пользователю download_url из результата. filename обязателен и должен оканчиваться на .docx. Папка: destination=temporary — временная папка; destination=project — папка проекта project_id, бери его из подтверждённых данных проекта. Без destination файл сохраняется в проект project_id, если он передан, иначе в проект по умолчанию, если он настроен для плагина, иначе во временную папку. Не передавай пути файловой системы. Файл не публикуется и не отправляется другим людям. Изображения задаются file_id загруженных PNG/JPEG, размеры изображений — в пикселях.",
     "version": 1,
     "input_schema": {
       "type": "object",
@@ -369,7 +380,7 @@
     "id": "create_xlsx",
     "name": "Создать таблицу Excel",
     "description": "Создать таблицу Excel в формате .xlsx и сохранить через сервер в разрешённую папку.",
-    "instructions": "Создать таблицу Excel в формате .xlsx и сохранить через сервер в разрешённую папку. Сохраняет файл через сервер. Верни пользователю download_url из результата. filename обязателен и должен оканчиваться на .xlsx. Папка: destination=temporary — временная папка; destination=project — папка проекта project_id, бери его из подтверждённых данных проекта. Без destination файл сохраняется в проект project_id, если он передан, иначе в проект по умолчанию, если он настроен для плагина, иначе во временную папку. Созданные файлы доступны через core.files.list. Не передавай пути файловой системы. Файл не публикуется и не отправляется другим людям. Не более 50000 ячеек; формулы сохраняются без пересчёта, result можно передать только при известном значении. Внешние формулы запрещены.",
+    "instructions": "Создать таблицу Excel в формате .xlsx и сохранить через сервер в разрешённую папку. Сохраняет файл через сервер. Верни пользователю download_url из результата. filename обязателен и должен оканчиваться на .xlsx. Папка: destination=temporary — временная папка; destination=project — папка проекта project_id, бери его из подтверждённых данных проекта. Без destination файл сохраняется в проект project_id, если он передан, иначе в проект по умолчанию, если он настроен для плагина, иначе во временную папку. Не передавай пути файловой системы. Файл не публикуется и не отправляется другим людям. Не более 50000 ячеек; формулы сохраняются без пересчёта, result можно передать только при известном значении. Внешние формулы запрещены.",
     "version": 1,
     "input_schema": {
       "type": "object",
@@ -535,488 +546,6 @@
     "binary_output": true
   },
   {
-    "id": "create_pptx",
-    "name": "Создать презентацию PowerPoint",
-    "description": "Создать презентацию PowerPoint в формате .pptx (до 100 слайдов в одном макете) и сохранить через сервер в разрешённую папку. Вызывай только для версии макета, проверенной inspect_pptx с ok=true.",
-    "instructions": "Ограничение: не более 100 слайдов в одном макете (включая передачу через context_id). До подготовки содержания сверь запрошенное число слайдов с этим пределом. Если требуется больше 100, сразу объясни предел и предложи согласовать несколько файлов или сокращение. Не формируй заведомо недопустимый макет, не вызывай сборку и не сокращай задание без согласия. Обязательный порядок: макет корректируется только по результату inspect_pptx. Перед созданием PNG (preview_pptx) или PPTX (create_pptx) вызови inspect_pptx для той же context_revision, исправь все errors и нежелательные warnings через context_patch в inspect_pptx и повторяй проверку до ok=true. Рендеринг и сборку вызывай только для версии, которую последний вызов inspect_pptx вернул с ok=true; после любой правки проверь новую версию заново. Не подбирай исправления повторными вызовами preview_pptx или create_pptx. Для сборки передай проверенную context_revision без context_patch. Сохраняет файл через сервер. Верни пользователю download_url из результата. filename обязателен и должен оканчиваться на .pptx. Папка: destination=temporary — временная папка; destination=project — папка проекта project_id, бери его из подтверждённых данных проекта. Без destination файл сохраняется в проект project_id, если он передан, иначе в проект по умолчанию, если он настроен для плагина, иначе во временную папку. Созданные файлы доступны через core.files.list. Не передавай пути файловой системы. Файл не публикуется и не отправляется другим людям. Холст 16:9: координаты и размеры в дюймах, x+w ≤ 13.333, y+h ≤ 7.5. Задавай x, y, w, h каждого блока явно: без них блок занимает x=0.6, y=1.35, w=12.1, h=4.8, и такие блоки накладываются; наложения инструмент не проверяет. Заголовок: slides[].title добавляет красный заголовок 30 pt в полосе x=0.6, y=0.35, w=12.1, h=0.7, если на слайде нет явного заголовка — text-блока с тем же текстом или text-блока с x ≤ 1.5, y ≤ 1.1, w ≥ 4 и явно указанным font_size ≥ 28. Для собственного заголовка задай такой блок, иначе появится второй заголовок. Верхнеуровневый title — только метаданные файла, слайд он не создаёт. Не добавляй служебные подписи «Титульный слайд». Кегль: font_size по умолчанию — 20 для text и bullets, 14 для table, но не ниже theme.min_font_size. Если текст не помещается в область, инструмент сам уменьшает кегль шагами по 0.5 pt до theme.min_font_size (без него — до 8 pt); ниже минимума возвращает ошибку с требуемой высотой h. Чтобы сохранить заданный кегль, заранее дай блоку достаточную высоту или раздели содержание по слайдам. Размещение таблиц проверяется только при заданном theme.min_font_size. role=page_number допускает только 1–3 цифры (например, \"7\") и кегль от 8 pt независимо от минимума. Пределы: до 100 блоков на слайде, до 30 пунктов bullets, таблица до 50 строк и 20 столбцов (null выводится пустой ячейкой), диаграмма до 10 рядов по 100 точек с равным числом labels и values. Изображения — file_id загруженных PNG/JPEG до 4 MiB; theme.image_fit=contain вписывает изображения с сохранением пропорций, image.fit переопределяет это для отдельного изображения. Для предпросмотра с фирменным шрифтом передай theme.fonts: [{file_id}] с TTF/OTF из ресурсов навыка; без них PNG использует встроенный Arimo. В PPTX шрифты не встраиваются. Ошибка проверки указывает путь /slides/i/blocks/j (индекс в переданном массиве blocks) или /slides/i/title: исправляй именно этот блок, сохраняя остальные. Результат может содержать font_adjustments — список блоков, где кегль уменьшен для размещения (path, requested_font_size, font_size); если уменьшение нежелательно, увеличь область или раздели содержание и собери файл повторно. Вместо полной структуры можно передать context_id и context_revision рабочей памяти текущего AI-чата: ядро подставит сохранённый макет. Рядом со ссылкой можно менять только filename, destination и project_id; остальные поля, уже сохранённые в макете (slides, theme, style, title), не передавай повторно — такой вызов отклоняется. Чтобы изменить их, используй context_patch или сохрани новую версию макета. Если в макете нет filename, передай его отдельно. Для материалов по итогам встречи сохраняй различие между решениями, рекомендациями, вопросами и явными поручениями; не назначай выступавших ответственными без подтверждения. Сохраняя макет для этого инструмента через core.chat_context.save, передавай validate_tool_id: \"microsoft_office:create_pptx\": ядро проверит макет по схеме сборки до записи. После сборки прочитай файл через read_pptx по возвращённому id до конца пагинации и сверь число слайдов, заголовки, тексты, изображения и заметки с макетом; при расхождениях исправь макет, проверь его через inspect_pptx и собери заново.",
-    "version": 1,
-    "input_schema": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "filename": {
-          "type": "string",
-          "maxLength": 200,
-          "x-context-override": true,
-          "pattern": "\\.[Pp][Pp][Tt][Xx]$"
-        },
-        "style": {
-          "type": "string",
-          "enum": [
-            "business",
-            "dark"
-          ]
-        },
-        "theme": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "font": {
-              "type": "string",
-              "maxLength": 80
-            },
-            "foreground": {
-              "type": "string",
-              "pattern": "^[0-9A-Fa-f]{6}$"
-            },
-            "background": {
-              "type": "string",
-              "pattern": "^[0-9A-Fa-f]{6}$"
-            },
-            "accent": {
-              "type": "string",
-              "pattern": "^[0-9A-Fa-f]{6}$"
-            },
-            "muted": {
-              "type": "string",
-              "pattern": "^[0-9A-Fa-f]{6}$"
-            },
-            "fonts": {
-              "type": "array",
-              "maxItems": 5,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "file_id": {
-                    "type": "string",
-                    "format": "uuid"
-                  }
-                },
-                "required": [
-                  "file_id"
-                ]
-              }
-            },
-            "min_font_size": {
-              "type": "number",
-              "minimum": 8,
-              "maximum": 80,
-              "description": "Минимальный кегль содержимого. При нехватке места инструмент возвращает ошибку, не уменьшает текст ниже этого значения. Для цифрового номера страницы допускается text.role=page_number."
-            },
-            "image_fit": {
-              "type": "string",
-              "enum": [
-                "contain",
-                "stretch"
-              ],
-              "description": "contain сохраняет пропорции изображения внутри заданного прямоугольника; stretch растягивает до его границ. Без значения сохраняется прежнее stretch."
-            }
-          },
-          "required": []
-        },
-        "destination": {
-          "type": "string",
-          "enum": [
-            "temporary",
-            "project"
-          ],
-          "x-context-override": true
-        },
-        "project_id": {
-          "type": "string",
-          "format": "uuid",
-          "x-context-override": true
-        },
-        "title": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "slides": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "title": {
-                "type": "string",
-                "maxLength": 500,
-                "description": "Необязательный автоматический заголовок; при явном крупном блоке заголовка в верхней области используется блок."
-              },
-              "blocks": {
-                "type": "array",
-                "items": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "text"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "text": {
-                          "type": "string",
-                          "maxLength": 20000
-                        },
-                        "font_size": {
-                          "type": "number",
-                          "minimum": 8,
-                          "maximum": 80
-                        },
-                        "bold": {
-                          "type": "boolean"
-                        },
-                        "role": {
-                          "type": "string",
-                          "enum": [
-                            "content",
-                            "page_number"
-                          ],
-                          "description": "page_number разрешает отдельный небольшой цифровой номер страницы; остальной текст подчиняется theme.min_font_size."
-                        },
-                        "fill": {
-                          "type": "string",
-                          "pattern": "^[0-9A-Fa-f]{6}$",
-                          "description": "Заливка текстового блока: HEX из 6 знаков без #. Без значения фон блока прозрачный; цвет текста задаёт тема."
-                        },
-                        "padding": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 1,
-                          "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "text"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "bullets"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "items": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 1000
-                          },
-                          "maxItems": 30
-                        },
-                        "font_size": {
-                          "type": "number",
-                          "minimum": 8,
-                          "maximum": 80
-                        },
-                        "fill": {
-                          "type": "string",
-                          "pattern": "^[0-9A-Fa-f]{6}$",
-                          "description": "Заливка текстового блока: HEX из 6 знаков без #. Без значения фон блока прозрачный; цвет текста задаёт тема."
-                        },
-                        "padding": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 1,
-                          "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "items"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "image"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "file_id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "alt": {
-                          "type": "string",
-                          "maxLength": 500
-                        },
-                        "fit": {
-                          "type": "string",
-                          "enum": [
-                            "contain",
-                            "stretch"
-                          ],
-                          "description": "Переопределяет theme.image_fit для этого изображения."
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "file_id"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "table"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "rows": {
-                          "type": "array",
-                          "items": {
-                            "type": "array",
-                            "items": {
-                              "type": [
-                                "string",
-                                "number",
-                                "boolean",
-                                "null"
-                              ]
-                            },
-                            "maxItems": 20
-                          },
-                          "maxItems": 50
-                        },
-                        "font_size": {
-                          "type": "number",
-                          "minimum": 8,
-                          "maximum": 40
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "rows"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "chart"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "chart_type": {
-                          "enum": [
-                            "bar",
-                            "line",
-                            "pie"
-                          ],
-                          "type": "string"
-                        },
-                        "series": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "properties": {
-                              "name": {
-                                "type": "string",
-                                "maxLength": 100
-                              },
-                              "labels": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "maxLength": 100
-                                },
-                                "maxItems": 100
-                              },
-                              "values": {
-                                "type": "array",
-                                "items": {
-                                  "type": "number",
-                                  "minimum": -1000000000000.0,
-                                  "maximum": 1000000000000.0
-                                },
-                                "maxItems": 100
-                              }
-                            },
-                            "required": [
-                              "name",
-                              "labels",
-                              "values"
-                            ]
-                          },
-                          "maxItems": 10
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "chart_type",
-                        "series"
-                      ]
-                    }
-                  ]
-                },
-                "maxItems": 100
-              },
-              "notes": {
-                "type": "string",
-                "maxLength": 10000
-              },
-              "id": {
-                "type": "string",
-                "maxLength": 80,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
-              }
-            }
-          },
-          "maxItems": 100
-        },
-        "context_id": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "context_revision": {
-          "type": "integer",
-          "minimum": 1
-        }
-      },
-      "anyOf": [
-        {
-          "required": [
-            "filename",
-            "slides"
-          ]
-        },
-        {
-          "required": [
-            "context_id",
-            "context_revision"
-          ]
-        }
-      ]
-    },
-    "output_schema": {
-      "type": "object"
-    },
-    "side_effects": true,
-    "idempotent": true,
-    "binary_output": true,
-    "requires_inspection": {
-      "tool_id": "inspect_pptx",
-      "data_fields": [
-        "slides",
-        "theme",
-        "style",
-        "title"
-      ]
-    },
-    "artifact_io": {
-      "operation": "create",
-      "input_kind": "value",
-      "input_media_types": [
-        "application/json"
-      ],
-      "output_kind": "file",
-      "output_media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      "updates_input": false
-    }
-  },
-  {
     "id": "extract_image",
     "name": "Извлечь изображение Office",
     "description": "Сохранить встроенное PNG/JPEG из указанного part в отдельный файл.",
@@ -1112,20 +641,14 @@
     "idempotent": true
   },
   {
-    "id": "preview_pptx",
-    "name": "Показать страницу презентации",
-    "description": "Рендеринг слайдов в PNG для показа в AI-чате по просьбе пользователя (до 100 слайдов в одном макете). Вызывай только для версии макета, проверенной inspect_pptx с ok=true.",
-    "instructions": "Ограничение: не более 100 слайдов в одном макете (включая передачу через context_id). До подготовки содержания сверь запрошенное число слайдов с этим пределом. Если требуется больше 100, сразу объясни предел и предложи согласовать несколько файлов или сокращение. Не формируй заведомо недопустимый макет, не вызывай сборку и не сокращай задание без согласия. Обязательный порядок: макет корректируется только по результату inspect_pptx. Перед созданием PNG (preview_pptx) или PPTX (create_pptx) вызови inspect_pptx для той же context_revision, исправь все errors и нежелательные warnings через context_patch в inspect_pptx и повторяй проверку до ok=true. Рендеринг и сборку вызывай только для версии, которую последний вызов inspect_pptx вернул с ok=true; после любой правки проверь новую версию заново. Не подбирай исправления повторными вызовами preview_pptx или create_pptx. По просьбе пользователя показать проверенный макет вызови этот инструмент без context_patch: context_id, context_revision и page (номер слайда начиная с 1). Если page не задан, рендерятся все слайды; делай это только по запросу. Допускается полная структура filename/slides вместо контекста. PNG сохраняет ядро и показывает в чате. Готовность определяет LLM из разговора с пользователем; после подтверждения вызови create_pptx с актуальной ссылкой на контекст, сборка автоматически не запускается. Имя итогового файла для рендеринга не требуется. Холст 16:9: координаты и размеры в дюймах, x+w ≤ 13.333, y+h ≤ 7.5. Задавай x, y, w, h каждого блока явно: без них блок занимает x=0.6, y=1.35, w=12.1, h=4.8, и такие блоки накладываются; наложения инструмент не проверяет. Заголовок: slides[].title добавляет красный заголовок 30 pt в полосе x=0.6, y=0.35, w=12.1, h=0.7, если на слайде нет явного заголовка — text-блока с тем же текстом или text-блока с x ≤ 1.5, y ≤ 1.1, w ≥ 4 и явно указанным font_size ≥ 28. Для собственного заголовка задай такой блок, иначе появится второй заголовок. Верхнеуровневый title — только метаданные файла, слайд он не создаёт. Не добавляй служебные подписи «Титульный слайд». Кегль: font_size по умолчанию — 20 для text и bullets, 14 для table, но не ниже theme.min_font_size. Если текст не помещается в область, инструмент сам уменьшает кегль шагами по 0.5 pt до theme.min_font_size (без него — до 8 pt); ниже минимума возвращает ошибку с требуемой высотой h. Чтобы сохранить заданный кегль, заранее дай блоку достаточную высоту или раздели содержание по слайдам. Размещение таблиц проверяется только при заданном theme.min_font_size. role=page_number допускает только 1–3 цифры (например, \"7\") и кегль от 8 pt независимо от минимума. Пределы: до 100 блоков на слайде, до 30 пунктов bullets, таблица до 50 строк и 20 столбцов (null выводится пустой ячейкой), диаграмма до 10 рядов по 100 точек с равным числом labels и values. Изображения — file_id загруженных PNG/JPEG до 4 MiB; theme.image_fit=contain вписывает изображения с сохранением пропорций, image.fit переопределяет это для отдельного изображения. Для предпросмотра с фирменным шрифтом передай theme.fonts: [{file_id}] с TTF/OTF из ресурсов навыка; без них PNG использует встроенный Arimo. В PPTX шрифты не встраиваются. Ошибка проверки указывает путь /slides/i/blocks/j (индекс в переданном массиве blocks) или /slides/i/title: исправляй именно этот блок, сохраняя остальные. Вместо полной структуры можно передать context_id и context_revision рабочей памяти текущего AI-чата: ядро подставит сохранённый макет. Рядом со ссылкой можно передавать page, а также filename, destination и project_id; остальные поля, уже сохранённые в макете (slides, theme, style, title), не передавай повторно — такой вызов отклоняется. Чтобы изменить их, используй context_patch или сохрани новую версию макета. Если в макете нет filename, передай его отдельно. Заметки слайдов в PNG не отображаются; метрики шрифтов и диаграмм в PowerPoint могут отличаться от предпросмотра.",
-    "version": 1,
+    "id": "create_pptx",
+    "name": "Создать черновик PowerPoint",
+    "description": "Сохраняет черновую структуру PowerPoint в текущей сессии и возвращает resource_id.",
+    "instructions": "Передай полный массив slides. В каждом слайде передай blocks, включая все заданные тексты, таблицы, изображения и размеры. Слайд только с заголовком передавай с blocks=[]. Черновик сохраняется без инспекции наложений. По возвращённому resource_id проверь слайды по одному через inspect_pptx_slide. Для сохранения файла используй save_pptx. Для каждого блока передай box одним массивом из четырёх чисел [x, y, ширина, высота] в дюймах. Например box=[1, 2, 5, 1]. status=draft подтверждает наличие черновика; имя и download_url файла возвращает save_pptx. Передай notes с полным заданным текстом в каждом слайде; используй пустую строку только для слайда без заметок.",
+    "version": 6,
     "input_schema": {
       "type": "object",
-      "additionalProperties": false,
       "properties": {
-        "filename": {
-          "type": "string",
-          "maxLength": 200,
-          "x-context-override": true
-        },
         "style": {
           "type": "string",
           "enum": [
@@ -1187,509 +710,21 @@
                 "stretch"
               ],
               "description": "contain сохраняет пропорции изображения внутри заданного прямоугольника; stretch растягивает до его границ. Без значения сохраняется прежнее stretch."
-            }
-          },
-          "required": []
-        },
-        "destination": {
-          "type": "string",
-          "enum": [
-            "temporary",
-            "project"
-          ],
-          "x-context-override": true
-        },
-        "project_id": {
-          "type": "string",
-          "format": "uuid",
-          "x-context-override": true
-        },
-        "title": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "slides": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "title": {
-                "type": "string",
-                "maxLength": 500,
-                "description": "Необязательный автоматический заголовок; при явном крупном блоке заголовка в верхней области используется блок."
-              },
-              "blocks": {
-                "type": "array",
-                "items": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "text"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "text": {
-                          "type": "string",
-                          "maxLength": 20000
-                        },
-                        "font_size": {
-                          "type": "number",
-                          "minimum": 8,
-                          "maximum": 80
-                        },
-                        "bold": {
-                          "type": "boolean"
-                        },
-                        "role": {
-                          "type": "string",
-                          "enum": [
-                            "content",
-                            "page_number"
-                          ],
-                          "description": "page_number разрешает отдельный небольшой цифровой номер страницы; остальной текст подчиняется theme.min_font_size."
-                        },
-                        "fill": {
-                          "type": "string",
-                          "pattern": "^[0-9A-Fa-f]{6}$",
-                          "description": "Заливка текстового блока: HEX из 6 знаков без #. Без значения фон блока прозрачный; цвет текста задаёт тема."
-                        },
-                        "padding": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 1,
-                          "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "text"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "bullets"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "items": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 1000
-                          },
-                          "maxItems": 30
-                        },
-                        "font_size": {
-                          "type": "number",
-                          "minimum": 8,
-                          "maximum": 80
-                        },
-                        "fill": {
-                          "type": "string",
-                          "pattern": "^[0-9A-Fa-f]{6}$",
-                          "description": "Заливка текстового блока: HEX из 6 знаков без #. Без значения фон блока прозрачный; цвет текста задаёт тема."
-                        },
-                        "padding": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 1,
-                          "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "items"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "image"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "file_id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "alt": {
-                          "type": "string",
-                          "maxLength": 500
-                        },
-                        "fit": {
-                          "type": "string",
-                          "enum": [
-                            "contain",
-                            "stretch"
-                          ],
-                          "description": "Переопределяет theme.image_fit для этого изображения."
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "file_id"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "table"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "rows": {
-                          "type": "array",
-                          "items": {
-                            "type": "array",
-                            "items": {
-                              "type": [
-                                "string",
-                                "number",
-                                "boolean",
-                                "null"
-                              ]
-                            },
-                            "maxItems": 20
-                          },
-                          "maxItems": 50
-                        },
-                        "font_size": {
-                          "type": "number",
-                          "minimum": 8,
-                          "maximum": 40
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "rows"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "type": {
-                          "const": "chart"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
-                        },
-                        "chart_type": {
-                          "enum": [
-                            "bar",
-                            "line",
-                            "pie"
-                          ],
-                          "type": "string"
-                        },
-                        "series": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "properties": {
-                              "name": {
-                                "type": "string",
-                                "maxLength": 100
-                              },
-                              "labels": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "maxLength": 100
-                                },
-                                "maxItems": 100
-                              },
-                              "values": {
-                                "type": "array",
-                                "items": {
-                                  "type": "number",
-                                  "minimum": -1000000000000.0,
-                                  "maximum": 1000000000000.0
-                                },
-                                "maxItems": 100
-                              }
-                            },
-                            "required": [
-                              "name",
-                              "labels",
-                              "values"
-                            ]
-                          },
-                          "maxItems": 10
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "chart_type",
-                        "series"
-                      ]
-                    }
-                  ]
-                },
-                "maxItems": 100
-              },
-              "notes": {
-                "type": "string",
-                "maxLength": 10000
-              },
-              "id": {
-                "type": "string",
-                "maxLength": 80,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
-              }
-            }
-          },
-          "maxItems": 100
-        },
-        "context_id": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "context_revision": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "page": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "x-context-override": true
-        }
-      },
-      "anyOf": [
-        {
-          "required": [
-            "slides"
-          ]
-        },
-        {
-          "required": [
-            "context_id",
-            "context_revision"
-          ]
-        }
-      ]
-    },
-    "output_schema": {
-      "type": "object"
-    },
-    "side_effects": true,
-    "idempotent": true,
-    "preview_format": "pages",
-    "preview_export_tool": "create_pptx",
-    "requires_inspection": {
-      "tool_id": "inspect_pptx",
-      "data_fields": [
-        "slides",
-        "theme",
-        "style",
-        "title"
-      ]
-    },
-    "artifact_io": {
-      "operation": "show",
-      "input_kind": "value",
-      "input_media_types": [
-        "application/json"
-      ],
-      "output_kind": "preview",
-      "output_media_type": "image/png",
-      "updates_input": false
-    }
-  },
-  {
-    "id": "inspect_pptx",
-    "name": "Проверить макет PowerPoint",
-    "description": "Проверка JSON-макета презентации, а не файла PPTX. Принимает slides либо context_id и context_revision; не принимает file_id.",
-    "instructions": "Возвращает presentation — нормализованную презентацию, automatic_patch — фактические автоматические изменения, automatic_adjustments — объяснения подстроек, layout_constraints — геометрию и минимальные высоты. При context_id ядро сохраняет automatic_patch в контекст и возвращает актуальную context_ref; повторно применять его не нужно. При вызове с полным slides сохрани presentation в рабочий контекст. При исправлении наложений не уменьшай h ниже minimum_h: переноси блоки, используй колонки или сокращай видимый текст с сохранением исходных notes. Проверяет JSON-макет slides или сохранённый макет по context_id и context_revision. Не принимает file_id: для чтения готового PPTX используй read_pptx, для показа макета — preview_pptx. Проверяет макет PowerPoint без рендеринга и сборки и возвращает все найденные проблемы сразу. Обязательный порядок: макет корректируется только по результату inspect_pptx. Перед созданием PNG (preview_pptx) или PPTX (create_pptx) вызови inspect_pptx для той же context_revision, исправь все errors и нежелательные warnings через context_patch в inspect_pptx и повторяй проверку до ok=true. Рендеринг и сборку вызывай только для версии, которую последний вызов inspect_pptx вернул с ok=true; после любой правки проверь новую версию заново. Не подбирай исправления повторными вызовами preview_pptx или create_pptx. Передай context_id и актуальную context_revision (или полную структуру slides), при необходимости page. Для исправления передай context_id, context_revision и context_patch: ядро сохранит правку как новую версию и проверит её. Результат: ok, slides_count, total_errors, total_warnings, errors и warnings. ok относится ко всему макету, даже при page: замечания в errors/warnings отфильтрованы по слайду, а total_errors/total_warnings относятся ко всему макету. При ok=false и пустом errors запроси инспекцию без page или другого слайда. Каждый элемент содержит path (/slides/i/blocks/j — индекс в переданном массиве blocks, /slides/i/title, /slides/i/id, /theme/...), message и, если применимо, required_h или suggested_h с fits_canvas. errors блокируют предпросмотр и сборку: исправь каждый указанный блок одним context_patch, затем проверь снова. Если fits_canvas=false, высоту не увеличивай — раздели содержание или измени компоновку. warnings — наложения блоков (path и other_path), пропущенные координаты, возможный второй заголовок и уменьшенный для размещения кегль: исправь их, если они не задуманы. Не показывай пользователю промежуточные непроверенные варианты. Инструмент не создаёт файлов и не меняет макет без context_patch. Холст 16:9: координаты и размеры в дюймах, x+w ≤ 13.333, y+h ≤ 7.5. Задавай x, y, w, h каждого блока явно: без них блок занимает x=0.6, y=1.35, w=12.1, h=4.8, и такие блоки накладываются; наложения инструмент не проверяет. Заголовок: slides[].title добавляет красный заголовок 30 pt в полосе x=0.6, y=0.35, w=12.1, h=0.7, если на слайде нет явного заголовка — text-блока с тем же текстом или text-блока с x ≤ 1.5, y ≤ 1.1, w ≥ 4 и явно указанным font_size ≥ 28. Для собственного заголовка задай такой блок, иначе появится второй заголовок. Верхнеуровневый title — только метаданные файла, слайд он не создаёт. Не добавляй служебные подписи «Титульный слайд». Кегль: font_size по умолчанию — 20 для text и bullets, 14 для table, но не ниже theme.min_font_size. Если текст не помещается в область, инструмент сам уменьшает кегль шагами по 0.5 pt до theme.min_font_size (без него — до 8 pt); ниже минимума возвращает ошибку с требуемой высотой h. Чтобы сохранить заданный кегль, заранее дай блоку достаточную высоту или раздели содержание по слайдам. Размещение таблиц проверяется только при заданном theme.min_font_size. role=page_number допускает только 1–3 цифры (например, \"7\") и кегль от 8 pt независимо от минимума. Пределы: до 100 блоков на слайде, до 30 пунктов bullets, таблица до 50 строк и 20 столбцов (null выводится пустой ячейкой), диаграмма до 10 рядов по 100 точек с равным числом labels и values. Изображения — file_id загруженных PNG/JPEG до 4 MiB; theme.image_fit=contain вписывает изображения с сохранением пропорций, image.fit переопределяет это для отдельного изображения. Для предпросмотра с фирменным шрифтом передай theme.fonts: [{file_id}] с TTF/OTF из ресурсов навыка; без них PNG использует встроенный Arimo. В PPTX шрифты не встраиваются. Ошибка проверки указывает путь /slides/i/blocks/j (индекс в переданном массиве blocks) или /slides/i/title: исправляй именно этот блок, сохраняя остальные. Вместо полной структуры можно передать context_id и context_revision рабочей памяти текущего AI-чата: ядро подставит сохранённый макет. Рядом со ссылкой можно передавать page, а также filename, destination и project_id; остальные поля, уже сохранённые в макете (slides, theme, style, title), не передавай повторно — такой вызов отклоняется. Чтобы изменить их, используй context_patch или сохрани новую версию макета. Если в макете нет filename, передай его отдельно. Сохраняя макет для этого инструмента через core.chat_context.save, передавай validate_tool_id: \"microsoft_office:create_pptx\": ядро проверит макет по схеме сборки до записи.",
-    "version": 1,
-    "input_schema": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "filename": {
-          "type": "string",
-          "maxLength": 200,
-          "x-context-override": true
-        },
-        "style": {
-          "type": "string",
-          "enum": [
-            "business",
-            "dark"
-          ]
-        },
-        "theme": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "font": {
-              "type": "string",
-              "maxLength": 80
             },
-            "foreground": {
-              "type": "string",
-              "pattern": "^[0-9A-Fa-f]{6}$"
+            "title_max_lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "description": "Maximum wrapped lines in a slide title; omit for no title line limit. Enforced by inspection, creation and preview."
             },
-            "background": {
-              "type": "string",
-              "pattern": "^[0-9A-Fa-f]{6}$"
-            },
-            "accent": {
-              "type": "string",
-              "pattern": "^[0-9A-Fa-f]{6}$"
-            },
-            "muted": {
-              "type": "string",
-              "pattern": "^[0-9A-Fa-f]{6}$"
-            },
-            "fonts": {
-              "type": "array",
-              "maxItems": 5,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "file_id": {
-                    "type": "string",
-                    "format": "uuid"
-                  }
-                },
-                "required": [
-                  "file_id"
-                ]
-              }
-            },
-            "min_font_size": {
+            "cover_title_min_font_size": {
               "type": "number",
               "minimum": 8,
               "maximum": 80,
-              "description": "Минимальный кегль содержимого. При нехватке места инструмент возвращает ошибку, не уменьшает текст ниже этого значения. Для цифрового номера страницы допускается text.role=page_number."
-            },
-            "image_fit": {
-              "type": "string",
-              "enum": [
-                "contain",
-                "stretch"
-              ],
-              "description": "contain сохраняет пропорции изображения внутри заданного прямоугольника; stretch растягивает до его границ. Без значения сохраняется прежнее stretch."
+              "description": "First slide title minimum; fitting never shrinks below it."
             }
           },
           "required": []
-        },
-        "destination": {
-          "type": "string",
-          "enum": [
-            "temporary",
-            "project"
-          ],
-          "x-context-override": true
-        },
-        "project_id": {
-          "type": "string",
-          "format": "uuid",
-          "x-context-override": true
         },
         "title": {
           "type": "string",
@@ -1716,26 +751,6 @@
                       "properties": {
                         "type": {
                           "const": "text"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
                         },
                         "text": {
                           "type": "string",
@@ -1767,6 +782,15 @@
                           "minimum": 0,
                           "maximum": 1,
                           "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
+                        },
+                        "box": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 4,
+                          "maxItems": 4,
+                          "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
                         }
                       },
                       "required": [
@@ -1780,26 +804,6 @@
                       "properties": {
                         "type": {
                           "const": "bullets"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
                         },
                         "items": {
                           "type": "array",
@@ -1824,6 +828,15 @@
                           "minimum": 0,
                           "maximum": 1,
                           "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
+                        },
+                        "box": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 4,
+                          "maxItems": 4,
+                          "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
                         }
                       },
                       "required": [
@@ -1837,26 +850,6 @@
                       "properties": {
                         "type": {
                           "const": "image"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
                         },
                         "file_id": {
                           "type": "string",
@@ -1873,6 +866,15 @@
                             "stretch"
                           ],
                           "description": "Переопределяет theme.image_fit для этого изображения."
+                        },
+                        "box": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 4,
+                          "maxItems": 4,
+                          "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
                         }
                       },
                       "required": [
@@ -1886,26 +888,6 @@
                       "properties": {
                         "type": {
                           "const": "table"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
                         },
                         "rows": {
                           "type": "array",
@@ -1927,6 +909,15 @@
                           "type": "number",
                           "minimum": 8,
                           "maximum": 40
+                        },
+                        "box": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 4,
+                          "maxItems": 4,
+                          "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
                         }
                       },
                       "required": [
@@ -1940,26 +931,6 @@
                       "properties": {
                         "type": {
                           "const": "chart"
-                        },
-                        "x": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 13.333
-                        },
-                        "y": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 7.5
-                        },
-                        "w": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 13.333
-                        },
-                        "h": {
-                          "type": "number",
-                          "minimum": 0.1,
-                          "maximum": 7.5
                         },
                         "chart_type": {
                           "enum": [
@@ -2004,6 +975,15 @@
                             ]
                           },
                           "maxItems": 10
+                        },
+                        "box": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 4,
+                          "maxItems": 4,
+                          "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
                         }
                       },
                       "required": [
@@ -2012,79 +992,130 @@
                         "series"
                       ]
                     }
+                  ],
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "text",
+                        "bullets",
+                        "image",
+                        "table",
+                        "chart"
+                      ]
+                    },
+                    "box": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "box"
                   ]
                 },
-                "maxItems": 100
+                "maxItems": 100,
+                "description": "Полный список содержательных блоков. Для слайда только с заголовком передай пустой массив."
               },
               "notes": {
                 "type": "string",
-                "maxLength": 10000
+                "maxLength": 10000,
+                "description": "Полный исходный текст заметок. Если заметок нет, передай пустую строку."
               },
               "id": {
                 "type": "string",
                 "maxLength": 80,
                 "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
               }
-            }
+            },
+            "required": [
+              "notes",
+              "blocks"
+            ]
           },
           "maxItems": 100
-        },
-        "context_id": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "context_revision": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "page": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "x-context-override": true,
-          "description": "Номер слайда начиная с 1: проверяется весь макет, в ответе остаются замечания этого слайда и общие."
         }
       },
-      "anyOf": [
-        {
-          "required": [
-            "slides"
-          ]
-        },
-        {
-          "required": [
-            "context_id",
-            "context_revision"
-          ]
-        }
+      "required": [
+        "slides"
       ],
-      "description": "Проверяет JSON-макет slides или сохранённый макет по context_id и context_revision. Не принимает file_id: для чтения готового PPTX используй read_pptx, для показа макета — preview_pptx."
+      "additionalProperties": false
     },
     "output_schema": {
       "type": "object",
       "properties": {
-        "ok": {
-          "type": "boolean"
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
         },
         "slides_count": {
           "type": "integer",
-          "minimum": 0
-        },
-        "total_errors": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "total_warnings": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "page": {
-          "type": "integer",
           "minimum": 1
+        },
+        "status": {
+          "const": "draft"
+        }
+      },
+      "required": [
+        "resource_id",
+        "slides_count",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "side_effects": true,
+    "idempotent": true
+  },
+  {
+    "id": "inspect_pptx_slide",
+    "name": "Проверить один слайд черновика PowerPoint",
+    "description": "Проверяет расположение и наложения блоков одного слайда по номеру.",
+    "instructions": "Укажи resource_id и slide_number. При ok=false получи полный слайд через get_pptx_slide, исправь ошибки и замени слайд через put_pptx_slide. Сразу проверь этот номер снова. После ok=true переходи к следующему слайду.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
+        },
+        "slide_number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Порядковый номер слайда, начиная с 1."
+        }
+      },
+      "required": [
+        "resource_id",
+        "slide_number"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
+        },
+        "slide_number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Порядковый номер слайда, начиная с 1."
+        },
+        "ok": {
+          "type": "boolean"
         },
         "errors": {
           "type": "array",
-          "maxItems": 100,
           "items": {
             "type": "object",
             "properties": {
@@ -2094,16 +1125,11 @@
               "message": {
                 "type": "string"
               }
-            },
-            "required": [
-              "path",
-              "message"
-            ]
+            }
           }
         },
         "warnings": {
           "type": "array",
-          "maxItems": 100,
           "items": {
             "type": "object",
             "properties": {
@@ -2113,49 +1139,7 @@
               "message": {
                 "type": "string"
               }
-            },
-            "required": [
-              "path",
-              "message"
-            ]
-          }
-        },
-        "truncated": {
-          "type": "boolean"
-        },
-        "presentation": {
-          "type": "object",
-          "description": "Normalized presentation for context storage. Original notes and source text are preserved."
-        },
-        "automatic_patch": {
-          "type": "array",
-          "maxItems": 10000,
-          "items": {
-            "type": "object",
-            "properties": {
-              "op": {
-                "type": "string",
-                "enum": [
-                  "add",
-                  "replace"
-                ]
-              },
-              "path": {
-                "type": "string"
-              },
-              "value": {}
-            },
-            "required": [
-              "op",
-              "path",
-              "value"
-            ]
-          }
-        },
-        "automatic_adjustments": {
-          "type": "array",
-          "items": {
-            "type": "object"
+            }
           }
         },
         "layout_constraints": {
@@ -2164,95 +1148,541 @@
             "type": "object"
           }
         },
-        "repair_guidance": {
-          "type": "string"
+        "truncated": {
+          "type": "boolean"
         }
       },
       "required": [
+        "resource_id",
+        "slide_number",
         "ok",
-        "slides_count",
-        "total_errors",
-        "total_warnings",
         "errors",
         "warnings",
-        "presentation",
-        "automatic_patch",
-        "automatic_adjustments",
         "layout_constraints"
-      ]
+      ],
+      "additionalProperties": false
     },
     "side_effects": false,
-    "idempotent": true,
-    "context_patch_output": "automatic_patch",
-    "artifact_io": {
-      "operation": "inspect",
-      "input_kind": "value",
-      "input_media_types": [
-        "application/json"
-      ],
-      "output_kind": "inspection",
-      "output_media_type": "application/json",
-      "updates_input": false,
-      "result_schema": {
-        "type": "object",
-        "required": [
-          "ok"
-        ],
-        "properties": {
-          "ok": {
-            "const": true
-          }
+    "idempotent": true
+  },
+  {
+    "id": "get_pptx_slide",
+    "name": "Прочитать полный слайд черновика PowerPoint",
+    "description": "Возвращает исходную структуру одного слайда черновика.",
+    "instructions": "Укажи resource_id и slide_number. Поле slide содержит все блоки, заметки и параметры слайда. Для редактирования используй эту структуру как вход put_pptx_slide. Геометрия каждого блока хранится в box=[x, y, ширина, высота].",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
         },
-        "allOf": [
-          {
-            "not": {
-              "required": [
-                "automatic_adjustments"
-              ],
-              "properties": {
-                "automatic_adjustments": {
-                  "type": "array",
-                  "contains": {
+        "slide_number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Порядковый номер слайда, начиная с 1."
+        }
+      },
+      "required": [
+        "resource_id",
+        "slide_number"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
+        },
+        "slide_number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Порядковый номер слайда, начиная с 1."
+        },
+        "slide": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "resource_id",
+        "slide_number",
+        "slide"
+      ],
+      "additionalProperties": false
+    },
+    "side_effects": false,
+    "idempotent": true
+  },
+  {
+    "id": "put_pptx_slide",
+    "name": "Заменить слайд черновика PowerPoint",
+    "description": "Целиком заменяет структуру одного слайда и сбрасывает результат его проверки.",
+    "instructions": "Укажи resource_id и slide_number. Передай полный объект slide, сохрани исходное содержание и все поля, которые не требуют исправления. После замены снова вызови inspect_pptx_slide с теми же resource_id и slide_number. Для каждого блока передай box одним массивом из четырёх чисел [x, y, ширина, высота] в дюймах. Например box=[1, 2, 5, 1]. Передай notes с полным заданным текстом в каждом слайде; используй пустую строку только для слайда без заметок.",
+    "version": 4,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
+        },
+        "slide_number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Порядковый номер слайда, начиная с 1."
+        },
+        "slide": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Необязательный автоматический заголовок; при явном крупном блоке заголовка в верхней области используется блок."
+            },
+            "blocks": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
                     "type": "object",
-                    "required": [
-                      "kind"
-                    ],
+                    "additionalProperties": false,
                     "properties": {
-                      "kind": {
-                        "const": "font_size"
+                      "type": {
+                        "const": "text"
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 20000
+                      },
+                      "font_size": {
+                        "type": "number",
+                        "minimum": 8,
+                        "maximum": 80
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "content",
+                          "page_number"
+                        ],
+                        "description": "page_number разрешает отдельный небольшой цифровой номер страницы; остальной текст подчиняется theme.min_font_size."
+                      },
+                      "fill": {
+                        "type": "string",
+                        "pattern": "^[0-9A-Fa-f]{6}$",
+                        "description": "Заливка текстового блока: HEX из 6 знаков без #. Без значения фон блока прозрачный; цвет текста задаёт тема."
+                      },
+                      "padding": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
+                      },
+                      "box": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
                       }
-                    }
+                    },
+                    "required": [
+                      "type",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "bullets"
+                      },
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "maxItems": 30
+                      },
+                      "font_size": {
+                        "type": "number",
+                        "minimum": 8,
+                        "maximum": 80
+                      },
+                      "fill": {
+                        "type": "string",
+                        "pattern": "^[0-9A-Fa-f]{6}$",
+                        "description": "Заливка текстового блока: HEX из 6 знаков без #. Без значения фон блока прозрачный; цвет текста задаёт тема."
+                      },
+                      "padding": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
+                      },
+                      "box": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "image"
+                      },
+                      "file_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "alt": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "fit": {
+                        "type": "string",
+                        "enum": [
+                          "contain",
+                          "stretch"
+                        ],
+                        "description": "Переопределяет theme.image_fit для этого изображения."
+                      },
+                      "box": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "file_id"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "table"
+                      },
+                      "rows": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "maxItems": 20
+                        },
+                        "maxItems": 50
+                      },
+                      "font_size": {
+                        "type": "number",
+                        "minimum": 8,
+                        "maximum": 40
+                      },
+                      "box": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "rows"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "chart"
+                      },
+                      "chart_type": {
+                        "enum": [
+                          "bar",
+                          "line",
+                          "pie"
+                        ],
+                        "type": "string"
+                      },
+                      "series": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "maxLength": 100
+                            },
+                            "labels": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "maxItems": 100
+                            },
+                            "values": {
+                              "type": "array",
+                              "items": {
+                                "type": "number",
+                                "minimum": -1000000000000.0,
+                                "maximum": 1000000000000.0
+                              },
+                              "maxItems": 100
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "labels",
+                            "values"
+                          ]
+                        },
+                        "maxItems": 10
+                      },
+                      "box": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "chart_type",
+                      "series"
+                    ]
                   }
-                }
-              }
+                ],
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "text",
+                      "bullets",
+                      "image",
+                      "table",
+                      "chart"
+                    ]
+                  },
+                  "box": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "description": "Четыре числа в дюймах в порядке [x, y, ширина, высота]. Например [1, 2, 5, 1]."
+                  }
+                },
+                "required": [
+                  "type",
+                  "box"
+                ]
+              },
+              "maxItems": 100,
+              "description": "Полный список содержательных блоков. Для слайда только с заголовком передай пустой массив."
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 10000,
+              "description": "Полный исходный текст заметок. Если заметок нет, передай пустую строку."
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 80,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
             }
           },
-          {
-            "not": {
-              "required": [
-                "warnings"
-              ],
-              "properties": {
-                "warnings": {
-                  "type": "array",
-                  "contains": {
-                    "type": "object",
-                    "required": [
-                      "message"
-                    ],
-                    "properties": {
-                      "message": {
-                        "type": "string",
-                        "pattern": "blocks overlap"
-                      }
-                    }
-                  }
-                }
-              }
-            }
+          "required": [
+            "notes",
+            "blocks"
+          ]
+        }
+      },
+      "required": [
+        "resource_id",
+        "slide_number",
+        "slide"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
+        },
+        "slide_number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Порядковый номер слайда, начиная с 1."
+        },
+        "inspection_required": {
+          "const": true
+        }
+      },
+      "required": [
+        "resource_id",
+        "slide_number",
+        "inspection_required"
+      ],
+      "additionalProperties": false
+    },
+    "side_effects": true,
+    "idempotent": true
+  },
+  {
+    "id": "save_pptx",
+    "name": "Сохранить проверенный черновик в файл PowerPoint",
+    "description": "Собирает редактируемый файл .pptx из проверенного черновика.",
+    "instructions": "Укажи resource_id и filename с расширением .pptx. Перед сохранением получи ok=true от inspect_pptx_slide для каждого слайда после его последнего изменения. Результат содержит ID файла и download_url. Для просмотра по слайдам используй preview_pptx с resource_id, для структурного чтения готового файла — read_pptx с ID файла.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
+        },
+        "filename": {
+          "type": "string",
+          "maxLength": 200,
+          "x-context-override": true,
+          "pattern": "\\.[Pp][Pp][Tt][Xx]$"
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ],
+          "x-context-override": true
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid",
+          "x-context-override": true
+        }
+      },
+      "required": [
+        "resource_id",
+        "filename"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
+        },
+        "format": {
+          "const": "pptx"
+        },
+        "viewing_requirements": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
-        ]
-      }
-    }
+        },
+        "font_adjustments": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "resource_id",
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "binary_output": true
+  },
+  {
+    "id": "preview_pptx",
+    "name": "Показать черновик PowerPoint",
+    "description": "Рендерит PNG страниц черновика PowerPoint по resource_id.",
+    "instructions": "Укажи resource_id. Для рендеринга одной страницы передай slide_number, для всех страниц опусти его. Результат содержит PNG для показа. Сохранение файла выполняет save_pptx.",
+    "version": 3,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "resource_id, возвращённый create_pptx."
+        },
+        "slide_number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Порядковый номер слайда, начиная с 1."
+        }
+      },
+      "required": [
+        "resource_id"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "preview_format": "pages",
+    "preview_export_tool": "save_pptx"
   }
 ]

@@ -45,19 +45,14 @@ func TestChatConfluenceURLReadsPluginBeforeArchive(t *testing.T) {
 	})
 	decisions := 0
 	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			// Reproduce the original wrong routing; the server must still use
-			// the declared connection rather than an empty local archive.
-			return M{"category": "search"}
-		}
 		if input["candidates"] != nil || input["workflow_inventory"] != nil {
 			t.Error("page analysis entered archive search or changed workflows")
 		}
 		decisions++
 		if decisions == 1 {
 			found := false
-			for _, tool := range workflowRecords(input["tools"]) {
-				found = found || tool["id"] == toolID
+			for _, tool := range workflowRecords(input["native_tool_declarations"]) {
+				found = found || obj(tool, "function")["name"] == chatToolWireName(toolID)
 			}
 			if !found {
 				t.Error("reader contract missing from model input")

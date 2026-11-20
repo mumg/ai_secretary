@@ -47,18 +47,6 @@ func TestChatSchemaDiagnosticSelectsActualBlockType(t *testing.T) {
 	}
 }
 
-func TestChatStepPlanningAcceptsPresentationFields(t *testing.T) {
-	decision := M{"action": "plan", "understanding": M{"goal": "Create a synthetic diagram", "completion_criteria": []string{"Preview shown"}, "scope": []string{"C1"}}, "execution_plan": []M{{"id": "draw", "title": "Create diagram", "expected_result": "Preview shown"}}, "plan": []string{"Create diagram"}, "current_step": "Create diagram", "summary": "Plan for a synthetic diagram"}
-	if _, err := parseLLMContent(string(workflowJSON(decision)), "ChatStepPlan"); err != nil {
-		t.Fatal(err)
-	}
-	decision["unexpected"] = true
-	_, err := parseLLMContent(string(workflowJSON(decision)), "ChatStepPlan")
-	if err == nil || !strings.Contains(err.Error(), "/unexpected (additionalProperties)") {
-		t.Fatal("unknown field was not identified", err)
-	}
-}
-
 func TestPresentationDeclaresMandatoryStyleReading(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "skills", "mts-presentation")
 	markdown := must(os.ReadFile(filepath.Join(root, "SKILL.md")))

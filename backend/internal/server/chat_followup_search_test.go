@@ -71,30 +71,28 @@ func TestChatAsksRAGForMissingEvidence(t *testing.T) {
 	}
 }
 
-func TestChatEmptySelectionPassesSearchEvidenceToConversation(t *testing.T) {
+func TestChatEmptySearchPassesScopedEvidenceToModel(t *testing.T) {
 	s := testServer(t)
 	t.Setenv("RAG_EMBEDDING_URL", "")
 	t.Setenv("RAG_EMBEDDING_MANAGED_URL", "")
-	memoryFixture(t, s, "Синтетический протокол", "Нейтральное обсуждение испытательного стенда.", "ACTIVE", nil, nil)
-	var conversationCalls int
+	const query = "XQ-NOMATCH-571"
+	var completed bool
 	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "search"}
+		observations := workflowRecords(input["observations"])
+		if len(observations) == 0 {
+			return M{"action": "call", "tool_id": "core.archive.search", "arguments": M{"query": query}}
 		}
-		if _, ok := input["candidates"]; ok {
-			return M{"reference_ids": []string{}, "search_queries": []string{}}
-		}
-		conversationCalls++
-		retrieval := obj(input, "retrieval")
-		if retrieval["status"] != "no_relevant_sources" || num(retrieval, "candidate_count") < 1 || num(retrieval, "selected_count") != 0 || len(stringsArray(retrieval["searched_queries"])) == 0 {
-			t.Error("conversation received no evidence of the completed search; empty chat context cannot establish an empty archive")
-		}
-		return "По этому запросу подходящих материалов не найдено. Уточните название встречи или дату."
+		got := observations[len(observations)-1]
+		result := obj(got, "result")
+		completed = got["status"] == "COMPLETED" && result["query"] == query && len(workflowRecords(result["items"])) == 0 && boolean(obj(result, "scope"), "all_projects")
+		return "По этому запросу подходящих материалов не найдено."
 	})
-	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
-	row := chatWorkflowTurn(t, s, session, "Какие решения приняты по синтетическому протоколу?")
-	if conversationCalls != 1 || !strings.Contains(str(row, "answer"), "По этому запросу") || len(workflowRecords(row["references"])) != 0 {
-		t.Fatal("empty selection did not produce a scoped, source-free response", row["status"])
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": query}, 202).(map[string]any))
+	s.processChat(t.Context())
+	pumpToolWorkflow(t, s, 20)
+	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if !completed || row["status"] != "COMPLETED" || !strings.Contains(str(row, "answer"), "По этому запросу") || len(workflowRecords(row["references"])) != 0 {
+		t.Fatal("model did not receive the completed search in scope", row)
 	}
 }
 

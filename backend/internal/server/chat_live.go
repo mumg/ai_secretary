@@ -32,6 +32,17 @@ type chatLiveWriter struct {
 	loaded bool
 }
 
+func (w *chatLiveWriter) modelDraft(text string) {
+	// Reset the published draft immediately when a provider's text boundary
+	// invalidates content that was already visible.
+	if text == "" || w.update.Stage == "answer" && !strings.HasPrefix(text, w.update.Answer) {
+		w.publish(chatUpdate{Stage: "generating", Message: "Модель обрабатывает запрос"})
+	}
+	if text != "" {
+		w.publish(chatUpdate{Stage: "answer", Message: "Модель формирует ответ", Answer: text})
+	}
+}
+
 func (w *chatLiveWriter) publish(update chatUpdate) {
 	if !w.loaded {
 		w.loaded = true

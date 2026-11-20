@@ -113,7 +113,7 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 	items, seen := []M{}, stringSet{}
 	// The server itself points compacted objects and observations to
 	// core.context.refresh and core.execution.result, so their contracts stay.
-	for _, id := range []string{"core.tools.search", "core.chat_context.read", "core.chat_context.read_message", "core.chat_context.list_messages", "core.chat_context.save", "core.chat_context.list", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh", "core.execution.result"} {
+	for _, id := range []string{"core.tools.search", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh", "core.execution.result"} {
 		if tool := chatCatalogTool(catalog, id); tool != nil {
 			items = append(items, tool)
 			seen[id] = true

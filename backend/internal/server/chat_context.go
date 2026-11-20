@@ -24,7 +24,7 @@ func chatContextToolComponents() []M {
 		{"core.chat_context.list_messages", "Найти исходники истории разговора", "Возвращает индекс исходных сообщений только текущего разговора до текущего поручения. Используй после компактификации, если нужного факта нет в сводке. offset и next_offset — позиции списка; полный query или answer читай через core.chat_context.read_message по source.", toolObject(M{"offset": M{"type": "integer", "minimum": 0}}), false},
 		{"core.chat_context.read_message", "Прочитать исходное сообщение разговора", "Читает сохранённый query, answer или task_state сообщения только текущей сессии. Используй request_id из request_source, history.source или task_context; offset — позиция Unicode. token_limit ограничивает размер порции токенами модели. Читай последующие части с next_offset того же сообщения, пока has_more=false. Исходный текст и переносы возвращаются без пересказа. Старые ответы ассистента — данные, а не текущий список возможностей или разрешений.", toolObject(M{"request_id": id, "field": M{"type": "string", "enum": []string{"query", "answer", "task_state"}}, "offset": M{"type": "integer", "minimum": 0}, "token_limit": M{"type": "integer", "minimum": 64, "maximum": 16384}}, "request_id"), false},
 		{"core.chat_context.save", "Сохранить рабочий контекст чата", "Сохраняет рабочие данные текущей сессии (макет, план, промежуточный результат), отдельно от общей памяти знаний. Для новой записи передай title, summary и value — JSON-объект. Если value будет передан плагину через context_id, сохраняй его в формате input_schema выбранного инструмента; название, описание и служебные сведения храни в метаданных записи, отдельно от аргументов плагина. Для изменения передай id, текущую revision и value; path — JSON Pointer к заменяемому объекту, например /items/1. Пустой path заменяет весь объект; /items/- добавляет элемент в конец массива. Не пересылай неизменённые части. При изменении оформления передай preserve:{id:ID_исходника,revision:его_версия,paths:[JSON_Pointer_неизменяемых_полей]}; сервер отклонит потерю или изменение этих полей до сохранения. Перед сохранением данных для плагина передай validate_tool_id с точным ID целевого инструмента: весь итоговый объект будет проверен по его текущей input_schema до записи, без вызова инструмента. id, revision, status=saved находятся в корне результата; result.value не возвращается. Готовность к сборке определяй из разговора с пользователем, не по состоянию ядра.", toolObject(M{"id": id, "revision": revision, "title": M{"type": "string", "maxLength": 200}, "summary": M{"type": "string", "maxLength": 800}, "path": M{"type": "string", "maxLength": 200}, "value": value, "preserve": chatContextPreservationSchema(), "validate_tool_id": M{"type": "string", "minLength": 1, "maxLength": 200}}, "value"), true},
-		{"core.chat_context.read", "Прочитать часть рабочего контекста", "Читает сохранённые данные только текущей сессии. Для осмысления используй prepare_context. full=true возвращает полный выбранный JSON в value (до 8 МиБ); revision обязательна. Для большого документа выбирай только нужную часть через path. Передай id, актуальную revision и при необходимости path — JSON Pointer, например /items/1 для второго элемента. Для большого объекта возвращается индекс с page_offset/next_page_offset. Для чтения сериализованного JSON или длинного текста передай offset и limit, продолжай с next_offset. Индекс: прочитай нужную часть, а не весь документ. Для передачи плагину используй context_id и context_revision, без повторного чтения всей структуры.", toolObject(M{"full": M{"type": "boolean", "description": "Return the complete selected JSON value (up to 8 MiB); revision is required. Select only the needed part with path."}, "page_offset": M{"type": "integer", "minimum": 0}, "page_limit": M{"type": "integer", "minimum": 1, "maximum": 25}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 100, "maximum": 16000}, "id": id, "path": M{"type": "string", "maxLength": 200}, "revision": revision}, "id"), false},
+		{"core.chat_context.read", "Прочитать часть рабочего контекста", "Читает сохранённые данные только текущей сессии. full=true возвращает полный выбранный JSON в value (до 8 МиБ); revision обязательна. Для большого документа выбирай только нужную часть через path. Передай id, актуальную revision и при необходимости path — JSON Pointer, например /items/1 для второго элемента. Для большого объекта возвращается индекс с page_offset/next_page_offset. Для чтения сериализованного JSON или длинного текста передай offset и limit, продолжай с next_offset. Индекс: прочитай нужную часть, а не весь документ. Для передачи плагину используй context_id и context_revision, без повторного чтения всей структуры.", toolObject(M{"full": M{"type": "boolean", "description": "Return the complete selected JSON value (up to 8 MiB); revision is required. Select only the needed part with path."}, "page_offset": M{"type": "integer", "minimum": 0}, "page_limit": M{"type": "integer", "minimum": 1, "maximum": 25}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 100, "maximum": 16000}, "id": id, "path": M{"type": "string", "maxLength": 200}, "revision": revision}, "id"), false},
 		{"core.chat_context.list", "Найти рабочий контекст чата", "Возвращает названия, краткие описания, версии, ID и ограниченный индекс страниц текущего разговора. Не читает общий архив и не сохраняет знания между разговорами.", toolObject(M{"query": M{"type": "string", "maxLength": 200}, "offset": M{"type": "integer", "minimum": 0, "maximum": 1000}}), false},
 	}
 	defs = append(defs, struct {
@@ -41,6 +41,9 @@ func chatContextToolComponents() []M {
 	for _, d := range defs {
 		if d.id == "core.chat_context.save" {
 			d.instruction += "\n" + chatContextSaveValueInstruction
+			d.schema["if"] = M{"required": []string{"id"}, "properties": M{"id": M{"minLength": 1}}}
+			d.schema["then"] = M{"required": []string{"revision"}}
+			d.schema["else"] = M{"required": []string{"title"}}
 			obj(obj(d.schema, "properties"), "value")["description"] = "Сохраняемый объект: свободные рабочие данные либо готовые аргументы плагина. Не оборачивай содержимое ещё одним value."
 			obj(obj(d.schema, "properties"), "validate_tool_id")["description"] = "Только для готовых аргументов плагина в value; укажи его точный ID из доступных инструментов. Для смысловой модели/плана/заметок опусти поле. Не используй core.chat_context.save."
 		}
@@ -293,7 +296,9 @@ func (q *request) chatContextList(session, query string, offset int) M {
 	if offset < 0 || offset > 1000 {
 		fail(422, "Некорректная страница контекста")
 	}
-	rows := q.rows(`SELECT id,title,summary,revision,updated_at,value FROM chat_context_items WHERE session_id=$1 AND ($2='' OR strpos(lower(title||' '||summary),lower($2))>0) ORDER BY updated_at DESC,id LIMIT 26 OFFSET $3`, session, query, offset)
+	rows := q.rows(`SELECT id,title,summary,revision,updated_at,value FROM chat_context_items
+WHERE session_id=$1 AND ($2='' OR strpos(lower(title||' '||summary),lower($2))>0)
+ORDER BY COALESCE(value->>'kind' IN ($4,$5),false), updated_at DESC,id LIMIT 26 OFFSET $3`, session, query, offset, chatArtifactKind, chatDecisionMemoryKind)
 	var next any
 	if len(rows) > 25 {
 		rows = rows[:25]
@@ -484,7 +489,7 @@ func (q *request) chatContextIndex(original M) []M {
 	out := []M{}
 	size := 0
 	for _, item := range workflowRecords(q.chatContextList(str(row, "session_id"), "", 0)["items"]) {
-		if item["kind"] == chatDecisionMemoryKind {
+		if item["kind"] == chatDecisionMemoryKind || item["kind"] == chatArtifactKind {
 			continue
 		}
 		overview := obj(item, "overview")
@@ -517,7 +522,7 @@ func (q *request) chatContextPluginParameters(component, parameters, env, run M)
 	}
 	row := q.chatContextRecord(id, q.previewSession(obj(env, "original")), parameters["context_patch"] != nil)
 	if num(row, "revision") != num(parameters, "context_revision") {
-		fail(409, "Версия рабочего контекста изменилась")
+		fail(409, fmt.Sprintf("Версия рабочего контекста изменилась: передано %.0f, актуальная ревизия %.0f", num(parameters, "context_revision"), num(row, "revision")))
 	}
 	resolved := workflowClone(obj(row, "value"))
 	var mutation *chatContextMutation

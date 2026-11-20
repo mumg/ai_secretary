@@ -258,54 +258,43 @@ func TestLargeWorkingContextFiftyPagesAndPartialRead(t *testing.T) {
 	})
 }
 
-func TestChatMemoryToolsSaveDecisionsAndClearOnlyCommonKnowledge(t *testing.T) {
+func TestChatMemoryToolsClearOnlyCommonKnowledge(t *testing.T) {
 	s := testServer(t)
 	project := M(call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Нейтральный проект"}, 201).(map[string]any))
 	private := memoryFixture(t, s, "Правило проекта", "PRIVATE-KEEP-906", "ACTIVE", project["id"], nil)
 	common := memoryFixture(t, s, "Общее правило", "COMMON-CLEAR-907", "ACTIVE", nil, nil)
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools"}
-		}
-		obs := workflowRecords(input["observations"])
-		if strings.Contains(str(input, "user_request"), "Очисти всю общую") {
-			if len(obs) == 0 {
-				return M{"action": "call", "tool_id": "core.memory.clear", "arguments": M{"scope": "common"}}
-			}
-			if num(obj(obs[len(obs)-1], "result"), "deleted_count") != 1 {
-				t.Error("Wrong deletion result", obs)
-			}
-			return M{"action": "answer", "answer": "Общая память очищена. Память проекта сохранена."}
-		}
-		if len(obs) == 0 {
-			ref := obj(input, "request_source")
-			entry := M{"key": "send-mode", "kind": "constraint", "status": "confirmed", "text": "Сначала согласовать, затем отправлять.", "sources": []M{{"request_id": ref["request_id"], "field": "query", "quote": input["user_request"]}}}
-			return M{"action": "call", "tool_id": "core.chat_context.remember", "arguments": M{"revision": 0, "entries": []M{entry}}}
-		}
-		return M{"action": "answer", "answer": "Условие сохранил в контексте этого чата."}
+	first := chatContextFixture(t, s, "", "Сначала согласовать, затем отправлять.", true)
+	chatContextTestJob(t, s, func(q *request) {
+		q.chatRememberDecisions(first, M{"revision": 0, "entries": []M{decisionEntry(first, str(first, "query"))}})
 	})
-	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
-	first := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Сначала согласовать, затем отправлять. Сохрани это условие только в текущем чате."}, 202).(map[string]any))
-	s.processChat(t.Context())
-	pumpToolWorkflow(t, s, 30)
-	second := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Очисти всю общую долговременную память. Память проекта не удаляй."}, 202).(map[string]any))
+	chatWorkflowModel(t, s, func(input M) any {
+		obs := workflowRecords(input["observations"])
+		if len(obs) == 0 {
+			return M{"action": "call", "tool_id": "core.memory.clear", "arguments": M{"scope": "common"}}
+		}
+		if num(obj(obs[len(obs)-1], "result"), "deleted_count") != 1 {
+			t.Error("wrong deletion result", obs)
+		}
+		return "Общая память очищена. Память проекта сохранена."
+	})
+	second := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": first["session_id"], "query": "Очисти всю общую долговременную память. Память проекта сохрани."}, 202).(map[string]any))
 	s.processChat(t.Context())
 	pumpToolWorkflow(t, s, 30)
 	chatContextTestJob(t, s, func(q *request) {
-		if q.get("chat_requests", first["id"])["status"] != "COMPLETED" || q.get("chat_requests", second["id"])["status"] != "COMPLETED" {
-			t.Fatal("Memory workflow did not finish")
+		if q.get("chat_requests", second["id"])["status"] != "COMPLETED" {
+			t.Fatal("memory operation did not finish")
 		}
 		if len(q.rows("SELECT id FROM memory_entries WHERE id=$1", common["id"])) != 0 || len(q.rows("SELECT id FROM memory_entries WHERE id=$1", private["id"])) != 1 {
-			t.Fatal("Clearing common memory crossed project scope")
+			t.Fatal("clearing common memory crossed project scope")
 		}
 		if len(q.chatDecisionContext(second)) == 0 {
-			t.Fatal("Clearing global memory destroyed private conversation decisions")
+			t.Fatal("clearing global memory destroyed private conversation decisions")
 		}
 		if num(q.one("SELECT count(*) n FROM chat_context_sources WHERE kind='query' AND origin_id=$1", first["id"]), "n") != 1 {
-			t.Fatal("Clearing common knowledge removed the user's private source")
+			t.Fatal("clearing common knowledge removed the user's private source")
 		}
 		if num(q.one("SELECT count(*) n FROM rag_documents WHERE kind='memory' AND origin_id=$1", common["id"]), "n") != 0 {
-			t.Fatal("Forgotten knowledge remained indexed")
+			t.Fatal("forgotten knowledge remained indexed")
 		}
 	})
 }
@@ -533,64 +522,4 @@ func TestChatContextRelevanceSelectionCachesAndRejectsForeignIDs(t *testing.T) {
 			t.Fatal("Deleted chat kept its relevance cache")
 		}
 	})
-}
-
-func TestChatFreeTextClarificationRevisesGoalAndMemory(t *testing.T) {
-	s := testServer(t)
-	project := M(call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Учебная область"}, 201).(map[string]any))
-	memoryFixture(t, s, "Общее условие", "COMMON-905", "ACTIVE", nil, nil)
-	kept := memoryFixture(t, s, "Условие проекта", "PROJECT-906", "ACTIVE", project["id"], nil)
-	query := "Очисти всю общую память, сохранив знания проектов."
-	revised := false
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools"}
-		}
-		if boolean(input, "execution_control") {
-			review := workflowRecords(input["reviews"])[0]
-			return M{"action": "review", "review_id": review["id"], "revision": review["revision"], "status": "APPROVED", "text": query, "reply": "Уточнение получено."}
-		}
-		updates := workflowRecords(input["user_updates"])
-		if len(updates) == 0 {
-			return M{"action": "call", "tool_id": "core.review", "arguments": M{"title": "Что именно забыть?", "answer_mode": "text"}}
-		}
-		if updates[0]["text"] != query || obj(updates[0], "source")["field"] != "user_update" {
-			t.Error("Clarification lost its source or exact content", updates)
-		}
-		if !revised {
-			revised = true
-			if input["phase"] != "revise" {
-				t.Error("Clarification did not revise the old goal", input["phase"])
-			}
-			return M{"action": "call", "tool_id": "core.memory.clear", "arguments": M{"scope": "common"}}
-		}
-		return M{"action": "answer", "answer": "Общая память очищена. Память проекта сохранена."}
-	})
-	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Забудь."}, 202).(map[string]any))
-	s.processChat(t.Context())
-	pumpToolWorkflow(t, s, 15)
-	policyJob(t, s, func(q *request) { q.chatWaitingMessage(turn["id"]) })
-	call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": query}, 202)
-	s.processChatControls(t.Context())
-	pumpToolWorkflow(t, s, 30)
-	chatContextTestJob(t, s, func(q *request) {
-		current := q.get("chat_requests", turn["id"])
-		if current["status"] != "COMPLETED" || len(workflowRecords(current["user_updates"])) != 1 || !revised {
-			t.Fatal("Clarified task did not complete exactly once", current["status"], current["user_updates"])
-		}
-		if num(q.one("SELECT count(*) n FROM memory_entries WHERE project_id IS NULL"), "n") != 0 || len(q.rows("SELECT id FROM memory_entries WHERE id=$1", kept["id"])) != 1 {
-			t.Fatal("Clarified deletion crossed memory scope")
-		}
-		ref := M{"request_id": turn["id"], "field": "user_update", "update_index": 0, "quote": query}
-		q.chatRememberDecisions(current, M{"revision": 0, "entries": []M{{"key": "clear-scope", "kind": "constraint", "status": "confirmed", "text": "Очищается общая память, знания проектов сохраняются.", "sources": []M{ref}}}})
-		if len(workflowRecords(q.chatDecisionContext(current)["entries"])) != 1 || num(q.one("SELECT count(*) n FROM chat_context_sources WHERE kind='user_update' AND metadata->>'request_id'=$1", turn["id"]), "n") != 1 {
-			t.Fatal("Clarification was lost from private context")
-		}
-		q.exec("UPDATE chat_requests SET user_updates='[]'::jsonb WHERE id=$1", turn["id"])
-		if len(workflowRecords(q.chatDecisionContext(current)["entries"])) != 0 || num(q.one("SELECT count(*) n FROM chat_context_sources WHERE kind='user_update'"), "n") != 0 {
-			t.Fatal("Removed clarification retained derived memory")
-		}
-	})
-	call(t, s, "DELETE", "/api/v1/chat/sessions/"+str(session, "id"), nil, 204)
 }

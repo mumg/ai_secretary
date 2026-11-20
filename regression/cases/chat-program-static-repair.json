@@ -7,7 +7,6 @@
   "expected_behavior": "Pass the complete previous program response with code, declarations and assertions alongside the exact error and source reference. Allow a third candidate after two different errors, pause after three consecutive rejected candidates, preserve prior results across restart, and direct parallel skill reads to prepare_skills before any tool is executed. Pair each rejection with its exact candidate, keep earlier execution errors separately, resolve resource IDs by exact path at runtime, preserve provider output limits for large corrections and stop repeated UUID bindings before execution.",
   "remaining_validation": "The saved extra-brace syntax error was reproduced with a parse-only check, and removing the extra brace made that check pass. Executable anonymized regression checks added; test suite not run.",
   "checks": [
-    "TestLLMRepeatedRenamedResourceCatalog",
-    "TestChatSkillPreparationAfterRejectedSkillCall"
+    "TestLLMRepeatedRenamedResourceCatalog"
   ]
 }

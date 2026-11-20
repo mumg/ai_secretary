@@ -98,12 +98,14 @@ func testDiagramPreviewComposition(t *testing.T, provider, source string) {
 			t.Fatal("Active chat lost its renderer output during cleanup")
 		}
 	})
-	args := M{"filename": "diagram-composition.pptx", "slides": []M{{"id": "diagram", "blocks": []M{{"type": "image", "file_id": page["file_id"], "fit": "contain", "x": .5, "y": .5, "w": 12, "h": 6.5}}}}}
-	inspection := previewRun(t, s, turn, str(office, "id")+":inspect_pptx", args)
+	args := M{"slides": []M{{"id": "diagram", "notes": "", "blocks": []M{{"type": "image", "file_id": page["file_id"], "fit": "contain", "box": []any{.5, .5, 12, 6.5}}}}}}
+	draft := waitArtifactTestRun(t, s, previewRun(t, s, turn, str(office, "id")+":create_pptx", args))
+	resourceID := draft["resource_id"]
+	inspection := previewRun(t, s, turn, str(office, "id")+":inspect_pptx_slide", M{"resource_id": resourceID, "slide_number": 1})
 	if result := waitArtifactTestRun(t, s, inspection); !boolean(result, "ok") {
 		t.Fatal("Diagram presentation did not pass inspection", result)
 	}
-	run = previewRun(t, s, turn, str(office, "id")+":create_pptx", args)
+	run = previewRun(t, s, turn, str(office, "id")+":save_pptx", M{"resource_id": resourceID, "filename": "diagram-composition.pptx"})
 	file := waitArtifactTestRun(t, s, run)
 	var deck []byte
 	policyJob(t, s, func(q *request) {

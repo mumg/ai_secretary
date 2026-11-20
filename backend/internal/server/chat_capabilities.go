@@ -15,7 +15,7 @@ func (q *request) chatApplicationInfo() M {
 			"Задачи, поручения и настраиваемые процессы; фактическое выполнение зависит от текущих инструментов и подключений.",
 			"Плагины и MCP расширяют инструменты и источники; навыки задают методику и могут требовать отдельные инструменты.",
 		},
-		"capability_reader": "core.application.capabilities",
+		"capability_reader": "application.capabilities",
 		"limitations":       "Наличие функции приложения не подтверждает настройку источника, доступ к данным или успешность действия. Текущие инструменты проверяются каталогом; отсутствующий плагин или навык не считается установленным. Инструкции навыка применяются только после чтения.",
 	}
 }
@@ -30,7 +30,9 @@ func (q *request) chatCapabilities(section string, offset, limit int) M {
 	switch section {
 	case "tools":
 		for _, tool := range q.toolCatalog() {
-			items = append(items, pick(tool, "id", "name", "description", "side_effects", "source_label"))
+			item := pick(tool, "id", "name", "description", "side_effects", "source_label")
+			item["id"] = toolPublicID(str(tool, "id"))
+			items = append(items, item)
 		}
 	case "plugins":
 		catalog := q.toolCatalog()

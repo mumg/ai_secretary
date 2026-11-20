@@ -67,6 +67,10 @@ func TestLLMSkillSelectionRepetitionRetriesOnlyOnce(t *testing.T) {
 	testLLMReadOnlyRecovery(t, "ChatSkillSelection")
 }
 
+func TestArtifactRecoveryContentRepetitionRetriesOnlyOnce(t *testing.T) {
+	testLLMReadOnlyRecovery(t, "ArtifactContentReview")
+}
+
 func testLLMReadOnlyRecovery(t *testing.T, schema string) {
 	t.Helper()
 	for _, scenario := range []string{"valid", "negative", "repeated"} {
@@ -96,6 +100,10 @@ func testLLMReadOnlyRecovery(t *testing.T, schema string) {
 				} else {
 					faithful := scenario == "valid"
 					verdict := M{"faithful": faithful, "issues": []string{}, "permissions": []M{}}
+					if schema == "ArtifactContentReview" {
+						delete(verdict, "permissions")
+						verdict["coverage"] = []M{}
+					}
 					if schema == "ChatSkillSelection" {
 						ids := []string{}
 						if faithful {

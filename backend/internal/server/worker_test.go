@@ -178,29 +178,7 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 			t.Error(payload)
 		}
 		result := M{"summary": "Поручение подготовить отчёт", "thread_summary": "Подготовить отчёт", "categories": []string{}, "keywords": []string{"отчёт"}, "people": []string{}, "organizations": []string{}, "decisions": []string{}, "agreements": []string{}, "tasks": []M{{"title": "Подготовить отчёт", "description": nil, "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99, "evidence": "Подготовь отчёт", "assignment_evidence": "Подготовь отчёт"}}, "completion_candidates": []any{}, "mailing": M{"detected": false, "confidence": 1, "kind": "not_mailing"}}
-		content := string(must(json.Marshal(result)))
-		if obj(obj(payload, "format"), "properties")["category"] != nil {
-			content = `{"category":"search"}`
-		}
-		if obj(obj(payload, "format"), "properties")["operation"] != nil {
-			content = `{"operation":"none","workflow_id":"","name":"","request":"","questions":[]}`
-		}
-
-		if obj(obj(payload, "format"), "properties")["reference_ids"] != nil {
-			content = `{"reference_ids":["E1","T2"]}`
-		}
-		if payload["format"] == nil {
-			content = "Нужно подготовить отчёт [E1]."
-		}
-		messages := workflowRecords(payload["messages"])
-		var input M
-		if len(messages) > 0 {
-			_ = json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input)
-		}
-		if boolean(input, "classification_only") {
-			content = `{"category":"search","continuation_request_id":null}`
-		}
-		writeJSON(w, 200, M{"message": M{"content": content}})
+		writeJSON(w, 200, M{"message": M{"content": string(workflowJSON(result))}})
 	}))
 	defer llm.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": llm.URL, "model": "test"}}}, 200)
@@ -220,12 +198,26 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 		t.Fatal(threads)
 	}
 	call(t, s, "GET", "/api/v1/threads/"+str(threads["items"].([]any)[0].(map[string]any), "id"), nil, 200)
-	chat := call(t, s, "POST", "/api/v1/chat/requests", M{"query": "отчёт"}, 202).(map[string]any)
-	if !s.processChat(context.Background()) {
+	chatWorkflowModel(t, s, func(input M) any {
+		observations := workflowRecords(input["observations"])
+		if len(observations) == 0 {
+			return M{"action": "call", "tool_id": "core.archive.search", "arguments": M{"query": "отчёт"}}
+		}
+		for _, item := range workflowRecords(obj(observations[len(observations)-1], "result")["items"]) {
+			if strings.Contains(str(item, "title")+str(item, "subject"), "тчёт") && str(item, "reference_key") != "" {
+				return "Нужно подготовить отчёт [" + str(item, "reference_key") + "]."
+			}
+		}
+		t.Error("processed email and task missing from archive result")
+		return "Материал не найден."
+	})
+	chat := call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Что известно про отчёт?"}, 202).(map[string]any)
+	if !s.processChat(t.Context()) {
 		t.Fatal("chat was not processed")
 	}
+	pumpToolWorkflow(t, s, 20)
 	chat = call(t, s, "GET", "/api/v1/chat/requests/"+str(chat, "id"), nil, 200).(map[string]any)
-	if chat["status"] != "COMPLETED" || len(chat["references"].([]any)) == 0 {
+	if chat["status"] != "COMPLETED" || len(workflowRecords(chat["references"])) != 1 || !strings.Contains(str(chat, "answer"), "Нужно подготовить отчёт") {
 		t.Fatal(chat)
 	}
 }

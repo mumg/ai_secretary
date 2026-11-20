@@ -5,6 +5,8 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -74,6 +76,7 @@ func TestLiveArtifactApplicationJourneys(t *testing.T) {
 			row := journeyTurnWithin(t, s, session, test.query, 20*time.Minute)
 			policyJob(t, s, func(q *request) {
 				events := q.rows("SELECT kind,data FROM chat_artifact_events WHERE request_id=$1 ORDER BY id", row["id"])
+				journeyArtifact(t, test.name+"-artifact-events", M{"events": events, "request": row})
 				if len(events) == 0 {
 					t.Fatal("request did not use artifact executor")
 				}
@@ -87,6 +90,63 @@ func TestLiveArtifactApplicationJourneys(t *testing.T) {
 				}
 				if !skillsLoaded {
 					t.Fatal("required real skill was not loaded", test.skill)
+				}
+				semantic, reviewed, assembledRead, laidOut := false, false, false, false
+				for _, event := range events {
+					data := obj(event, "data")
+					if event["kind"] == "plan.created" {
+						semantic = semantic || data["protocol"] == "semantic-v1"
+						for _, step := range workflowRecords(obj(data, "plan")["steps"]) {
+							if len(step) != 2 || (step["kind"] != "llm" && step["kind"] != "tool") {
+								t.Error("planner exposed execution interfaces", step)
+							}
+						}
+					}
+					if event["kind"] == "tool.completed" && strings.HasSuffix(str(data, "tool_id"), ":read_pptx") {
+						assembledRead = true
+					}
+					if event["kind"] == "tool.completed" && strings.HasSuffix(str(data, "tool_id"), ":layout_drawio") {
+						laidOut = true
+					}
+					if event["kind"] == "result.reviewed" {
+						reviewed = true
+					}
+				}
+				if !semantic {
+					t.Error("application did not execute the semantic protocol")
+				}
+				if test.name == "c4_drawio" && !laidOut {
+					t.Error("new diagram skipped required automatic layout")
+				}
+				if test.extension == ".pptx" && !assembledRead {
+					t.Error("assembled presentation was not read back")
+				}
+				if test.extension == ".pptx" && !reviewed {
+					t.Error("presentation inspection was not evaluated by LLM")
+				}
+				if test.extension == ".pptx" {
+					for i := len(events) - 1; i >= 0; i-- {
+						event := events[i]
+						if event["kind"] != "tool.completed" || !strings.HasSuffix(str(obj(event, "data"), "tool_id"), ":inspect_pptx") {
+							continue
+						}
+						result := obj(obj(event, "data"), "result")
+						slides := workflowRecords(obj(result, "presentation")["slides"])
+						if len(slides) > 0 {
+							blocks := workflowRecords(slides[0]["blocks"])
+							for _, adjustment := range workflowRecords(result["automatic_adjustments"]) {
+								if adjustment["kind"] != "text_wrapping" || num(adjustment, "lines") <= 2 {
+									continue
+								}
+								for j, block := range blocks {
+									if num(block, "font_size") >= 40 && str(adjustment, "path") == fmt.Sprintf("/slides/0/blocks/%d", j) {
+										t.Error("title exceeds two lines required by MTS skill", adjustment)
+									}
+								}
+							}
+						}
+						break
+					}
 				}
 				pages := q.rows("SELECT f.* FROM chat_preview_pages p JOIN chat_previews v ON v.id=p.preview_id JOIN plugin_files f ON f.id=p.image_file_id WHERE v.request_id=$1 ORDER BY p.position", row["id"])
 				if len(pages) != test.pages {
@@ -123,19 +183,69 @@ func TestLiveArtifactApplicationJourneys(t *testing.T) {
 				}
 				if test.extension == ".drawio" {
 					diagramSource = string(data)
+					lower := strings.ToLower(diagramSource)
+					if !strings.Contains(lower, "покупател") || !strings.Contains(lower, "person") {
+						t.Error("C4 Context example omitted the main actor")
+					}
+					if strings.Contains(lower, "cylinder") || strings.Contains(lower, "[хранилище]") || strings.Contains(lower, "[контейнер]") {
+						t.Error("C4 Context leaked internal container/database detail")
+					}
+					if strings.Contains(lower, "#e51400") {
+						t.Error("fictional example invented MTS affiliation")
+					}
 				}
 				check(os.WriteFile(filepath.Join(os.Getenv("LIVE_LLM_ARTIFACT_DIR"), test.name+test.extension), data, 0600))
 				if test.extension == ".pptx" {
+					ref := q.one("SELECT artifact_id,context_id FROM chat_artifact_revisions WHERE file_id=$1 ORDER BY revision DESC LIMIT 1", files[0]["id"])
+					if ref["artifact_id"] == diagram["id"] {
+						t.Error("independent presentation overwrote the previous diagram")
+					}
+					value := obj(q.chatContextRecord(str(ref, "context_id"), session, false), "value")
+					assertSemanticPresentationBrand(t, q, value)
 					z := must(zip.NewReader(bytes.NewReader(data), int64(len(data))))
 					var all strings.Builder
+					var visible strings.Builder
+					var coverText strings.Builder
 					for _, f := range z.File {
 						if strings.HasSuffix(f.Name, ".xml") {
 							r := must(f.Open())
-							all.Write(must(io.ReadAll(r)))
+							xmlBytes := must(io.ReadAll(r))
+							all.Write(xmlBytes)
 							r.Close()
+							if strings.HasPrefix(f.Name, "ppt/slides/slide") {
+								decoder := xml.NewDecoder(bytes.NewReader(xmlBytes))
+								for {
+									token, err := decoder.Token()
+									if err == io.EOF {
+										break
+									}
+									if err != nil {
+										t.Fatal(err)
+									}
+									if text, ok := token.(xml.CharData); ok {
+										visible.Write(text)
+										visible.WriteByte(' ')
+										if f.Name == "ppt/slides/slide1.xml" {
+											coverText.Write(text)
+											coverText.WriteByte(' ')
+										}
+									}
+								}
+							}
 						}
 					}
-					for _, fact := range []string{"2027", "Kubernetes", "Kafka", "PostgreSQL", "API Gateway", "LLM", "RAG", "14", "4", "99,5", "68", "MTS Sans"} {
+					compact := strings.ToLower(strings.Join(strings.Fields(visible.String()), ""))
+					cover := strings.ToLower(coverText.String())
+					if !strings.Contains(cover, "2027") || !strings.Contains(cover, "платформ") {
+						t.Error("cover lost the requested platform topic or year", cover)
+					}
+					compact = strings.ReplaceAll(compact, ".", ",")
+					for _, fact := range []string{"14д", "4ч", "99,5%", "68%", "интеграц"} {
+						if !strings.Contains(compact, fact) {
+							t.Error("requested slide content exists only in notes or was lost", fact)
+						}
+					}
+					for _, fact := range []string{"2027", "Kubernetes", "Kafka", "PostgreSQL", "API Gateway", "LLM", "RAG", "14", "4", "99,5", "68", "MTS Sans", "От монолитных систем к микросервисам и искусственному интеллекту"} {
 						if !strings.Contains(all.String(), fact) {
 							t.Error("presentation lost required fact or font", fact)
 						}
@@ -144,5 +254,26 @@ func TestLiveArtifactApplicationJourneys(t *testing.T) {
 				journeyArtifact(t, test.name+"-artifact-events", M{"events": events, "request": row})
 			})
 		})
+	}
+}
+
+func assertSemanticPresentationBrand(t *testing.T, q *request, value M) {
+	t.Helper()
+	logo := q.one("SELECT id FROM skill_files WHERE skill_id='mts-presentation' AND path='assets/brand/mws-logo.png'")
+	for i, slide := range workflowRecords(value["slides"]) {
+		found := false
+		coverTitle := false
+		for _, block := range workflowRecords(slide["blocks"]) {
+			found = found || block["type"] == "image" && block["file_id"] == logo["id"]
+			if i == 0 && block["type"] == "text" && num(block, "y") <= 1.1 && num(block, "w") >= 4 {
+				coverTitle = coverTitle || num(block, "font_size") >= 48 && num(block, "font_size") <= 54
+			}
+		}
+		if !found {
+			t.Errorf("slide %d lost the mandatory brand image", i+1)
+		}
+		if i == 0 && !coverTitle {
+			t.Error("cover title does not retain the 48–54 pt required by the MTS skill")
+		}
 	}
 }

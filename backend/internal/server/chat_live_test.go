@@ -7,21 +7,28 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 func TestQueuedChatStreamsProgressAndModelAnswer(t *testing.T) {
+	for _, provider := range []string{"openai_compatible", "ollama"} {
+		t.Run(provider, func(t *testing.T) { testQueuedChatStreamsProgress(t, provider, false) })
+	}
+	t.Run("split_thinking_boundary", func(t *testing.T) {
+		testQueuedChatStreamsProgress(t, "openai_compatible", true)
+	})
+}
+
+func testQueuedChatStreamsProgress(t *testing.T, provider string, reasoningBoundary bool) {
+	t.Helper()
 	s := testServer(t)
 	release := make(chan struct{})
-	defer func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	}()
+	releaseModel := sync.OnceFunc(func() { close(release) })
+	defer releaseModel()
 	requests := make(chan bool, 1)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body M
@@ -32,27 +39,38 @@ func TestQueuedChatStreamsProgressAndModelAnswer(t *testing.T) {
 		messages := workflowRecords(body["messages"])
 		var input M
 		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
-		if boolean(input, "classification_only") {
-			writeJSON(w, 200, M{"choices": []M{{"message": M{"content": `{"category":"search"}`}, "finish_reason": "stop"}}})
+		if str(input, "user_request") != "Нейтральный вопрос" || !boolean(body, "stream") {
+			t.Error("invalid streamed model turn")
+			http.Error(w, "invalid streamed model turn", http.StatusBadRequest)
 			return
 		}
-		if obj(obj(obj(obj(body, "response_format"), "json_schema"), "schema"), "properties")["operation"] != nil {
-			writeJSON(w, 200, M{"choices": []M{{"message": M{"content": `{"operation":"none","workflow_id":"","name":"","request":"","questions":[]}`}, "finish_reason": "stop"}}})
+		select {
+		case requests <- true:
+		default:
+			t.Error("unexpected model retry")
+		}
+		if provider == "ollama" {
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			fmt.Fprintln(w, `{"message":{"content":"Первый "},"done":false}`)
+			w.(http.Flusher).Flush()
+			<-release
+			fmt.Fprintln(w, `{"message":{"content":"ответ"},"done":true,"done_reason":"stop"}`)
 			return
 		}
-		if obj(body, "response_format")["type"] == "json_schema" {
-			writeJSON(w, 200, M{"choices": []M{{"message": M{"content": `{"reference_ids":[],"search_queries":[]}`}, "finish_reason": "stop"}}})
-			return
-		}
-		requests <- boolean(body, "stream")
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Первый \"}}]}\n\n")
+		start := "Первый "
+		if reasoningBoundary {
+			fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": "да\n</thi"}}}}))
+			w.(http.Flusher).Flush()
+			start = "nk>\n\n" + start
+		}
+		fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": start}}}}))
 		w.(http.Flusher).Flush()
 		<-release
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ответ\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
-	defer model.Close()
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai_compatible", "base_url": model.URL, "model": "sample"}}}, 200)
+	t.Cleanup(model.Close)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": provider, "base_url": model.URL, "model": "sample"}}}, 200)
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 	row := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Нейтральный вопрос"}, 202).(map[string]any))
 	finished := make(chan bool, 1)
@@ -72,19 +90,22 @@ func TestQueuedChatStreamsProgressAndModelAnswer(t *testing.T) {
 	var stages []string
 	seenPartial := false
 	for scanner.Scan() {
-		line := strings.TrimPrefix(scanner.Text(), "data: ")
-		if line == "" {
+		if !strings.HasPrefix(scanner.Text(), "data: ") {
 			continue
 		}
 		var update M
-		if err := json.Unmarshal([]byte(line), &update); err != nil {
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(scanner.Text(), "data: ")), &update); err != nil {
 			t.Fatal(err)
+		}
+		if strings.Contains(str(update, "partial_answer"), "</thi") {
+			t.Fatal("a provider thinking marker reached the public draft", update)
 		}
 		stages = append(stages, str(update, "stage"))
 		if str(update, "partial_answer") == "Первый " {
-			steps, ok := update["steps"].([]any)
-			if !ok || len(steps) < 4 {
-				t.Fatalf("search progress missing: %v", update["steps"])
+			steps := workflowRecords(update["steps"])
+			if !slices.ContainsFunc(steps, func(step M) bool { return step["stage"] == "generating" }) ||
+				str(update, "stage") != "answer" {
+				t.Fatalf("generation or answer progress missing: %v", steps)
 			}
 			seenPartial = true
 			break
@@ -113,21 +134,22 @@ func TestQueuedChatStreamsProgressAndModelAnswer(t *testing.T) {
 	if str(snapshot, "partial_answer") != "Первый " {
 		t.Fatalf("reconnected draft: %v", snapshot)
 	}
-	if streaming := <-requests; !streaming {
-		t.Fatal("model did not receive stream=true")
+	select {
+	case <-requests:
+	default:
+		t.Fatal("model did not receive the request")
 	}
-	close(release)
+	releaseModel()
 	if !<-finished {
 		t.Fatal("chat did not complete")
 	}
 	seenFinal := false
 	for scanner.Scan() {
-		line := strings.TrimPrefix(scanner.Text(), "data: ")
-		if line == "" {
+		if !strings.HasPrefix(scanner.Text(), "data: ") {
 			continue
 		}
 		var update M
-		if err := json.Unmarshal([]byte(line), &update); err != nil {
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(scanner.Text(), "data: ")), &update); err != nil {
 			t.Fatal(err)
 		}
 		if str(update, "status") == "COMPLETED" && update["answer"] == "Первый ответ" {

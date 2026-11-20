@@ -262,9 +262,6 @@ func TestAddressBookTimeoutKeepsOtherProviderResultsAndDoesNotPoisonCache(t *tes
 
 func TestAddressBookChatRejectsModelInventedAddress(t *testing.T) {
 	s := testServer(t)
-	// TODO(program mode): rewrite as a program; today it only proves that
-	// the legacy stepwise call is rejected before any address book request.
-	chatWorkflowRejectLegacy(s)
 	var requests atomic.Int32
 	up := addressBookEWS(t, "invented@example.test", "Synthetic Person", &requests, false)
 	defer up.Close()

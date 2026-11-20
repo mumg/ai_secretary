@@ -32,6 +32,7 @@ func (q *request) pluginFileOpen(file M) *os.File {
 type streamedPluginFile struct {
 	file     *os.File
 	metadata M
+	offset   int64
 }
 
 func (f streamedPluginFile) write(w http.ResponseWriter) {
@@ -40,7 +41,8 @@ func (f streamedPluginFile) write(w http.ResponseWriter) {
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": str(f.metadata, "filename")}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Content-Length", fmt.Sprint(int64(num(f.metadata, "size_bytes"))))
+	size := int64(num(f.metadata, "size_bytes")) - f.offset
+	w.Header().Set("Content-Length", fmt.Sprint(size))
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, f.file)
+	_, _ = io.Copy(w, io.NewSectionReader(f.file, f.offset, size))
 }

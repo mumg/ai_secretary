@@ -10,33 +10,39 @@ import (
 	"time"
 )
 
-func TestChatIntentReportsProviderQueueAndResumes(t *testing.T) {
+func TestChatReportsProviderQueueAndResumes(t *testing.T) {
 	s := testServer(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	var requests atomic.Int32
-	intentStarted := make(chan struct{}, 1)
-	intentRelease := make(chan struct{})
+	generationStarted := make(chan struct{}, 1)
+	generationRelease := make(chan struct{})
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		var body M
-		check(json.NewDecoder(r.Body).Decode(&body))
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			http.Error(w, "invalid model request", http.StatusBadRequest)
+			return
+		}
 		messages := workflowRecords(body["messages"])
 		var input M
-		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
-		content := "Synthetic complete answer"
-		if boolean(input, "classification_only") {
-			intentStarted <- struct{}{}
-			select {
-			case <-intentRelease:
-			case <-r.Context().Done():
-				return
-			}
-			content = `{"category":"search"}`
-		} else if body["format"] != nil {
-			content = `{"reference_ids":[],"search_queries":[]}`
+		if len(messages) == 0 || json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input) != nil ||
+			str(input, "user_request") != "Synthetic neutral question" || !boolean(body, "stream") {
+			t.Error("provider did not receive the public chat request")
+			http.Error(w, "unexpected Ollama request", http.StatusBadRequest)
+			return
 		}
-		writeJSON(w, 200, M{"message": M{"content": content}, "done": true, "done_reason": "stop"})
+		select {
+		case generationStarted <- struct{}{}:
+		default:
+			t.Error("chat unexpectedly restarted generation")
+		}
+		select {
+		case <-generationRelease:
+		case <-r.Context().Done():
+			return
+		}
+		writeJSON(w, 200, M{"message": M{"content": "Synthetic complete answer"}, "done": true, "done_reason": "stop"})
 	}))
 	defer func() { cancel(); provider.Close() }()
 	connection := routingConnection(t, s, "Synthetic chat provider", "ollama", provider.URL, "synthetic-chat", "", M{})
@@ -64,22 +70,24 @@ func TestChatIntentReportsProviderQueueAndResumes(t *testing.T) {
 		t.Fatal("chat bypassed the occupied provider slot")
 	}
 	var priority int
-	check(s.Pool.QueryRow(ctx, "SELECT priority FROM llm_recent_requests WHERE request_type='chat_intent' AND outcome='pending' AND phase='waiting'").Scan(&priority))
+	if err := s.Pool.QueryRow(ctx, "SELECT priority FROM llm_recent_requests WHERE request_type='chat_tools' AND outcome='pending' AND phase='waiting'").Scan(&priority); err != nil {
+		t.Fatal("waiting chat inference has no admission record", err)
+	}
 	if priority != 100 {
 		t.Fatal("waiting chat lost its priority", priority)
 	}
 	check(held.Rollback(context.Background()))
 	select {
-	case <-intentStarted:
+	case <-generationStarted:
 	case <-ctx.Done():
-		t.Fatal("classification did not reach the provider", ctx.Err())
+		t.Fatal("generation did not reach the provider", ctx.Err())
 	}
 	var resumedStage string
 	check(s.Pool.QueryRow(ctx, "SELECT stage FROM chat_request_live WHERE request_id=$1", turn["id"]).Scan(&resumedStage))
-	if resumedStage != "intent" {
-		t.Fatal("queue admission did not restore intent classification", resumedStage)
+	if resumedStage != "generating" {
+		t.Fatal("queue admission did not restore generation", resumedStage)
 	}
-	close(intentRelease)
+	close(generationRelease)
 	select {
 	case <-done:
 	case <-ctx.Done():

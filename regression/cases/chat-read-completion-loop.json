@@ -1,21 +1,10 @@
 {
   "id": "chat-read-completion-loop",
   "kind": "chat_read_completion_loop",
-  "status": "implemented",
+  "status": "retired",
   "condition": "A synthetic diagram preview succeeds, or a method and its references are already read, but the current batch has not yet declared its step complete.",
   "reported_behavior": "The model uses a different step ID, then reports blocked while claiming all reads are done. Completion review rejects the nonexistent blocker; the model rereads a completed reference until the no-progress guard pauses the task instead of delivering an answer.",
   "expected_behavior": "Each batch plans its terminal model request before execution: verify only the explicitly listed achievements, or plan the next batch from actual results when intermediate steps are not known. The core completes a step after positive per-achievement verification, without another planner declaration of completion or forced blocked answer. Missing, duplicate, invented and unconfirmed achievement IDs cannot pass. Existing effects and previews are not repeated.",
   "validation": "36 related tests passed locally (28.236s). Final evidence-delivery and report-step checks passed (5.375s), and all three selected registered cases passed (9.611s). C4 live verification previously completed with achieved without a second render. Installed live verification of the final goal-checkpoint and evidence-delivery correction is pending.",
-  "checks": [
-    "TestChatExecutionSchemaPinsCurrentStep",
-    "TestChatReadOnlyPlanFinishesAfterRejectedBlockedAnswer",
-    "TestChatVerifiedGoalCanFinishAfterSuccessfulPreview",
-    "TestChatBatchFinishIsPlannedBeforeExecution",
-    "TestChatBatchReviewChecksOnlyListedAchievements",
-    "TestChatBatchContinuationPlansOnlyAfterResults",
-    "TestChatBatchSuccessDoesNotOfferForcedBlockedAnswer",
-    "TestChatBatchUpgradeReusesCompletedLegacyCall",
-    "TestChatBatchRestoresAssessmentWithoutInventingStepCompletion",
-    "TestChatBatchPartialAchievementStillRequiresRemainingWork"
-  ]
+  "retired_reason": "The former chat planner and its decision protocol were replaced by the native tool loop."
 }

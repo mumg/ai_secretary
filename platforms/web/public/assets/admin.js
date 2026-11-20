@@ -1133,8 +1133,8 @@ function sourceFields(type, values = {}) {
     <p class="hint">${tr("Укажите URL без секретов и параметров. Токен хранится отдельно.")}</p>
     <label>${tr("Транспорт MCP")}<select data-setting="transport"><option value="streamable_http" ${values.transport !== "sse" ? "selected" : ""}>Streamable HTTP</option><option value="sse" ${values.transport === "sse" ? "selected" : ""}>SSE</option></select></label>
     <label>${tr("Аутентификация")}<select data-setting="auth_mode"><option value="none" ${(values.auth_mode || "none") === "none" ? "selected" : ""}>${tr("Без авторизации")}</option><option value="bearer" ${values.auth_mode === "bearer" ? "selected" : ""}>Bearer token</option><option value="header" ${values.auth_mode === "header" ? "selected" : ""}>${tr("API-ключ в заголовке")}</option></select></label>
-    <label>${tr("Имя заголовка API-ключа")}<input data-setting="auth_header" value="${escapeAttr(values.auth_header || "X-API-Key")}" maxlength="128" required></label>
-    <label>${tr("Таймаут MCP, секунд")}<input data-setting="timeout_seconds" type="number" min="5" max="300" step="1" value="${Number(values.timeout_seconds) || 60}" required></label>`;
+    <label>${tr("Имя заголовка API-ключа")}<input data-setting="auth_header" value="${escapeAttr(values.auth_header || "X-API-Key")}" required></label>
+    <label>${tr("Таймаут MCP, секунд")}<input data-setting="timeout_seconds" type="number" min="0" step="1" value="${Number(values.timeout_seconds) || 0}" required></label>`;
   if (type === "external_tasks") return `<p class="hint">${tr("Задачи загружаются через защищённый API по идентификатору источника. Пароль или токен не требуется; доступ защищён клиентским сертификатом.")}</p>`;
   if (type === "imap") return `
     <div class="inline"><label>${tr("IMAP-сервер")}<input data-setting="host" value="${escapeAttr(values.host || "")}" required></label><label>${tr("Порт")}<input data-setting="port" type="number" value="${Number(values.port) || 993}" required></label></div>

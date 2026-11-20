@@ -5,36 +5,35 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
 func TestChatSessionsKeepContextAndIsolateConversations(t *testing.T) {
 	s := testServer(t)
-	envelopes := []M{}
+	envelopes := make(chan M, 8)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body M
-		json.NewDecoder(r.Body).Decode(&body)
-		messages := body["messages"].([]any)
-		last := M(messages[len(messages)-1].(map[string]any))
+		if r.URL.Path != "/api/chat" || json.NewDecoder(r.Body).Decode(&body) != nil ||
+			body["model"] != "sample" || !boolean(body, "stream") {
+			t.Error("expected a streamed request to the configured Ollama chat model")
+			http.Error(w, "unexpected chat request", http.StatusBadRequest)
+			return
+		}
+		messages := workflowRecords(body["messages"])
 		var envelope M
-		if json.Unmarshal([]byte(str(last, "content")), &envelope) != nil {
-			t.Error("missing conversation envelope")
-		}
-		if envelope["classification_only"] == true {
-			writeJSON(w, 200, M{"message": M{"content": `{"category":"search"}`}, "done": true, "done_reason": "stop"})
+		if len(messages) == 0 || messages[len(messages)-1]["role"] != "user" ||
+			json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &envelope) != nil ||
+			str(envelope, "user_request") == "" {
+			t.Error("the Ollama conversation must contain user_request")
+			http.Error(w, "missing conversation request", http.StatusBadRequest)
 			return
 		}
-		if envelope["workflow_inventory"] != nil {
-			writeJSON(w, 200, M{"message": M{"content": `{"operation":"none","workflow_id":"","name":"","request":"","questions":[]}`}, "done": true, "done_reason": "stop"})
-			return
+		select {
+		case envelopes <- envelope:
+		default:
+			t.Error("unexpected additional model request")
 		}
-		if _, selecting := envelope["candidates"]; selecting {
-			writeJSON(w, 200, M{"message": M{"content": `{"reference_ids":[],"search_queries":[]}`}, "done": true, "done_reason": "stop"})
-			return
-		}
-		envelopes = append(envelopes, envelope)
-		writeJSON(w, 200, M{"message": M{"content": "Sample answer for " + str(envelope, "query")}, "done": true, "done_reason": "stop"})
+		writeJSON(w, 200, M{"message": M{"content": "Sample answer for " + str(envelope, "user_request")}, "done": true, "done_reason": "stop"})
 	}))
 	defer model.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "sample"}}}, 200)
@@ -52,19 +51,30 @@ func TestChatSessionsKeepContextAndIsolateConversations(t *testing.T) {
 		}
 	}
 	if len(envelopes) != 3 {
-		t.Fatalf("model calls: %v", envelopes)
+		t.Fatalf("model calls: %d", len(envelopes))
 	}
-	for _, envelope := range envelopes {
-		raw, _ := json.Marshal(envelope["history"])
-		if strings.Contains(string(raw), "Forged context") {
-			t.Fatal("client could inject saved conversation history")
+	histories := map[string][]M{}
+	for range 3 {
+		envelope := <-envelopes
+		histories[str(envelope, "user_request")] = workflowRecords(envelope["history"])
+	}
+	for _, row := range []M{a, b, other} {
+		query := str(row, "query")
+		history, called := histories[query]
+		if !called {
+			t.Fatal("request did not reach the model", query)
 		}
-		if str(envelope, "query") == "Please clarify it" {
-			if !strings.Contains(string(raw), "Sample plan") || !strings.Contains(string(raw), "Sample answer") {
-				t.Fatal("follow-up lost saved context", envelope)
+		if query == "Please clarify it" {
+			if len(history) != 2 || history[0]["role"] != "user" || history[0]["content"] != a["query"] ||
+				history[1]["role"] != "assistant" || history[1]["content"] != "Sample answer for Sample plan" {
+				t.Fatal("follow-up did not receive exactly its saved conversation", history)
 			}
-		} else if len(envelope["history"].([]any)) != 0 {
-			t.Fatal("another conversation leaked into first turn", envelope)
+		} else if len(history) != 0 {
+			t.Fatal("another conversation leaked into first turn", history)
+		}
+		result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(row, "id"), nil, 200).(map[string]any))
+		if result["status"] != "COMPLETED" || result["answer"] != "Sample answer for "+query {
+			t.Fatal("Ollama answer was not saved for the right request", result)
 		}
 	}
 	rows := call(t, s, "GET", "/api/v1/chat/requests?session_id="+str(first, "id"), nil, 200).([]any)

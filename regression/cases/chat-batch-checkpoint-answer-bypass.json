@@ -1,14 +1,10 @@
 {
   "id": "chat-batch-checkpoint-answer-bypass",
   "kind": "chat_batch_checkpoint_answer_bypass",
-  "status": "implemented",
+  "status": "retired",
   "condition": "A synthetic document task has an old negative inspection followed by successful correction and file creation. Three batch continuations have made an achievement checkpoint mandatory. The latest continuation asks for a final answer while the original request also requires display.",
   "reported_behavior": "The generation schema restricts further batch handoffs but still offers answer with blocked status because an earlier verification failed. The model repeatedly reports a successful file with blocked status, the completion reviewer rejects it, and the chat pauses without the requested preview.",
   "expected_behavior": "When a batch checkpoint is mandatory, neither generation nor dispatch allows an answer to bypass it. An empty verify batch may assess already obtained facts without repeating actions. The whole-goal assessment can then plan the missing preview. Completion review receives actual current previews and does not infer display from file creation.",
-  "checks": [
-    "TestChatBatchMandatoryVerificationDoesNotOfferBlocked",
-    "TestChatBatchMandatoryVerificationRejectsAnswerAtDispatch",
-    "TestChatBatchContinuationReachesRequiredCheckpoint"
-  ],
-  "validation": "Fresh real-model run 6 reproduced three rejected blocked answers after file creation, with continuation count 3 and no preview. Both schema and real dispatch tests failed before the fix. Automated verification and a new complete real-model run are pending."
+  "validation": "Fresh real-model run 6 reproduced three rejected blocked answers after file creation, with continuation count 3 and no preview. Both schema and real dispatch tests failed before the fix. Automated verification and a new complete real-model run are pending.",
+  "retired_reason": "The former chat planner and its decision protocol were replaced by the native tool loop."
 }

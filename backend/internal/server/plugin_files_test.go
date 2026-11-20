@@ -151,7 +151,7 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		}
 	}
 	preview := available[id+":preview_pptx"]
-	if preview["preview_format"] != "pages" || preview["preview_export_tool"] != "create_pptx" {
+	if preview["preview_format"] != "pages" || preview["preview_export_tool"] != "save_pptx" {
 		t.Fatal("Rendering capability missing from LLM catalog", preview)
 	}
 	httpServer := httptest.NewServer(s)
@@ -166,9 +166,10 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		t.Helper()
 		g := workflowLinear([]string{"core.trigger", id + ":" + tool, "core.finish"})
 		g.Nodes[1].Parameters = args
-		if tool == "create_pptx" {
-			g = workflowLinear([]string{"core.trigger", id + ":inspect_pptx", id + ":create_pptx", "core.finish"})
-			g.Nodes[1].Parameters, g.Nodes[2].Parameters = args, args
+		for i := range g.Nodes {
+			if tool := available[g.Nodes[i].Type]; tool != nil {
+				g.Nodes[i].TypeVersion = int(num(tool, "version"))
+			}
 		}
 		var run string
 		policyJob(t, s, func(q *request) {
@@ -209,9 +210,16 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	}{
 		{"docx", M{"filename": "synthetic.docx", "blocks": []M{{"type": "heading", "text": "Synthetic heading"}, {"type": "paragraph", "text": "Synthetic body"}}}},
 		{"xlsx", M{"filename": "synthetic.xlsx", "sheets": []M{{"name": "Sheet", "rows": []any{[]any{"Name", "Value"}, []any{"Alpha", 7}}}}}},
-		{"pptx", M{"filename": "synthetic.pptx", "slides": []M{{"title": "Synthetic title", "blocks": []M{{"type": "text", "text": "Synthetic body"}}}}}},
+		{"pptx", M{"slides": []M{{"title": "Synthetic title", "notes": "", "blocks": []M{{"type": "text", "text": "Synthetic body", "box": []any{1, 2, 5, 1}}}}}}},
 	} {
 		saved := runTool("create_"+sample.format, sample.args)
+		if sample.format == "pptx" {
+			resource := saved["resource_id"]
+			if checked := runTool("inspect_pptx_slide", M{"resource_id": resource, "slide_number": 1}); !boolean(checked, "ok") {
+				t.Fatal("PPTX draft did not pass inspection", checked)
+			}
+			saved = runTool("save_pptx", M{"resource_id": resource, "filename": "synthetic.pptx"})
+		}
 		if saved["storage_kind"] != "temporary" || str(saved, "download_url") == "" {
 			t.Fatal("Office output not saved", saved)
 		}
@@ -280,15 +288,20 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		}
 	})
 
-	// A skill resource is granted only to the current tool call, without copying
-	// it into the plugin's writable storage or granting access to the package.
+	// The draft captures the bytes granted from the skill. Saving later uses
+	// that private snapshot, so the model never has to repeat the asset IDs.
 	png := must(base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQ1sAAAAASUVORK5CYII="))
 	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-office-style"), "assets/icon.png": png}), "", 201)
 	var iconID string
 	ragJob(t, s, func(q *request) {
 		iconID = str(q.one("SELECT id FROM skill_files WHERE skill_id='synthetic-office-style' AND path='assets/icon.png'"), "id")
 	})
-	styled := runTool("create_pptx", M{"filename": "synthetic-styled.pptx", "slides": []M{{"title": "Synthetic style", "blocks": []M{{"type": "image", "file_id": iconID, "x": 1, "y": 2, "w": 1, "h": 1}}}}})
+	styledDraft := runTool("create_pptx", M{"slides": []M{{"title": "Synthetic style", "notes": "", "blocks": []M{{"type": "image", "file_id": iconID, "box": []any{1, 2, 1, 1}}}}}})
+	resource := styledDraft["resource_id"]
+	if checked := runTool("inspect_pptx_slide", M{"resource_id": resource, "slide_number": 1}); !boolean(checked, "ok") {
+		t.Fatal("Styled draft failed inspection", checked)
+	}
+	styled := runTool("save_pptx", M{"resource_id": resource, "filename": "synthetic-styled.pptx"})
 	styledRead := runTool("read_pptx", M{"file_id": styled["id"]})
 	if len(workflowRecords(styledRead["images"])) != 1 {
 		t.Fatal("Skill image did not reach Office presentation", styledRead)

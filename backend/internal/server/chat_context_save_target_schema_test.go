@@ -93,8 +93,8 @@ func TestChatContextSaveRejectsSelfValidationBeforeWriting(t *testing.T) {
 		}
 		before := num(q.wfOne("SELECT count(*) AS n FROM wf_runs"), "n")
 		frame, problem := q.chatStartTool(M{"tool_id": "core.chat_context.save", "arguments": args}, M{"original": turn, "context": M{}}, M{}, M{}, nil, "self_validation_preflight", turn, true)
-		if frame != nil || !strings.Contains(problem, "validate_tool_id") || before != num(q.wfOne("SELECT count(*) AS n FROM wf_runs"), "n") {
-			t.Fatal("planner dispatched self-validation instead of correcting it", problem)
+		if frame != nil || !strings.Contains(problem, "Инструмент недоступен") || before != num(q.wfOne("SELECT count(*) AS n FROM wf_runs"), "n") {
+			t.Fatal("the chat can dispatch a disabled context write", problem)
 		}
 	})
 }

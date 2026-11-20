@@ -73,6 +73,10 @@ export function presentationLayout(spec,measure,options={}){
  if(input.page!=null&&(!Number.isInteger(input.page)||input.page<1||input.page>input.slides.length))problem('/page','No such page in the layout');
  let minimum=input.theme?.min_font_size??8;
  if(!Number.isFinite(minimum)||minimum<8||minimum>80){problem('/theme/min_font_size','theme.min_font_size must be between 8 and 80');minimum=8;}
+ const titleMaxLines=input.theme?.title_max_lines;
+ if(titleMaxLines!=null&&(!Number.isInteger(titleMaxLines)||titleMaxLines<1||titleMaxLines>10))problem('/theme/title_max_lines','theme.title_max_lines must be an integer between 1 and 10');
+ const coverTitleMinimum=input.theme?.cover_title_min_font_size;
+ if(coverTitleMinimum!=null&&(!Number.isFinite(coverTitleMinimum)||coverTitleMinimum<8||coverTitleMinimum>80))problem('/theme/cover_title_min_font_size','theme.cover_title_min_font_size must be between 8 and 80');
  const keys=new Set(),adjustments=[];
  const adjusted=(path,requested,actual,suggestion)=>{if(actual<requested-1e-9&&adjustments.length<50)adjustments.push({path,requested_font_size:requested,font_size:actual,...suggestion});};
  for(const [slideIndex,slide] of (input.slides||[]).entries()){
@@ -82,7 +86,8 @@ export function presentationLayout(spec,measure,options={}){
   keys.add(slide.id);
   const blocks=slide.blocks||[];
   const titleText=String(slide.title||'').trim().replace(/\s+/gu,' ');
-  const explicit=blocks.some(b=>b.type==='text'&&String(b.text||'').trim()&&(String(b.text).trim().replace(/\s+/gu,' ')===titleText||numeric(b.x,.6)<=1.5&&numeric(b.y,1.35)<=1.1&&numeric(b.font_size,20)>=28&&numeric(b.w,12.1)>=4));
+  const isTitle=b=>b.type==='text'&&String(b.text||'').trim()&&(String(b.text).trim().replace(/\s+/gu,' ')===titleText||numeric(b.x,.6)<=1.5&&numeric(b.y,1.35)<=1.1&&numeric(b.font_size,20)>=28&&numeric(b.w,12.1)>=4);
+  const explicit=blocks.some(isTitle);
   const autoTitle=!!(slide.title&&!explicit);
   if(autoTitle)blocks.unshift({type:'text',text:slide.title,x:.6,y:.35,w:12.1,h:.7,font_size:30,bold:true,_title:true});
   delete slide.title;
@@ -97,7 +102,9 @@ export function presentationLayout(spec,measure,options={}){
     const pageNumber=b.type==='text'&&b.role==='page_number';
     if(pageNumber&&!/^[0-9]{1,3}$/.test(String(b.text).trim()))throw new ToolInputError('role page_number requires text of 1-3 digits only, for example "7"');
     box.min_font_size=pageNumber?8:minimum;
-    if(b.type!=='image'&&b.font_size!=null&&b.font_size<box.min_font_size)throw new ToolInputError(`font_size ${b.font_size} is below theme.min_font_size ${minimum}`);
+    const coverTitle=slideIndex===0&&coverTitleMinimum!=null&&(b._title||isTitle(b));
+    if(coverTitle)box.min_font_size=Math.max(box.min_font_size,coverTitleMinimum);
+    if(b.type!=='image'&&b.font_size!=null&&b.font_size<box.min_font_size)throw new ToolInputError(`font_size ${b.font_size} is below theme.${coverTitle?'cover_title_min_font_size':'min_font_size'} ${box.min_font_size}`);
     if(b.type==='chart'){
      const series=b.series||[];
      if(!series.every(s=>Array.isArray(s.values)&&Array.isArray(s.labels)&&s.values.length===s.labels.length&&s.values.every(Number.isFinite)))throw new ToolInputError('each chart series needs labels and finite values of equal length');
@@ -120,6 +127,7 @@ export function presentationLayout(spec,measure,options={}){
       }
       throw error;
      }
+     if(titleMaxLines&&b.type==='text'&&(b._title||isTitle(b))&&box.lines.length>titleMaxLines)throw new ToolInputError(`Title has ${box.lines.length} lines, exceeding theme.title_max_lines=${titleMaxLines}. Increase the title width or shorten visible wording while preserving the full original in notes. Increasing height alone does not reduce line count; keep the required font size.`);
      adjusted(path,requested,box.font_size,requiredHeight(b.type==='text'?b.text:(b.items||[]).map(t=>'• '+t).join('\n'),box,padding,requested,b.type==='bullets',measure));
     }
     if(b.type==='table'&&input.theme?.min_font_size!=null){
@@ -188,14 +196,14 @@ export async function preparePresentationLayout(spec,loadAsset,options={}){
 }
 // Full layout check without rendering: every error with its path and the
 // correction it needs, plus warnings the renderer would silently accept.
-export async function inspectPresentation(spec,loadAsset){
+export async function inspectPresentation(spec,loadAsset,options={}){
  const errors=[],warnings=[];
  const warn=item=>{if(warnings.length<200)warnings.push(item);};
  const {layout,measure}=await preparePresentationLayout(spec,loadAsset,{issues:errors});
- const presentation=structuredClone(spec),automatic_patch=[],automatic_adjustments=[];
- for(const key of ['context_id','context_revision','context_patch','page'])delete presentation[key];
+ const presentation=options.diagnosticsOnly?null:structuredClone(spec),automatic_patch=[],automatic_adjustments=[];
+ if(presentation)for(const key of ['context_id','context_revision','context_patch','page'])delete presentation[key];
  const cleanNumber=value=>Math.round(value*1e6)/1e6;
- for(const slide of layout.slides)for(const block of slide.blocks){
+ if(presentation)for(const slide of layout.slides)for(const block of slide.blocks){
   const path=blockInfo.get(block)?.path,match=path?.match(/^\/slides\/(\d+)\/blocks\/(\d+)$/);
   if(!match){if(block._title)automatic_adjustments.push({path,kind:'automatic_title',font_size:block.font_size});continue;}
   const original=presentation.slides[Number(match[1])].blocks[Number(match[2])];
@@ -223,7 +231,10 @@ export async function inspectPresentation(spec,loadAsset){
    for(let other=index+1;other<blocks.length;other++){
     const a=block,b=blocks[other];
     const w=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x),h=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);
-    if(w>.02&&h>.02)warn({path:info[index].path,other_path:info[other].path,message:`blocks overlap by ${w.toFixed(2)} x ${h.toFixed(2)} in; move or resize one of them unless the overlap is intended`});
+    if(w>.02&&h>.02){
+    const issue={path:info[index].path,other_path:info[other].path,message:`blocks overlap by ${w.toFixed(2)} x ${h.toFixed(2)} in; move or resize one of them`};
+    if(options.overlapsAreErrors){if(errors.length<200)errors.push(issue);}else warn(issue);
+   }
    }
   }
  }
@@ -250,7 +261,7 @@ export async function inspectPresentation(spec,loadAsset){
   const body=blocks.filter(block=>block.y>=1.1&&block.minimum_h),total=cleanNumber(body.reduce((sum,block)=>sum+block.minimum_h,0));
   layout_constraints.push({path:`/slides/${slideIndex}`,canvas:{w:13.333,h:7.5},blocks,single_column_minimum_h:total,body_height:5.85,requires_columns_or_condensing:total>5.85});
  }
- return {ok:errors.length===0,slides_count:layout.slides.length,total_errors:errors.length,total_warnings:warnings.length,...(page?{page}:{}),errors:scopedErrors.slice(0,100),warnings:scopedWarnings.slice(0,100),presentation,automatic_patch,automatic_adjustments,layout_constraints,
+ return {ok:errors.length===0,slides_count:layout.slides.length,total_errors:errors.length,total_warnings:warnings.length,...(page?{page}:{}),errors:scopedErrors.slice(0,100),warnings:scopedWarnings.slice(0,100),...(presentation?{presentation,automatic_patch,automatic_adjustments}:{}),layout_constraints,
   repair_guidance:'Use layout_constraints for the entire affected slide. Never shrink h below minimum_h to remove an overlap. Move blocks within max_y, change columns, or condense visible text while keeping original notes and table cells. Another inspection without changed content returns the same warnings.',
   ...(scopedErrors.length>100||scopedWarnings.length>100||errors.length>=200||warnings.length>=200?{truncated:true}:{})};
 }

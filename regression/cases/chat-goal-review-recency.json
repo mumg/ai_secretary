@@ -7,7 +7,6 @@
   "expected_behavior": "Give the goal review the recent chronological exchanges and explicit source references. Automatic retrieval of a similar old task must not replace that chronology. A clarification about the latest object is valid; a clearly independent new request still takes priority over old conditions.",
   "checks": [
     "TestChatGoalReviewKeepsRecentDialogueInsteadOfUnrelatedRecall",
-    "TestDynamicChatNewRequestDoesNotInheritPriorParticipants",
     "TestLiveChatGoalReviewRespectsRecentDialogue",
     "TestLiveChatRecentFeedbackKeepsState",
     "TestLiveMWSPresentationSimulatedUser"

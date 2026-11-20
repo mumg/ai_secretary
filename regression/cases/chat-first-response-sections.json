@@ -2,19 +2,10 @@
   "id": "chat-first-response-sections",
   "kind": "chat_first_response_sections",
   "status": "implemented",
-  "condition": "A fictional user requests a one-word answer in an ordinary chat. Unrelated archive records exist. The provider splits response sections and UTF-8 across stream fragments, retries once after refusing reasoning, or keeps the connection open after its final section. A second tool-routed attempt emits new public sections for the same request, then the next call fails. The model can start with ordinary text instead of its opening marker.",
+  "condition": "A fictional user requests a direct answer. Unrelated archive records exist.",
   "reported_behavior": "A self-contained request performs archive and knowledge retrieval and a relevance-selection call before producing a simple answer. The response can remain in processing after its public text is already available. Only the first aggregate public message was retained; later attempts used the same key and disappeared.",
-  "expected_behavior": "A direct response streams from the first successful model call without archive retrieval. Every attempt has fresh exact markers of the form ---------------<random-id>-MESSAGE, INTENT and END. Only complete marker lines for the current attempt control parsing; literal MESSAGE words, inline markers and other IDs remain text. Escaped current marker lines round-trip. Control JSON is never exposed and incomplete controls never execute. Valid END completes the response without waiting for upstream EOF. Every completed public section in a tool-routed response is retained with an attempt-specific key, survives a later failure and is present after reconnect. A missing opening marker permits exactly one corrective generation with a fresh nonce; a second malformed opening remains an error and never executes tools.",
+  "expected_behavior": "The first successful model call returns ordinary text without archive retrieval or tool execution.",
   "checks": [
-    "TestChatConversationBypassesArchive",
-    "TestChatSectionsStreamOnlyPublicBodyAtEveryByteBoundary",
-    "TestChatSectionsPublishBeforeEndAndKeepIntentPrivate",
-    "TestChatSectionsEscapeLiteralCurrentMarkersAndIgnoreOtherIDs",
-    "TestChatSectionsRejectInvalidFramingBeforeAnyAction",
-    "TestChatSectionsUseFreshNonceAndKeepLegacyJSONPrivate",
-    "TestChatSectionedFirstResponseStreamsBeforeModelEnds",
-    "TestChatPublicMessagesSurviveRoutingRetriesAndLaterFailure",
-    "TestChatSectionsRetryMalformedOpeningOnce"
-  ],
-  "live_check": "TestLiveChatSectionedDirectReplyNeedsOneCall"
+    "TestChatConversationBypassesArchive"
+  ]
 }

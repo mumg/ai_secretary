@@ -3,13 +3,12 @@ package server
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"math"
+	"regexp"
 	"sort"
 	"strings"
-	"time"
+	"sync"
 	"unicode"
 )
 
@@ -157,7 +156,7 @@ func pluginToolComponents(manifest M) []M {
 func (q *request) toolCatalog() []M {
 	items := []M{}
 	for _, c := range q.workflowAvailableCatalog() {
-		if !boolean(c, "tool") {
+		if !boolean(c, "tool") || c["id"] == "core.tools.search" || strings.HasPrefix(str(c, "id"), "core.chat_context.") {
 			continue
 		}
 		items = append(items, M{"id": c["id"], "name": c["name"], "description": c["description"], "instructions": c["llm_instructions"], "version": c["version"], "input_schema": c["parameters_schema"], "output_schema": c["output_schema"], "examples": c["examples"], "side_effects": boolean(c, "side_effects"), "idempotent": boolean(c, "idempotent"), "source_id": c["source_id"], "source_label": c["source_label"]})
@@ -219,7 +218,7 @@ func toolLexicalScore(query string, item M) float64 {
 		score += 24
 	}
 	name := strings.ToLower(id + " " + str(item, "name"))
-	hay := strings.ToLower(str(item, "description") + " " + str(item, "instructions"))
+	hay := strings.ToLower(toolSearchText(item))
 	seen := stringSet{}
 	for _, word := range words {
 		if seen[word] || toolStopWord(word) {
@@ -234,72 +233,14 @@ func toolLexicalScore(query string, item M) float64 {
 	}
 	return score
 }
-func toolCosine(a, b []float32) float64 {
-	if len(a) == 0 || len(a) != len(b) {
-		return 0
-	}
-	var dot, aa, bb float64
-	for i, v := range a {
-		x, y := float64(v), float64(b[i])
-		dot += x * y
-		aa += x * x
-		bb += y * y
-	}
-	if aa == 0 || bb == 0 {
-		return 0
-	}
-	return dot / math.Sqrt(aa*bb)
-}
 func (q *request) searchTools(query string, limit int) M {
-	return q.searchToolsWithin(query, limit, 4*time.Second, 2*time.Second)
-}
-
-// Artifact jobs already run in the background and can wait for a real encoder;
-// the interactive catalog retains its short response budget.
-func (q *request) searchToolsWithin(query string, limit int, budget, embeddingBudget time.Duration) M {
-	return q.searchCatalogWithin(query, limit, q.toolCatalog(), budget, embeddingBudget)
-}
-func (q *request) searchCatalogWithin(query string, limit int, items []M, budget, embeddingBudget time.Duration) M {
-	if limit < 1 || limit > 12 {
-		limit = 8
-	}
-	if len(query) > 2000 {
-		fail(422, "Tool search query too long")
+	items := q.toolCatalog()
+	if limit < 1 || limit > len(items) {
+		limit = len(items)
 	}
 	scores := make([]float64, len(items))
-	exact := false
 	for i, item := range items {
 		scores[i] = toolLexicalScore(query, item)
-		_, local, plugin := strings.Cut(str(item, "id"), ":")
-		exact = exact || strings.EqualFold(strings.TrimSpace(query), str(item, "id")) || plugin && strings.EqualFold(strings.TrimSpace(query), local)
-	}
-	mode := "lexical"
-	// Cache only public tool definitions, never queries or contact/calendar data.
-	ctx, cancel := context.WithTimeout(withEmbeddingTrace(q.ragContext(), "tool_catalog_search", ""), budget)
-	defer cancel()
-	if len(items) > 0 && !exact {
-		if profile, err := ragCurrentProfile(ctx); err == nil {
-
-			// Interactive discovery uses completed background work. Building tool
-			// vectors here spends its short response budget before search starts.
-			vectors, missing := q.toolEmbeddingIndex(ctx, profile, items, 0)
-			if missing < len(items) {
-				if v, e := ragEmbedProfileTimeout(ctx, []string{query}, true, profile, embeddingBudget); e == nil && len(v) == 1 {
-					indexed := 0
-					for i := range items {
-						if len(vectors[i]) > 0 {
-							indexed++
-							scores[i] += 4 * math.Max(0, toolCosine(v[0], vectors[i]))
-						}
-					}
-					if indexed == len(items) {
-						mode = "hybrid"
-					} else if indexed > 0 {
-						mode = "hybrid_partial"
-					}
-				}
-			}
-		}
 	}
 	order := make([]int, len(items))
 	for i := range order {
@@ -313,84 +254,89 @@ func (q *request) searchCatalogWithin(query string, limit int, items []M, budget
 		}
 		found = append(found, items[i])
 	}
-	return M{"items": found, "mode": mode, "total": len(items), "truncated": len(items) > len(found)}
+	return M{"items": found, "mode": "lexical", "total": len(items), "truncated": len(items) > len(found)}
 }
-func (s *Server) toolCatalogRoutes() {
-	s.route("GET /api/v1/tools", true, func(q *request) any { return M{"items": q.toolCatalog()} })
-	s.route("GET /api/v1/tools/search", true, func(q *request) any { return q.searchTools(q.r.URL.Query().Get("q"), 8) })
+func toolPublicID(id string) string { return strings.TrimPrefix(id, "core.") }
+
+// Keep the executor's component keys stable for saved workflows and runs.
+var coreToolComponentIDs = sync.OnceValue(func() map[string]string {
+	components := append(workflowBuiltinComponents(), artifactPreviewComponent())
+	components = append(components, artifactFallbackComponents()...)
+	ids := map[string]string{}
+	for _, component := range components {
+		id := str(component, "id")
+		if name := toolPublicID(id); name != id && boolean(component, "tool") {
+			ids[name] = id
+		}
+	}
+	return ids
+})
+
+var coreToolReference = regexp.MustCompile(`\bcore\.[a-z0-9_]+(?:\.[a-z0-9_]+)*`)
+
+func publicToolDescription(text string) string {
+	return coreToolReference.ReplaceAllStringFunc(text, func(id string) string {
+		name := toolPublicID(id)
+		if coreToolComponentIDs()[name] == id {
+			return name
+		}
+		return id
+	})
 }
 
-// Index individual contracts incrementally. A large plugin catalog must not
-// restart an all-or-nothing embedding batch on every interactive search.
-// Discovery encodes meaning; the complete schema is checked separately. Long
-// JSON schemas drown the purpose in boilerplate and can exceed encoder latency.
-func toolEmbeddingText(item M) string {
+func publicToolCatalog(items []M) []M {
+	for _, item := range items {
+		item["id"] = toolPublicID(str(item, "id"))
+		for _, field := range []string{"description", "instructions"} {
+			if text := str(item, field); text != "" {
+				item[field] = publicToolDescription(text)
+			}
+		}
+		if id := str(item, "preview_export_tool"); id != "" {
+			item["preview_export_tool"] = toolPublicID(id)
+		}
+		for _, field := range []string{"file_reader", "requires_inspection"} {
+			if details := obj(item, field); str(details, "tool_id") != "" {
+				details = copyMap(details)
+				details["tool_id"] = toolPublicID(str(details, "tool_id"))
+				item[field] = details
+			}
+		}
+	}
+	return items
+}
+
+func (s *Server) toolCatalogRoutes() {
+	s.route("GET /api/v1/tools", true, func(q *request) any { return M{"items": publicToolCatalog(q.toolCatalog())} })
+	s.route("GET /api/v1/tools/search", true, func(q *request) any {
+		result := q.searchTools(q.r.URL.Query().Get("q"), 8)
+		result["items"] = publicToolCatalog(workflowRecords(result["items"]))
+		return result
+	})
+}
+
+func toolModelDescription(item M) string {
+	description := strings.TrimSpace(publicToolDescription(str(item, "description")))
+	instructions := strings.TrimSpace(publicToolDescription(str(item, "instructions")))
+	if description == "" {
+		description = strings.TrimSpace(str(item, "name"))
+	}
+	if instructions == "" || instructions == description {
+		return description
+	}
+	if description == "" {
+		return instructions
+	}
+	return description + "\n" + instructions
+}
+
+func toolSearchText(item M) string {
 	description := str(item, "name") + ". " + str(item, "description")
 	io := obj(item, "artifact_io")
 	if len(io) > 0 {
 		description += ". " + str(io, "operation") + " " + strings.Join(stringsArray(io["input_media_types"]), " ") + " -> " + str(io, "output_media_type")
 	}
-	return bounded(description, 1200) + ". " + bounded(str(item, "instructions"), 1200)
-}
-
-func (q *request) toolEmbeddingIndex(ctx context.Context, profile string, items []M, maxNew int) ([][]float32, int) {
-	vectors := make([][]float32, len(items))
-	keys := make([]string, len(items))
-	positions := map[string]int{}
-	for i, item := range items {
-		keys[i] = "tool-vector:" + hash([]any{"semantic-tool-v2", profile, item})
-		positions[keys[i]] = i
-	}
-	for _, row := range q.wfRows(`SELECT id,view FROM wf_sessions WHERE id=ANY($1::text[])`, keys) {
-		i := positions[str(row, "id")]
-		_ = json.Unmarshal(workflowJSON(obj(row, "view")["vector"]), &vectors[i])
-	}
-	missing := 0
-	for i, item := range items {
-		if len(vectors[i]) > 0 {
-			continue
-		}
-		missing++
-		if maxNew <= 0 || ctx.Err() != nil {
-			continue
-		}
-		maxNew--
-		text := toolEmbeddingText(item)
-		// A real local encoder may need several seconds per contract. Reuse the
-		// normal per-input embedding deadline; the caller still bounds the batch.
-		batch, err := ragEmbedProfile(withEmbeddingTrace(ctx, "tool_catalog_index", ""), []string{bounded(text, 16000)}, false, profile)
-		if err != nil || len(batch) != 1 || len(batch[0]) == 0 {
-			continue
-		}
-		vectors[i] = batch[0]
-		missing--
-		q.wfExec(`INSERT INTO wf_sessions(id,view) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET view=excluded.view,updated_at=now()`, keys[i], workflowJSON(M{"vector": batch[0]}))
-	}
-	return vectors, missing
-}
-func (s *Server) indexToolCatalog(ctx context.Context) bool {
-	worked, err := s.job(ctx, func(q *request) bool {
-		if q.processingPaused() {
-			return false
-		}
-		if len(q.wfRows(`SELECT id FROM wf_sessions WHERE id='tool-indexer' AND updated_at>now()-interval '1 minute'`)) > 0 {
-			return false
-		}
-		q.wfExec(`INSERT INTO wf_sessions(id,view) VALUES('tool-indexer','{}') ON CONFLICT(id) DO UPDATE SET updated_at=now()`)
-		boundedCtx, cancel := context.WithTimeout(q.ragContext(), 2*time.Minute)
-		defer cancel()
-		profile, err := ragCurrentProfile(boundedCtx)
-		if err != nil {
-			return false
-		}
-		_, missing := q.toolEmbeddingIndex(boundedCtx, profile, q.toolCatalog(), 8)
-		if missing > 0 {
-			q.wfExec(`UPDATE wf_sessions SET updated_at=clock_timestamp()-interval '55 seconds' WHERE id='tool-indexer'`)
-		} else {
-			q.wfExec(`UPDATE wf_sessions SET updated_at=clock_timestamp() WHERE id='tool-indexer'`)
-		}
-		q.wfExec(`DELETE FROM wf_sessions WHERE id LIKE 'tool-vector:%' AND updated_at<now()-interval '30 days'`)
-		return missing > 0
-	})
-	return err == nil && worked
+	// Workflow instructions can describe other methods (e.g. create then read).
+	// Match this method's purpose and supported representations.
+	return bounded(description, 2400)
 }
