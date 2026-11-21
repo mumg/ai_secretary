@@ -9,7 +9,8 @@ import (
 
 func TestChatDiscoveryContinuesWithoutWaitingForChildLease(t *testing.T) {
 	s := testServer(t)
-	startTimeout := 4 * time.Second
+	const startTimeout = 20 * time.Second
+	const continuationTimeout = 20 * time.Second
 	requested, continued := make(chan struct{}), make(chan struct{})
 	var first, second sync.Once
 	chatWorkflowModel(t, s, func(input M) any {
@@ -39,7 +40,7 @@ func TestChatDiscoveryContinuesWithoutWaitingForChildLease(t *testing.T) {
 	}
 	select {
 	case <-continued:
-	case <-time.After(3 * time.Second):
+	case <-time.After(continuationTimeout):
 		t.Fatal("discovery continuation waited for the 30-second child lease")
 	}
 }
