@@ -497,8 +497,8 @@ func (j *presentationJourney) oracle(goal presentationGoal, before, after M) []s
 			need(!seenRead[id], "Repeated skill resource read in one turn")
 			seenRead[id] = true
 		}
-		if strings.HasSuffix(component, ":create_pptx") && goal.intent != "accept_all" && goal.intent != "ask_file" {
-			need(false, "create_pptx called before acceptance")
+		if strings.HasSuffix(component, ":create_presentation") && goal.intent != "accept_all" && goal.intent != "ask_file" {
+			need(false, "create_presentation called before acceptance")
 		}
 	}
 	if goal.code == "A" {
@@ -540,16 +540,16 @@ func (j *presentationJourney) oracle(goal presentationGoal, before, after M) []s
 		created, read := false, false
 		for _, step := range workflowRecords(after["tools"]) {
 			op := obj(step, "operation")
-			if strings.HasSuffix(str(op, "component"), ":create_pptx") {
+			if strings.HasSuffix(str(op, "component"), ":create_presentation") {
 				created = true
 				ref := obj(op, "context_ref")
 				need(ref["id"] == ctx["id"] && num(ref, "revision") == num(ctx, "revision"), "Assembly used an outdated context")
 			}
-			if strings.HasSuffix(str(op, "component"), ":read_pptx") {
+			if strings.HasSuffix(str(op, "component"), ":read_presentation") {
 				read = true
 			}
 		}
-		goalNeed(created && read, "Missing final create/read_pptx verification")
+		goalNeed(created && read, "Missing final create/read_presentation verification")
 		goalNeed(strings.Contains(answer, "](/api/v1/") || strings.Contains(answer, "]("), "File link missing")
 		goalNeed(strings.Contains(strings.ToLower(answer), "mts sans") && regexp.MustCompile(`(?i)установ|не встро`).MatchString(answer), "Unembedded-font warning missing")
 	}

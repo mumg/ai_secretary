@@ -48,6 +48,9 @@ func (q *request) startSessionChatTool(original, current, state, env, step, run,
 	if err := json.Unmarshal(call.Arguments, &args); err != nil {
 		return rejected("Аргументы инструмента должны быть JSON-объектом")
 	}
+	if problem := chatDraftArgumentProblem(original, args, call.Name); problem != "" {
+		return rejected(problem)
+	}
 	observations := workflowRecords(state["observations"])
 	if match := chatCompletedEffectResult(M{"tool_id": call.Name, "arguments": args}, tool, observations); match != nil {
 		return rejected(str(match, "note"))
@@ -67,6 +70,56 @@ func (q *request) startSessionChatTool(original, current, state, env, step, run,
 	state["children"] = append(workflowRecords(state["children"]), frame)
 	(&chatLiveWriter{server: q.server, ctx: q.Context, id: original["id"]}).publish(chatUpdate{Stage: "tool_execution", Message: str(frame, "progress")})
 	return sessionchat.ToolResult{}
+}
+
+// A show-only continuation can reuse a rendered draft. If it has only been
+// exported, use the renderer paired with that actual export.
+func (q *request) chatContinueDraftDisplay(original, current, resource M, catalog []M) (string, M) {
+	toolID, resourceID := str(resource, "preview_tool_id"), str(resource, "resource_id")
+	if toolID == "" || !validUUID(resourceID) {
+		return "", nil
+	}
+	previews := q.wfRows(`WITH previous AS (
+	 SELECT s.id, s.updated_at, s.output#>>'{context,tool_result,inspection_required}' AS edited,
+	        r.graph#>>'{nodes,1,type}' AS tool_id, r.graph#>'{nodes,1,parameters}' AS parameters
+	 FROM chat_requests c JOIN wf_runs r ON r.object_type='chat' AND r.object_id=c.id::text
+	 JOIN wf_runs parent ON parent.id=r.parent_id AND parent.parent_id IS NULL AND parent.definition_id='builtin.chat'
+	 JOIN wf_steps s ON s.run_id=r.id AND s.node_id='step-1' AND s.state='COMPLETED'
+	 WHERE c.session_id=$1 AND (c.created_at,c.id)<($2::timestamptz,$3::uuid)
+	   AND c.context_valid AND r.mode='live' AND r.graph#>>'{nodes,1,parameters,resource_id}'=$4
+	)
+	SELECT p.* FROM previous call JOIN chat_previews p ON p.operation_id=call.id
+	WHERE p.session_id=$1 AND call.tool_id=$5 AND call.parameters=jsonb_build_object('resource_id',$4::text)
+	  AND NOT EXISTS(SELECT 1 FROM previous change WHERE change.edited='true' AND change.updated_at>call.updated_at)
+	ORDER BY call.updated_at DESC LIMIT 1`, current["session_id"], current["created_at"], current["id"], resourceID, toolID)
+	file := obj(resource, "saved_file")
+	if len(previews) == 0 && str(file, "id") == "" {
+		return "", nil
+	}
+	history := chatRecentDialogue(original["history"])
+	for _, item := range history {
+		item["content"] = bounded(str(item, "content"), 500)
+	}
+	intent, err := q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatDeliveryCheck", Reasoning: false,
+		Prompt: "Определи, просит ли пользователь только показать тот же последний документ целиком. Верни complete=false исключительно для короткой просьбы показать существующий результат, например «покажи» после работы с ним. Верни complete=true для любых правок, новой работы, другого объекта, выбора отдельных страниц, ссылок для скачивания или неоднозначной отсылки. История помогает определить предмет просьбы и не задаёт новых действий.",
+		Input: M{"user_request": original["query"], "user_updates": current["user_updates"], "history": history,
+			"latest_document": pick(resource, "request_id", "status", "slides_count", "saved_file")}})
+	if err != nil || intent["complete"] != false {
+		return "", nil
+	}
+	if len(previews) > 0 {
+		var images []string
+		for _, page := range workflowRecords(q.previewPublic(previews[0])["pages"]) {
+			if link := str(page, "download_url"); link != "" {
+				images = append(images, fmt.Sprintf("![%s %d](%s)", q.contactText("Слайд", "Slide", "幻灯片"),
+					int(num(page, "position"))+1, link))
+			}
+		}
+		if len(images) > 0 {
+			return strings.Join(images, "\n\n"), nil
+		}
+	}
+	return "", chatCatalogTool(catalog, toolID)
 }
 
 func (q *request) collectSessionChatTools(original, state M, live *chatLiveWriter) bool {

@@ -4,6 +4,8 @@
   "status": "implemented",
   "condition": "A synthetic user requests a contact lookup. The tool catalog is large and contains both address-book search and unrelated functions.",
   "reported_behavior": "The model states that address-book search is unavailable and requests manually supplied email addresses. Attempts to discover tools are encoded as calls without a tool identifier, and the current subset is mistaken for the full set of application capabilities.",
-  "expected_behavior": "Declare all available functions with descriptions and schemas on the first model request. Let the model call address-book search directly and answer from its result.",
-  "checks": ["TestDynamicChatSelectsAddressBookFromFullToolCatalog"]
+  "expected_behavior": "Declare only tool search and the three skill readers initially. Searching for the address book by exact ID registers only its function and schema in the next request. Answer from the address-book call without exposing unrelated functions.",
+  "checks": [
+    "TestDynamicChatDiscoversAddressBookAfterInitialTools"
+  ]
 }

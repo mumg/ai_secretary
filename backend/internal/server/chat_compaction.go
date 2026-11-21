@@ -388,7 +388,7 @@ func (q *request) chatCompactionAdvance(current M, st *chatCompactionState, endS
 // deadlock while generating its own checkpoint. Background preparation after
 // each completed turn normally leaves nothing to do here.
 func (q *request) chatPrepareCompaction(call AnalysisRequest, cfg M) AnalysisRequest {
-	if call.Schema == "ChatCompaction" || q.workflowRun == nil || q.workflowRun["object_type"] != "chat" || q.workflowRun["mode"] != "live" || !validUUID(str(q.workflowRun, "object_id")) || !(chatPurpose(call.Purpose) || call.Purpose == "archive_answer") {
+	if call.scopedAgent || call.Schema == "ChatCompaction" || q.workflowRun == nil || q.workflowRun["object_type"] != "chat" || q.workflowRun["mode"] != "live" || !validUUID(str(q.workflowRun, "object_id")) || !(chatPurpose(call.Purpose) || call.Purpose == "archive_answer") {
 		return call
 	}
 	current := q.get("chat_requests", q.workflowRun["object_id"])

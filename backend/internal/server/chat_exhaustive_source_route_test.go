@@ -98,6 +98,11 @@ func chatSkillRouteScopeFixture(t *testing.T, automatic bool) {
 		}
 		delta, finish := M{"content": answer}, "stop"
 		if receipt == nil {
+			delta = M{"tool_calls": []M{{"index": 0, "id": "discover_inventory_search", "type": "function", "function": M{
+				"name": chatToolWireName(chatToolSearchID), "arguments": `{"query":"memory.search"}`,
+			}}}}
+			finish = "tool_calls"
+		} else if items := workflowRecords(obj(receipt, "result")["items"]); len(items) == 1 && items[0]["id"] == "core.memory.search" {
 			delta = M{"tool_calls": []M{{"index": 0, "id": "inventory_search", "type": "function", "function": M{
 				"name": chatToolWireName("core.memory.search"), "arguments": `{"query":"учебный стек"}`,
 			}}}}

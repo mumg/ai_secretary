@@ -119,7 +119,7 @@ func TestSkillPackageValidation(t *testing.T) {
 }
 func TestSkillsInstallUpdateDiscoveryAndActivation(t *testing.T) {
 	s := testServer(t)
-	raw := skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-style"), "assets/theme.json": []byte(`{"accent":"008877"}`), "secretary.json": []byte(`{"tools":[{"package_id":"missing_provider","tool_id":"create_pptx"}]}`)})
+	raw := skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-style"), "assets/theme.json": []byte(`{"accent":"008877"}`), "secretary.json": []byte(`{"tools":[{"package_id":"missing_provider","tool_id":"create_presentation"}]}`)})
 	preview := installSkill(t, s, raw, "?preview=true", 200)
 	if str(preview, "instructions") == "" || boolean(obj(preview, "dependencies"), "available") {
 		t.Fatal(preview)
@@ -394,7 +394,7 @@ func TestSkillExamplePackageMatchesOfficeContract(t *testing.T) {
 	var catalog []pluginTool
 	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &catalog))
 	for _, tool := range catalog {
-		if tool.ID == "create_pptx" {
+		if tool.ID == "create_presentation" {
 			if !workflowValidateSchema(tool.InputSchema, M{"theme": theme, "slides": []M{{"title": "Example", "notes": "", "blocks": []M{}}}}) {
 				t.Fatal("Example theme does not match tool")
 			}

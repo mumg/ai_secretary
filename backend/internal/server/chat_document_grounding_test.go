@@ -40,7 +40,7 @@ func TestDocumentReviewsRetainPrimarySourceDespiteLossySummary(t *testing.T) {
 	bad := "Архитектор свяжется с сетевой командой. Руководитель обязан обеспечить защиту оборудования."
 	good := "Рекомендовано обратиться к сетевой команде и проработать защиту оборудования. Ответственные и сроки не назначены."
 	original := M{"query": "Подготовь презентацию по обсуждению", "object_context": M{"type": "result", "data": M{"summary": bad, "source": M{"body": source}}}}
-	tool := M{"id": "synthetic_office:create_pptx", "binary_output": true}
+	tool := M{"id": "synthetic_office:create_presentation", "binary_output": true}
 	args := M{"slides": []M{{"blocks": []M{{"type": "text", "text": bad}}}}}
 	checks := 0
 	verify := func(input M) bool {

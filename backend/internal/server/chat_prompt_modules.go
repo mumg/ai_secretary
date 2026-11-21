@@ -38,7 +38,7 @@ var chatPromptModules = []chatPromptModule{
 	{"Диагностика и ремонт:", func(input M, text string) bool {
 		return chatPromptUsesTool(input, "core.system.diagnose") || chatPromptUsesTool(input, "core.local_models.") || chatPromptMentions(text, "не работает", "неисправ", "диагност", "сбой", "почини", "восстанов", "перезапус", "gpu", "видеокарт", "diagnos", "broken", "repair", "restart", "not working", "故障", "修复")
 	}},
-	{"Запись core.chat_context.save хранит", func(input M, _ string) bool {
+	{"Рабочий черновик, сохранённый пользовательский файл", func(input M, _ string) bool {
 		if chatPromptPresent(input["current_previews"]) {
 			return true
 		}

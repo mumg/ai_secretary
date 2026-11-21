@@ -154,9 +154,13 @@ func pluginToolComponents(manifest M) []M {
 	return items
 }
 func (q *request) toolCatalog() []M {
+	return q.buildToolCatalog(false)
+}
+
+func (q *request) buildToolCatalog(includeSearch bool) []M {
 	items := []M{}
 	for _, c := range q.workflowAvailableCatalog() {
-		if !boolean(c, "tool") || c["id"] == "core.tools.search" || strings.HasPrefix(str(c, "id"), "core.chat_context.") {
+		if !boolean(c, "tool") || !includeSearch && c["id"] == chatToolSearchID || strings.HasPrefix(str(c, "id"), "core.chat_context.") {
 			continue
 		}
 		items = append(items, M{"id": c["id"], "name": c["name"], "description": c["description"], "instructions": c["llm_instructions"], "version": c["version"], "input_schema": c["parameters_schema"], "output_schema": c["output_schema"], "examples": c["examples"], "side_effects": boolean(c, "side_effects"), "idempotent": boolean(c, "idempotent"), "source_id": c["source_id"], "source_label": c["source_label"]})

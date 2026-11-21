@@ -1,6 +1,6 @@
 {
   "name": "secretary-office-plugin",
-  "version": "1.0.33",
+  "version": "1.0.39",
   "description": "Offline Office tools for AI Secretary",
   "main": "index.js",
   "scripts": {

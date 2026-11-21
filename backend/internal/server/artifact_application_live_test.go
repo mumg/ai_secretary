@@ -102,7 +102,7 @@ func TestLiveArtifactApplicationJourneys(t *testing.T) {
 							}
 						}
 					}
-					if event["kind"] == "tool.completed" && strings.HasSuffix(str(data, "tool_id"), ":read_pptx") {
+					if event["kind"] == "tool.completed" && strings.HasSuffix(str(data, "tool_id"), ":read_presentation") {
 						assembledRead = true
 					}
 					if event["kind"] == "tool.completed" && strings.HasSuffix(str(data, "tool_id"), ":layout_drawio") {
@@ -127,7 +127,7 @@ func TestLiveArtifactApplicationJourneys(t *testing.T) {
 				if test.extension == ".pptx" {
 					for i := len(events) - 1; i >= 0; i-- {
 						event := events[i]
-						if event["kind"] != "tool.completed" || !strings.HasSuffix(str(obj(event, "data"), "tool_id"), ":inspect_pptx") {
+						if event["kind"] != "tool.completed" || !strings.HasSuffix(str(obj(event, "data"), "tool_id"), ":inspect_presentation") {
 							continue
 						}
 						result := obj(obj(event, "data"), "result")

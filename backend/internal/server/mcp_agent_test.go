@@ -57,9 +57,9 @@ func TestMCPAgentPublishesOfficeDraftContracts(t *testing.T) {
 	var tools []M
 	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &tools))
 	for name, fields := range map[string][]string{
-		"create_pptx": {"slides"}, "inspect_pptx_slide": {"resource_id", "slide_number"},
-		"get_pptx_slide": {"resource_id", "slide_number"}, "put_pptx_slide": {"resource_id", "slide_number", "slide"},
-		"save_pptx": {"resource_id", "filename"}, "preview_pptx": {"resource_id"},
+		"create_presentation": {"slides"}, "inspect_presentation_slide": {"resource_id", "slide_number"},
+		"get_presentation_slide": {"resource_id", "slide_number"}, "put_presentation_slide": {"resource_id", "slide_number", "slide_revision", "slide"},
+		"save_presentation": {"resource_id", "filename"}, "preview_presentation": {"resource_id"},
 	} {
 		published := mcpAgentArgumentSchema(obj(chatCatalogTool(tools, name), "input_schema"))
 		if !slices.Equal(stringsArray(published["required"]), fields) || published["anyOf"] != nil {

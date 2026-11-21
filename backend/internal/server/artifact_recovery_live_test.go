@@ -115,7 +115,7 @@ func TestLiveArtifactRecoveryTenSlides(t *testing.T) {
 				}
 				readback := false
 				for _, e := range events {
-					if e["kind"] == "tool.completed" && str(obj(e, "data"), "tool_id") == "microsoft_office:read_pptx" {
+					if e["kind"] == "tool.completed" && str(obj(e, "data"), "tool_id") == "office:read_presentation" {
 						readback = true
 					}
 				}

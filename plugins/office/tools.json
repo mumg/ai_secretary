@@ -43,10 +43,10 @@
     "idempotent": true
   },
   {
-    "id": "read_docx",
-    "name": "Прочитать документ Word",
-    "description": "Чтение документ Word по file_id с ограниченной страницей результата.",
-    "instructions": "Чтение документ Word по file_id с ограниченной страницей результата. Не выполняет макросы, формулы или внешние запросы. Переходи по next_offset/next_row; не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image.",
+    "id": "read_document",
+    "name": "Прочитать документ",
+    "description": "Читает документ DOCX по file_id и возвращает страницу содержимого.",
+    "instructions": "Читает документ DOCX по file_id и возвращает страницу содержимого. Не выполняет макросы, формулы или внешние запросы. Переходи по next_offset/next_row; не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image.",
     "version": 1,
     "input_schema": {
       "type": "object",
@@ -78,10 +78,10 @@
     "idempotent": true
   },
   {
-    "id": "read_xlsx",
-    "name": "Прочитать таблицу Excel",
-    "description": "Чтение таблицу Excel по file_id с ограниченной страницей результата.",
-    "instructions": "Чтение таблицу Excel по file_id с ограниченной страницей результата. Не выполняет макросы, формулы или внешние запросы. Для XLSX cached_result — сохранённое ранее значение, не результат свежего пересчёта. Страница содержит row_count строк (по умолчанию 40, максимум 100) начиная со start_row; rows_total — число строк листа. Следующую страницу начинай ровно с next_row того же размера; при параллельном чтении задавай одинаковый row_count и start_row = 1 + k·row_count. Ячейки без формулы не содержат полей formula и cached_result. Не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image.",
+    "id": "read_sheet",
+    "name": "Прочитать таблицу",
+    "description": "Читает таблицу XLSX по file_id и возвращает страницу содержимого.",
+    "instructions": "Читает таблицу XLSX по file_id и возвращает страницу содержимого. Не выполняет макросы, формулы или внешние запросы. Для XLSX cached_result — сохранённое ранее значение, не результат свежего пересчёта. Страница содержит row_count строк (по умолчанию 40, максимум 100) начиная со start_row; rows_total — число строк листа. Следующую страницу начинай ровно с next_row того же размера; при параллельном чтении задавай одинаковый row_count и start_row = 1 + k·row_count. Ячейки без формулы не содержат полей formula и cached_result. Не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image.",
     "version": 1,
     "input_schema": {
       "type": "object",
@@ -127,10 +127,10 @@
     "idempotent": true
   },
   {
-    "id": "read_pptx",
-    "name": "Прочитать презентацию PowerPoint",
-    "description": "Читает содержимое собранного файла PowerPoint PPTX: слайды, тексты, изображения и заметки для проверки результата сборки. Возвращает страницу элементов JSON и next_offset.",
-    "instructions": "Передай file_id готового PPTX. items содержит блоки и заметки слайдов. Используй total для проверки их количества. Если next_offset задан, передай его в offset следующего вызова с тем же file_id. Для извлечения встроенного изображения передай в extract_image file_id презентации, images[].part и имя выходного файла filename с тем же расширением. Для предпросмотра черновика используй его resource_id в preview_pptx.",
+    "id": "read_presentation",
+    "name": "Прочитать презентацию",
+    "description": "Извлекает видимые блоки, заметки и список изображений из готового PPTX по file_id.",
+    "instructions": "Передай UUID файла PPTX. Для файла, созданного save_presentation, возьми поле id из результата сохранения как file_id. Сверь total, видимые блоки и заметки в items, а также изображения в images. Если задан next_offset, передай его как offset с тем же file_id. Для чтения структуры черновика по resource_id используй get_presentation_slide. Для извлечения встроенного изображения передай в extract_image file_id, images[].part и filename с тем же расширением.",
     "version": 2,
     "input_schema": {
       "type": "object",
@@ -173,10 +173,10 @@
     }
   },
   {
-    "id": "create_docx",
-    "name": "Создать документ Word",
-    "description": "Создать документ Word в формате .docx и сохранить через сервер в разрешённую папку.",
-    "instructions": "Создать документ Word в формате .docx и сохранить через сервер в разрешённую папку. Сохраняет файл через сервер. Верни пользователю download_url из результата. filename обязателен и должен оканчиваться на .docx. Папка: destination=temporary — временная папка; destination=project — папка проекта project_id, бери его из подтверждённых данных проекта. Без destination файл сохраняется в проект project_id, если он передан, иначе в проект по умолчанию, если он настроен для плагина, иначе во временную папку. Не передавай пути файловой системы. Файл не публикуется и не отправляется другим людям. Изображения задаются file_id загруженных PNG/JPEG, размеры изображений — в пикселях.",
+    "id": "create_document",
+    "name": "Создать документ",
+    "description": "Создать документ в формате .docx и сохранить через сервер в разрешённую папку.",
+    "instructions": "Создать документ в формате .docx и сохранить через сервер в разрешённую папку. Сохраняет файл через сервер. Верни пользователю download_url из результата. filename обязателен и должен оканчиваться на .docx. Папка: destination=temporary — временная папка; destination=project — папка проекта project_id, бери его из подтверждённых данных проекта. Без destination файл сохраняется в проект project_id, если он передан, иначе в проект по умолчанию, если он настроен для плагина, иначе во временную папку. Не передавай пути файловой системы. Файл не публикуется и не отправляется другим людям. Изображения задаются file_id загруженных PNG/JPEG, размеры изображений — в пикселях.",
     "version": 1,
     "input_schema": {
       "type": "object",
@@ -377,10 +377,10 @@
     "binary_output": true
   },
   {
-    "id": "create_xlsx",
-    "name": "Создать таблицу Excel",
-    "description": "Создать таблицу Excel в формате .xlsx и сохранить через сервер в разрешённую папку.",
-    "instructions": "Создать таблицу Excel в формате .xlsx и сохранить через сервер в разрешённую папку. Сохраняет файл через сервер. Верни пользователю download_url из результата. filename обязателен и должен оканчиваться на .xlsx. Папка: destination=temporary — временная папка; destination=project — папка проекта project_id, бери его из подтверждённых данных проекта. Без destination файл сохраняется в проект project_id, если он передан, иначе в проект по умолчанию, если он настроен для плагина, иначе во временную папку. Не передавай пути файловой системы. Файл не публикуется и не отправляется другим людям. Не более 50000 ячеек; формулы сохраняются без пересчёта, result можно передать только при известном значении. Внешние формулы запрещены.",
+    "id": "create_sheet",
+    "name": "Создать таблицу",
+    "description": "Создать таблицу в формате .xlsx и сохранить через сервер в разрешённую папку.",
+    "instructions": "Создать таблицу в формате .xlsx и сохранить через сервер в разрешённую папку. Сохраняет файл через сервер. Верни пользователю download_url из результата. filename обязателен и должен оканчиваться на .xlsx. Папка: destination=temporary — временная папка; destination=project — папка проекта project_id, бери его из подтверждённых данных проекта. Без destination файл сохраняется в проект project_id, если он передан, иначе в проект по умолчанию, если он настроен для плагина, иначе во временную папку. Не передавай пути файловой системы. Файл не публикуется и не отправляется другим людям. Не более 50000 ячеек; формулы сохраняются без пересчёта, result можно передать только при известном значении. Внешние формулы запрещены.",
     "version": 1,
     "input_schema": {
       "type": "object",
@@ -596,7 +596,7 @@
     "id": "extract_text",
     "name": "Извлечь текст Office для базы знаний",
     "description": "Читает весь DOCX, XLSX или PPTX для RAG: текст, таблицы, все листы, слайды и заметки.",
-    "instructions": "Используй для извлечения текста документа целиком. file_id — идентификатор файла, передаваемого ядром. Возвращает text и truncated; при truncated=true результат ограничен 200000 символами. Не выполняет формулы, макросы и внешние ссылки. Для просмотра отдельных страниц и диапазонов используй read_docx/read_xlsx/read_pptx.",
+    "instructions": "Используй для извлечения текста документа целиком. file_id — идентификатор файла, передаваемого ядром. Возвращает text и truncated; при truncated=true результат ограничен 200000 символами. Не выполняет формулы, макросы и внешние ссылки. Для просмотра отдельных страниц и диапазонов используй read_document/read_sheet/read_presentation.",
     "version": 1,
     "input_schema": {
       "type": "object",
@@ -641,10 +641,10 @@
     "idempotent": true
   },
   {
-    "id": "create_pptx",
-    "name": "Создать черновик PowerPoint",
-    "description": "Сохраняет черновую структуру PowerPoint в текущей сессии и возвращает resource_id.",
-    "instructions": "Передай полный массив slides. В каждом слайде передай blocks, включая все заданные тексты, таблицы, изображения и размеры. Слайд только с заголовком передавай с blocks=[]. Черновик сохраняется без инспекции наложений. По возвращённому resource_id проверь слайды по одному через inspect_pptx_slide. Для сохранения файла используй save_pptx. Для каждого блока передай box одним массивом из четырёх чисел [x, y, ширина, высота] в дюймах. Например box=[1, 2, 5, 1]. status=draft подтверждает наличие черновика; имя и download_url файла возвращает save_pptx. Передай notes с полным заданным текстом в каждом слайде; используй пустую строку только для слайда без заметок.",
+    "id": "create_presentation",
+    "name": "Создать черновик презентации",
+    "description": "Создаёт черновик из заранее подготовленных слайдов с видимыми блоками, координатами и заметками. Возвращает resource_id черновика.",
+    "instructions": "До первого вызова преобразуй поручение и исходный текст в полный массив slides по заданным правилам оформления. Для каждого слайда заполни blocks всеми видимыми элементами: абзац → text.text, список → bullets.items, таблица → table.rows, изображение или логотип → image.file_id. Для изображения укажи UUID доступного файла. Для каждого блока задай box=[x, y, ширина, высота] в дюймах. В notes отдельно сохрани полный исходный текст, относящийся к слайду. Перед вызовом сверь по заданию число слайдов, видимые тезисы, показатели и графику. Пустой blocks используй только для слайда, который по заданию содержит один заголовок. Результат status=draft и resource_id подтверждает сохранение переданных данных. Следующий шаг — проверить каждый слайд через inspect_presentation_slide с этим resource_id.",
     "version": 6,
     "input_schema": {
       "type": "object",
@@ -732,6 +732,7 @@
         },
         "slides": {
           "type": "array",
+          "description": "Полная структура презентации. Подготовь содержимое и геометрию всех слайдов до вызова.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -853,7 +854,8 @@
                         },
                         "file_id": {
                           "type": "string",
-                          "format": "uuid"
+                          "format": "uuid",
+                          "description": "UUID доступного файла изображения или логотипа."
                         },
                         "alt": {
                           "type": "string",
@@ -1020,12 +1022,12 @@
                   ]
                 },
                 "maxItems": 100,
-                "description": "Полный список содержательных блоков. Для слайда только с заголовком передай пустой массив."
+                "description": "Все видимые элементы слайда, включая относящиеся к нему тезисы, списки, данные и графику. Пустой массив подходит только для слайда, который по заданию содержит один заголовок."
               },
               "notes": {
                 "type": "string",
                 "maxLength": 10000,
-                "description": "Полный исходный текст заметок. Если заметок нет, передай пустую строку."
+                "description": "Полный исходный текст раздела для заметок докладчика. Заметки отображаются отдельно от видимых блоков. Для слайда без заметок передай пустую строку."
               },
               "id": {
                 "type": "string",
@@ -1052,7 +1054,7 @@
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "slides_count": {
           "type": "integer",
@@ -1073,18 +1075,18 @@
     "idempotent": true
   },
   {
-    "id": "inspect_pptx_slide",
-    "name": "Проверить один слайд черновика PowerPoint",
-    "description": "Проверяет расположение и наложения блоков одного слайда по номеру.",
-    "instructions": "Укажи resource_id и slide_number. При ok=false получи полный слайд через get_pptx_slide, исправь ошибки и замени слайд через put_pptx_slide. Сразу проверь этот номер снова. После ok=true переходи к следующему слайду.",
-    "version": 1,
+    "id": "inspect_presentation_slide",
+    "name": "Проверить один слайд черновика презентации",
+    "description": "Проверяет геометрию одного слайда черновика по resource_id и slide_number. Возвращает ошибки и предупреждения.",
+    "instructions": "Передай resource_id черновика и номер слайда, начиная с 1. ok=true означает, что инспектор не нашёл ошибок геометрии. Отдельно проверь warnings и сверь видимые блоки с заданием. Для правки прочитай слайд через get_presentation_slide, передай его целиком в put_presentation_slide и повтори инспекцию того же номера.",
+    "version": 2,
     "input_schema": {
       "type": "object",
       "properties": {
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "slide_number": {
           "type": "integer",
@@ -1104,7 +1106,7 @@
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "slide_number": {
           "type": "integer",
@@ -1166,18 +1168,18 @@
     "idempotent": true
   },
   {
-    "id": "get_pptx_slide",
-    "name": "Прочитать полный слайд черновика PowerPoint",
-    "description": "Возвращает исходную структуру одного слайда черновика.",
-    "instructions": "Укажи resource_id и slide_number. Поле slide содержит все блоки, заметки и параметры слайда. Для редактирования используй эту структуру как вход put_pptx_slide. Геометрия каждого блока хранится в box=[x, y, ширина, высота].",
-    "version": 1,
+    "id": "get_presentation_slide",
+    "name": "Прочитать полный слайд черновика презентации",
+    "description": "Читает полный слайд из черновика по resource_id и slide_number.",
+    "instructions": "Передай resource_id черновика и номер слайда, начиная с 1. Поле slide содержит видимые блоки, заметки и параметры слайда. Для исправления измени нужные поля в этом объекте и передай его целиком в put_presentation_slide вместе с полученным slide_revision. box содержит [x, y, ширина, высота] в дюймах.",
+    "version": 2,
     "input_schema": {
       "type": "object",
       "properties": {
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "slide_number": {
           "type": "integer",
@@ -1197,12 +1199,17 @@
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "slide_number": {
           "type": "integer",
           "minimum": 1,
           "description": "Порядковый номер слайда, начиная с 1."
+        },
+        "slide_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия структуры этого слайда."
         },
         "slide": {
           "type": "object"
@@ -1211,6 +1218,7 @@
       "required": [
         "resource_id",
         "slide_number",
+        "slide_revision",
         "slide"
       ],
       "additionalProperties": false
@@ -1219,23 +1227,28 @@
     "idempotent": true
   },
   {
-    "id": "put_pptx_slide",
-    "name": "Заменить слайд черновика PowerPoint",
-    "description": "Целиком заменяет структуру одного слайда и сбрасывает результат его проверки.",
-    "instructions": "Укажи resource_id и slide_number. Передай полный объект slide, сохрани исходное содержание и все поля, которые не требуют исправления. После замены снова вызови inspect_pptx_slide с теми же resource_id и slide_number. Для каждого блока передай box одним массивом из четырёх чисел [x, y, ширина, высота] в дюймах. Например box=[1, 2, 5, 1]. Передай notes с полным заданным текстом в каждом слайде; используй пустую строку только для слайда без заметок.",
-    "version": 4,
+    "id": "put_presentation_slide",
+    "name": "Заменить слайд черновика презентации",
+    "description": "Заменяет один слайд целиком в существующем черновике и сбрасывает результат проверки этого слайда.",
+    "instructions": "Передай тот же resource_id и slide_number, которые использовал в get_presentation_slide, и slide_revision из его результата. При конфликте ревизии снова прочитай слайд и примени правку к актуальной структуре. Объект slide должен содержать все блоки и заметки, включая поля, которых правка не касается. Геометрия блока задаётся в box=[x, y, ширина, высота] в дюймах. При inspection_required=true повтори inspect_presentation_slide для того же слайда.",
+    "version": 5,
     "input_schema": {
       "type": "object",
       "properties": {
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "slide_number": {
           "type": "integer",
           "minimum": 1,
           "description": "Порядковый номер слайда, начиная с 1."
+        },
+        "slide_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия структуры этого слайда."
         },
         "slide": {
           "type": "object",
@@ -1525,12 +1538,12 @@
                 ]
               },
               "maxItems": 100,
-              "description": "Полный список содержательных блоков. Для слайда только с заголовком передай пустой массив."
+              "description": "Полный список видимых элементов заменяемого слайда. Сохрани блоки, которых правка не касается."
             },
             "notes": {
               "type": "string",
               "maxLength": 10000,
-              "description": "Полный исходный текст заметок. Если заметок нет, передай пустую строку."
+              "description": "Полный текст заметок заменяемого слайда. При правке оформления сохрани исходные заметки."
             },
             "id": {
               "type": "string",
@@ -1547,6 +1560,7 @@
       "required": [
         "resource_id",
         "slide_number",
+        "slide_revision",
         "slide"
       ],
       "additionalProperties": false
@@ -1557,7 +1571,7 @@
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "slide_number": {
           "type": "integer",
@@ -1579,10 +1593,10 @@
     "idempotent": true
   },
   {
-    "id": "save_pptx",
-    "name": "Сохранить проверенный черновик в файл PowerPoint",
+    "id": "save_presentation",
+    "name": "Сохранить проверенный черновик в файл PPTX",
     "description": "Собирает редактируемый файл .pptx из проверенного черновика.",
-    "instructions": "Укажи resource_id и filename с расширением .pptx. Перед сохранением получи ok=true от inspect_pptx_slide для каждого слайда после его последнего изменения. Результат содержит ID файла и download_url. Для просмотра по слайдам используй preview_pptx с resource_id, для структурного чтения готового файла — read_pptx с ID файла.",
+    "instructions": "Передай resource_id черновика и filename с расширением .pptx. Перед сохранением сверь слайды с заданием и получи ok=true от inspect_presentation_slide для каждого слайда после его последнего изменения. Результат status=saved содержит id готового файла и download_url. Для проверки собранного файла вызови read_presentation с file_id, равным полю id из этого результата. Для показа макета используй preview_presentation с resource_id.",
     "version": 1,
     "input_schema": {
       "type": "object",
@@ -1590,7 +1604,7 @@
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "filename": {
           "type": "string",
@@ -1624,7 +1638,7 @@
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "format": {
           "const": "pptx"
@@ -1653,18 +1667,18 @@
     "binary_output": true
   },
   {
-    "id": "preview_pptx",
-    "name": "Показать черновик PowerPoint",
-    "description": "Рендерит PNG страниц черновика PowerPoint по resource_id.",
-    "instructions": "Укажи resource_id. Для рендеринга одной страницы передай slide_number, для всех страниц опусти его. Результат содержит PNG для показа. Сохранение файла выполняет save_pptx.",
-    "version": 3,
+    "id": "preview_presentation",
+    "name": "Показать черновик презентации",
+    "description": "Показывает текущий черновик презентации в PNG с заданным кеглем и расположением блоков, включая видимые дефекты макета.",
+    "instructions": "Передай resource_id текущего черновика. Для одного слайда укажи slide_number, для всех слайдов опусти его. После инспекции и попыток исправить замечания покажи текущую редакцию. Если ошибки остались, покажи её с имеющимися дефектами и перечисли оставшиеся замечания. Для выдачи готового PPTX используй save_presentation.",
+    "version": 4,
     "input_schema": {
       "type": "object",
       "properties": {
         "resource_id": {
           "type": "string",
           "format": "uuid",
-          "description": "resource_id, возвращённый create_pptx."
+          "description": "resource_id, возвращённый create_presentation."
         },
         "slide_number": {
           "type": "integer",
@@ -1683,6 +1697,6 @@
     "side_effects": true,
     "idempotent": true,
     "preview_format": "pages",
-    "preview_export_tool": "save_pptx"
+    "preview_export_tool": "save_presentation"
   }
 ]

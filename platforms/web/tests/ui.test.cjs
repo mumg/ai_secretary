@@ -2035,7 +2035,7 @@ test('generated file answer renders only the filename as an internal download li
 
 test('generated file desktop link opens in the associated app without browser navigation', async t => {
  const api=createAPI(),id='11111111-2222-4333-8444-555555555555',opened=[];
- api.data.chat=[{id:'synthetic-native-file',query:'Создай документ',answer:`[Обзор.docx](/api/v1/files/${id}/download)`,status:'COMPLETED',created_at:'2026-01-01T00:00:00Z',references:[],tag_ids:[],context_valid:true}];
+ api.data.chat=[{id:'synthetic-native-file',query:'Создай документ',answer:`Ссылка на файл: \`/api/v1/files/${id}/download\``,status:'COMPLETED',created_at:'2026-01-01T00:00:00Z',references:[],tag_ids:[],context_valid:true}];
  let ok=true;
  const {d,w}=setup(t,api,'#tab=chat&chat=1','ru',{desktopFiles:{async open(value){opened.push(value);return {ok};}}});
  await settle();
@@ -2045,6 +2045,23 @@ test('generated file desktop link opens in the associated app without browser na
  assert.equal(w.location.pathname,'/app/');
  ok=false;link.dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));await settle();
  assert.match(d.body.textContent,/Не удалось открыть файл/);
+});
+
+test('chat links bare file addresses without linking fragments of other URLs or fenced code', async t => {
+ const {d,w}=setup(t);await settle();
+ const id='11111111-2222-4333-8444-555555555555',url=`/api/v1/files/${id}/download`;
+ const host=d.createElement('div');
+ host.innerHTML=w.SecretaryCore.chatMarkdown([
+  `Скачай (${url}), потом открой ${url}.`,
+  `[Файл](${url})`,
+  `https://example.test${url} ${url}?x=1 ${url}/extra ${url}.html`,
+  '```text\n'+url+'\n```',
+ ].join('\n\n'));
+ const links=[...host.querySelectorAll('a')];
+ assert.deepEqual(links.map(link=>link.textContent),[url,url,'Файл']);
+ assert.ok(links.every(link=>link.getAttribute('href')===url && link.hasAttribute('download') && link.dataset.generatedFile===id));
+ assert.match(host.querySelector('p').textContent,/\), потом/);
+ assert.equal(host.querySelector('pre code').textContent.trim(),url);
 });
 
 test('chat drop attaches files only when sending and renders their filenames',async t=>{

@@ -112,11 +112,11 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		ragReaderInvoke(t, s, installed, "files:"+action, M{}, 403)
 	}
 	icon := httptest.NewRecorder()
-	s.ServeHTTP(icon, httptest.NewRequest("GET", "/api/v1/admin/plugin-icons/microsoft_office", nil))
+	s.ServeHTTP(icon, httptest.NewRequest("GET", "/api/v1/admin/plugin-icons/office", nil))
 	if icon.Code != 200 || icon.Header().Get("Content-Type") != "image/png" {
 		t.Fatal("Office icon unavailable", icon.Code)
 	}
-	id := "microsoft_office"
+	id := "office"
 	plugins := M(call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any))
 	for _, p := range workflowRecords(plugins["items"]) {
 		if p["id"] == id && (p["source_id"] != nil || p["kind"] != "tools" || !boolean(p, "enabled")) {
@@ -145,13 +145,13 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	if readers != 1 {
 		t.Fatalf("Office file readers missing: %d", readers)
 	}
-	for _, name := range []string{"list_styles", "inspect_file", "read_docx", "read_xlsx", "read_pptx", "create_docx", "create_xlsx", "create_pptx", "extract_text", "extract_image", "preview_pptx"} {
+	for _, name := range []string{"list_styles", "inspect_file", "read_document", "read_sheet", "read_presentation", "create_document", "create_sheet", "create_presentation", "extract_text", "extract_image", "preview_presentation"} {
 		if available[id+":"+name] == nil {
 			t.Fatalf("Office tool missing from LLM catalog: %s", name)
 		}
 	}
-	preview := available[id+":preview_pptx"]
-	if preview["preview_format"] != "pages" || preview["preview_export_tool"] != "save_pptx" {
+	preview := available[id+":preview_presentation"]
+	if preview["preview_format"] != "pages" || preview["preview_export_tool"] != "save_presentation" {
 		t.Fatal("Rendering capability missing from LLM catalog", preview)
 	}
 	httpServer := httptest.NewServer(s)
@@ -205,25 +205,26 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	}
 	ragRoot := t.TempDir()
 	for _, sample := range []struct {
+		tool   string
 		format string
 		args   M
 	}{
-		{"docx", M{"filename": "synthetic.docx", "blocks": []M{{"type": "heading", "text": "Synthetic heading"}, {"type": "paragraph", "text": "Synthetic body"}}}},
-		{"xlsx", M{"filename": "synthetic.xlsx", "sheets": []M{{"name": "Sheet", "rows": []any{[]any{"Name", "Value"}, []any{"Alpha", 7}}}}}},
-		{"pptx", M{"slides": []M{{"title": "Synthetic title", "notes": "", "blocks": []M{{"type": "text", "text": "Synthetic body", "box": []any{1, 2, 5, 1}}}}}}},
+		{"document", "docx", M{"filename": "synthetic.docx", "blocks": []M{{"type": "heading", "text": "Synthetic heading"}, {"type": "paragraph", "text": "Synthetic body"}}}},
+		{"sheet", "xlsx", M{"filename": "synthetic.xlsx", "sheets": []M{{"name": "Sheet", "rows": []any{[]any{"Name", "Value"}, []any{"Alpha", 7}}}}}},
+		{"presentation", "pptx", M{"slides": []M{{"title": "Synthetic title", "notes": "", "blocks": []M{{"type": "text", "text": "Synthetic body", "box": []any{1, 2, 5, 1}}}}}}},
 	} {
-		saved := runTool("create_"+sample.format, sample.args)
+		saved := runTool("create_"+sample.tool, sample.args)
 		if sample.format == "pptx" {
 			resource := saved["resource_id"]
-			if checked := runTool("inspect_pptx_slide", M{"resource_id": resource, "slide_number": 1}); !boolean(checked, "ok") {
+			if checked := runTool("inspect_presentation_slide", M{"resource_id": resource, "slide_number": 1}); !boolean(checked, "ok") {
 				t.Fatal("PPTX draft did not pass inspection", checked)
 			}
-			saved = runTool("save_pptx", M{"resource_id": resource, "filename": "synthetic.pptx"})
+			saved = runTool("save_presentation", M{"resource_id": resource, "filename": "synthetic.pptx"})
 		}
 		if saved["storage_kind"] != "temporary" || str(saved, "download_url") == "" {
 			t.Fatal("Office output not saved", saved)
 		}
-		read := runTool("read_"+sample.format, M{"file_id": saved["id"]})
+		read := runTool("read_"+sample.tool, M{"file_id": saved["id"]})
 		if read["format"] != sample.format {
 			t.Fatal("Office output not readable", read)
 		}
@@ -296,13 +297,13 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	ragJob(t, s, func(q *request) {
 		iconID = str(q.one("SELECT id FROM skill_files WHERE skill_id='synthetic-office-style' AND path='assets/icon.png'"), "id")
 	})
-	styledDraft := runTool("create_pptx", M{"slides": []M{{"title": "Synthetic style", "notes": "", "blocks": []M{{"type": "image", "file_id": iconID, "box": []any{1, 2, 1, 1}}}}}})
+	styledDraft := runTool("create_presentation", M{"slides": []M{{"title": "Synthetic style", "notes": "", "blocks": []M{{"type": "image", "file_id": iconID, "box": []any{1, 2, 1, 1}}}}}})
 	resource := styledDraft["resource_id"]
-	if checked := runTool("inspect_pptx_slide", M{"resource_id": resource, "slide_number": 1}); !boolean(checked, "ok") {
+	if checked := runTool("inspect_presentation_slide", M{"resource_id": resource, "slide_number": 1}); !boolean(checked, "ok") {
 		t.Fatal("Styled draft failed inspection", checked)
 	}
-	styled := runTool("save_pptx", M{"resource_id": resource, "filename": "synthetic-styled.pptx"})
-	styledRead := runTool("read_pptx", M{"file_id": styled["id"]})
+	styled := runTool("save_presentation", M{"resource_id": resource, "filename": "synthetic-styled.pptx"})
+	styledRead := runTool("read_presentation", M{"file_id": styled["id"]})
 	if len(workflowRecords(styledRead["images"])) != 1 {
 		t.Fatal("Skill image did not reach Office presentation", styledRead)
 	}

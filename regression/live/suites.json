@@ -3,6 +3,10 @@
     "tags": "live_llm",
     "run": "^TestLiveHeadless(VerificationEvidence|Chat)$"
   },
+  "agent-planning": {
+    "tags": "live_llm",
+    "run": "^TestLive(ModelPlansScopedAgents|DelegatedModelUsesEvidence)$"
+  },
   "regressions": {
     "tags": "regression",
     "run": "^TestReportedProcessingRegressions$"

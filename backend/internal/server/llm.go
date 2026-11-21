@@ -99,18 +99,34 @@ var chatToolIDProperty = regexp.MustCompile(`"tool_id"\s*:\s*\{[^{}]*\}`)
 // shallow argument boundary; the executor validates the complete selected
 // contract before use. Independent ID/argument unions would mix tool shapes.
 func generationSchema(name string, user any) json.RawMessage {
+	if name == "ChatAgentArguments" {
+		if args := obj(obj(M{"input": user}, "input"), "arguments_schema"); len(args) > 0 {
+			return workflowJSON(toolObject(M{"arguments": args}, "arguments"))
+		}
+	}
 	if name == "ChatArtifactPlan" || name == "ChatLegacyArtifactPlan" {
 		var schema M
 		check(json.Unmarshal(llmWireSchemas[name], &schema))
-		variants := workflowRecords(schema["anyOf"])
-		for _, variant := range variants {
-			if obj(obj(variant, "properties"), "action")["const"] == "prepare_context" {
-				obj(obj(variant, "properties"), "calls")["items"] = chatContextPreparationCallSchema()
-			} else if obj(obj(variant, "properties"), "action")["const"] == "prepare_skills" {
-				obj(obj(variant, "properties"), "calls")["items"] = chatSkillPreparationCallSchema()
-			} else {
+		var variants []M
+		for _, variant := range workflowRecords(schema["anyOf"]) {
+			properties := obj(variant, "properties")
+			switch obj(properties, "action")["const"] {
+			case "prepare_context":
+				obj(properties, "calls")["items"] = chatContextPreparationCallSchema()
+			case "prepare_skills":
+				obj(properties, "calls")["items"] = chatSkillPreparationCallSchema()
+			case "use_tools":
+				for _, tool := range workflowRecords(obj(M{"input": user}, "input")["draft_tools"]) {
+					choice := workflowClone(variant)
+					fields := obj(choice, "properties")
+					fields["tool_id"] = M{"type": "string", "const": str(tool, "id")}
+					variants = append(variants, choice)
+				}
+				continue
+			default:
 				variant["required"] = append(stringsArray(variant["required"]), "action")
 			}
+			variants = append(variants, variant)
 		}
 		schema["anyOf"] = variants
 		return workflowJSON(schema)
@@ -1327,6 +1343,8 @@ var llmInputVolatileKeys = []string{
 	"current_step", "phase", "execution_progress", "execution_timeline", "context_window", "automation_rules", "timezone", "now", "current_datetime",
 	// Per-pass fields of a document analysis follow the document itself.
 	"linked_objects", "focus", "validation_feedback", "remaining_read_turns", "resource_read_status",
+	// Keep the current planning question next to the decision, after source material.
+	"planning_question",
 }
 
 // Skill material shared by every document of a scan precedes the document, so

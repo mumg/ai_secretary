@@ -54,7 +54,7 @@ for endpoint, expected in [('/health/live', {'status': 'ok', 'version': version}
     assert all(actual.get(key) == value for key, value in expected.items()), actual
 for endpoint, expected in [
     ('admin/plugins', {'jira_resources', 'confluence_resources', 'mts_link_meetings',
-                       'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid', 'drawio'}),
+                       'gitlab_resources', 'office', 'plantuml', 'mermaid', 'drawio'}),
     ('admin/skills', {'mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops', 'skill-creator'}),
 ]:
     with urlopen(f'http://127.0.0.1:{port}/api/v1/{endpoint}', timeout=10) as response:

@@ -195,15 +195,15 @@ func TestOfficeInspectionDeclarationMatchesSchemas(t *testing.T) {
 		t.Fatal("bundled Office inspection declaration is invalid", err)
 	}
 	for _, tool := range tools {
-		if tool.ID == "inspect_pptx" || tool.RequiresInspection != nil || tool.ContextPatchOutput != "" {
+		if tool.ID == "inspect_presentation" || tool.RequiresInspection != nil || tool.ContextPatchOutput != "" {
 			t.Fatal("Office still exposes the old whole-layout inspection", tool.ID)
 		}
-		if tool.ID != "create_pptx" && tool.ID != "put_pptx_slide" {
+		if tool.ID != "create_presentation" && tool.ID != "put_presentation_slide" {
 			continue
 		}
 		properties := obj(tool.InputSchema, "properties")
 		slide := obj(properties, "slide")
-		if tool.ID == "create_pptx" {
+		if tool.ID == "create_presentation" {
 			slide = obj(obj(properties, "slides"), "items")
 		}
 		block := obj(obj(obj(slide, "properties"), "blocks"), "items")

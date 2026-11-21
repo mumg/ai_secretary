@@ -130,7 +130,7 @@ func TestOfficePackagedPreviewReadsDeclaredResources(t *testing.T) {
 	check(preparePluginWorkspaceRuntime(directory, workspace))
 	args := pluginNodeArgs(node, directory, manifest.Entrypoint, "", manifest.RuntimeFiles, workspace)
 	entry := args[len(args)-1]
-	code := `const {handlers}=require(process.argv[1]);const api=handlers(),execution={stepId:'00000000-0000-4000-8000-000000000001',workspace:{scopeDirectory:process.argv[2]}};api.create_pptx({slides:[{title:'Учебная схема',notes:'',blocks:[{type:'text',text:'Проверка ресурсов',box:[1,2,8,1]}]}]},execution).then(draft=>api.preview_pptx({resource_id:draft.resource_id},execution)).then(result=>process.stdout.write(result.preview_output.pages[0].data_base64)).catch(error=>{console.error(error);process.exitCode=1});`
+	code := `const {handlers}=require(process.argv[1]);const api=handlers(),execution={stepId:'00000000-0000-4000-8000-000000000001',workspace:{scopeDirectory:process.argv[2]}};api.create_presentation({slides:[{title:'Учебная схема',notes:'',blocks:[{type:'text',text:'Проверка ресурсов',box:[1,2,8,1]}]}]},execution).then(draft=>api.preview_presentation({resource_id:draft.resource_id},execution)).then(result=>process.stdout.write(result.preview_output.pages[0].data_base64)).catch(error=>{console.error(error);process.exitCode=1});`
 	args = append(args[:len(args)-1], "--disallow-code-generation-from-strings", "-e", code, entry, workspace)
 	command := exec.Command(node, args...)
 	command.Env = append(os.Environ(), "SECRETARY_PLUGIN_ID=")

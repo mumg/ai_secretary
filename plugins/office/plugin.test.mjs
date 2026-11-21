@@ -23,19 +23,22 @@ test('worker exposes opted-in input diagnostics and conceals unexpected exceptio
  assert.doesNotMatch(new ToolInputError('bad\ninput\u0000').message,/[\x00-\x1f]/);
 });
 
-test('actual Office fit error reaches the caller with its field and correction',async t=>{
+test('Office slide inspection returns fit diagnostics with their field and correction',async t=>{
  const stop=new AbortController();let completion;
  const parameters={theme:{min_font_size:18},slides:[{notes:'',blocks:[{type:'text',text:'Учебная строка, которая не помещается',box:[.5,.5,.3,.1],font_size:18}]}]};
  const root=await mkdtemp(path.join(tmpdir(),'office-fit-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const api=handlers(),{resource_id}=await api.create_pptx(parameters,{stepId:randomUUID(),workspace:{scopeDirectory:path.join(root,'scope')}});
+ const api=handlers(),{resource_id}=await api.create_presentation(parameters,{stepId:randomUUID(),workspace:{scopeDirectory:path.join(root,'scope')}});
  const workspace={root,cache_directory:'cache',scope_directory:'scope',output_directory:'out'};
  await runToolWorker({signal:stop.signal,pollMs:1,transport:{baseUrl:'http://localhost',pluginId:'synthetic',secret:'a'.repeat(64),fetchImpl:async(url,options)=>{
-  if(url.endsWith('component-claim'))return {status:200,json:async()=>({step:{id:'step',lease_token:'lease',component:'synthetic:preview_pptx',mode:'live',parameters:{resource_id},workspace,file_transport:'binary'}})};
+  if(url.endsWith('component-claim'))return {status:200,json:async()=>({step:{id:'step',lease_token:'lease',component:'synthetic:inspect_presentation_slide',mode:'live',parameters:{resource_id,slide_number:1},workspace,file_transport:'binary'}})};
   completion=JSON.parse(options.body);stop.abort();return {status:200,json:async()=>({accepted:true})};
  }},handlers:handlers()});
- assert.match(completion.error,/\/slides\/0\/blocks\/0/);
- assert.match(completion.error,/minimum 18pt/);assert.match(completion.error,/h=0\.10 in/);assert.match(completion.error,/h >= [0-9.]+ in/);
- assert.equal(completion.outcome_unknown,false);assert.equal(completion.preview_output,undefined);
+ assert.equal(completion.error,undefined);
+ assert.equal(completion.result.ok,false);
+ const [failure]=completion.result.errors;
+ assert.equal(failure.path,'/slides/0/blocks/0');
+ assert.match(failure.message,/minimum 18pt/);assert.match(failure.message,/h=0\.10 in/);assert.match(failure.message,/h >= [0-9.]+ in/);
+ assert.equal(completion.preview_output,undefined);
 });
 
 test('workspace result streams to a file and sends only a path to the core',async t=>{
@@ -77,10 +80,10 @@ for (const [format,args] of Object.entries({docx:{blocks:[{type:'paragraph',text
    const scopeDirectory=await mkdtemp(path.join(tmpdir(),'office-round-trip-'));
    t.after(()=>rm(scopeDirectory,{recursive:true,force:true}));
    const execution={stepId:randomUUID(),workspace:{scopeDirectory}};
-   const {resource_id}=await tools.create_pptx(args,execution);
-   await tools.inspect_pptx_slide({resource_id,slide_number:1},execution);
-   output=await tools.save_pptx({resource_id,filename},execution);
-  } else output=await tools['create_'+format]({filename,...args});
+   const {resource_id}=await tools.create_presentation(args,execution);
+   await tools.inspect_presentation_slide({resource_id,slide_number:1},execution);
+   output=await tools.save_presentation({resource_id,filename},execution);
+  } else output=await tools[format==='docx'?'create_document':'create_sheet']({filename,...args});
   const data_base64=output.binary_output.data_base64||output.binary_output.bytes.toString('base64');
   assert.ok(data_base64.length>0);
   assert.equal(output.download_url,undefined);
@@ -113,9 +116,9 @@ test('PPTX reports the actual font requirement as plugin-owned output',async t=>
  const api=handlers(),scopeDirectory=await mkdtemp(path.join(tmpdir(),'office-font-'));
  t.after(()=>rm(scopeDirectory,{recursive:true,force:true}));
  const execution={stepId:randomUUID(),workspace:{scopeDirectory}};
- const {resource_id}=await api.create_pptx({theme:{font:'MTS Sans'},slides:[{id:'neutral',notes:'',blocks:[]}]},execution);
- await api.inspect_pptx_slide({resource_id,slide_number:1},execution);
- const result=await api.save_pptx({resource_id,filename:'neutral.pptx'},execution);
+ const {resource_id}=await api.create_presentation({theme:{font:'MTS Sans'},slides:[{id:'neutral',notes:'',blocks:[]}]},execution);
+ await api.inspect_presentation_slide({resource_id,slide_number:1},execution);
+ const result=await api.save_presentation({resource_id,filename:'neutral.pptx'},execution);
  assert.ok(result.viewing_requirements.some(value=>value.includes('MTS Sans')&&value.includes('не встроены')));
  assert.ok(result.binary_output);
 });

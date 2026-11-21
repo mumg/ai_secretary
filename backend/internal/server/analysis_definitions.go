@@ -31,6 +31,8 @@ var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
 	"chat_program_plan":                 {Label: "Оценка достижения цели и планирование"},
 	"chat_program_step":                 {Label: "Выполнение шага плана чата"},
 	"chat_program_final":                {Label: "Итоговая оценка плана чата"},
+	"chat_agent_plan":                   {Label: "План отдельного агента"},
+	"chat_agent_fix":                    {Label: "Исполнение отдельного агента"},
 	"chat_tools":                        {Label: "Выбор и выполнение инструментов"},
 	"chat_address_book":                 {Label: "Поиск адресатов в адресной книге"},
 	"archive_reference_selection":       {Label: "Выбор источников архива"},

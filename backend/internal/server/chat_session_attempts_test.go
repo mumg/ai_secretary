@@ -48,3 +48,67 @@ func TestChatSessionAttemptsAreDecidedFromCommittedResults(t *testing.T) {
 		t.Fatal("an unchanged negative result must not authorize another identical attempt")
 	}
 }
+func TestChatSessionFullDraftPreviewEndsTheTurn(t *testing.T) {
+	catalog := []M{{"id": "example:render", "preview_format": "pages", "preview_export_tool": "export"}}
+	preview := M{
+		"call_id": "4-0", "tool_id": "example:render", "status": "COMPLETED",
+		"arguments": M{"resource_id": newID()},
+		"result":    M{"preview_id": newID(), "pages": []M{{"position": 0}}},
+	}
+	if !chatSessionRenderedDraft(catalog, []M{preview}, 0) {
+		t.Fatal("a confirmed full preview should send the model to its final answer")
+	}
+	if chatSessionRenderedDraft(catalog, []M{preview}, 4) {
+		t.Fatal("a preview from before the user's latest update must not end the turn")
+	}
+	page := workflowClone(preview)
+	obj(page, "arguments")["slide_number"] = 1
+	if chatSessionRenderedDraft(catalog, []M{page}, 0) {
+		t.Fatal("the user can request several selected pages")
+	}
+	page["arguments"] = preview["arguments"]
+	obj(page, "result")["pages"] = []M{}
+	if chatSessionRenderedDraft(catalog, []M{page}, 0) {
+		t.Fatal("a completed call without images is not a preview")
+	}
+}
+
+func TestChatSessionDraftKeepsItsRendererAndCannotBeReadAsAFile(t *testing.T) {
+	resource := newID()
+	catalog := []M{
+		{"id": "example:render", "preview_format": "pages", "preview_export_tool": "export",
+			"input_schema": M{"required": []string{"resource_id"}}},
+		{"id": "example:inspect", "input_schema": M{"required": []string{"resource_id", "slide_number"}},
+			"output_schema": M{"properties": M{"ok": M{"type": "boolean"}}}},
+		{"id": "other:render", "preview_format": "pages", "preview_export_tool": "export",
+			"input_schema": M{"required": []string{"resource_id"}}},
+	}
+	create := M{"status": "COMPLETED", "tool_id": "example:create",
+		"result": M{"resource_id": resource, "status": "draft", "slides_count": 1}}
+	preview := M{"status": "COMPLETED", "tool_id": "example:render",
+		"arguments": M{"resource_id": newID()}, "result": M{"preview_id": newID(), "pages": []M{{"position": 0}}}}
+	draft := chatSessionUnshownDraft(catalog, []M{create, preview})
+	if str(draft, "preview_tool_id") != "example:render" || str(draft, "resource_id") != resource {
+		t.Fatal("a different preview or renderer must not replace the draft", draft)
+	}
+	if chatDraftArgumentProblem(M{"tool_resources": []M{draft}}, M{"file_id": resource}, "example:read") == "" {
+		t.Fatal("a draft ID must be rejected as a file input")
+	}
+	obj(preview, "arguments")["resource_id"] = resource
+	if chatDraftArgumentProblem(M{"tool_resources": []M{draft}}, obj(preview, "arguments"), "example:render") == "" {
+		t.Fatal("the draft must be inspected before rendering")
+	}
+	inspect := M{"status": "COMPLETED", "tool_id": "example:inspect",
+		"arguments": M{"resource_id": resource, "slide_number": 1}, "result": M{"ok": false}}
+	checked := chatSessionUnshownDraft(catalog, []M{create, inspect})
+	if chatDraftArgumentProblem(M{"tool_resources": []M{checked}}, obj(preview, "arguments"), "example:render") != "" {
+		t.Fatal("remaining layout errors must not block rendering after inspection")
+	}
+	if chatSessionUnshownDraft(catalog, []M{create, preview}) != nil {
+		t.Fatal("the actual preview completes the display")
+	}
+	edit := M{"status": "COMPLETED", "arguments": M{"resource_id": resource}, "result": M{"inspection_required": true}}
+	if chatSessionUnshownDraft(catalog, []M{create, preview, edit}) == nil {
+		t.Fatal("a preview older than the last edit must not complete the display")
+	}
+}

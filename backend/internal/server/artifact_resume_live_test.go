@@ -158,7 +158,7 @@ func artifactPresentationResume(t *testing.T, mustRepair bool) {
 		repaired, readBack := false, false
 		for _, event := range events {
 			repaired = repaired || event["kind"] == "plan.revised"
-			readBack = readBack || event["kind"] == "tool.completed" && str(obj(event, "data"), "tool_id") == "microsoft_office:read_pptx"
+			readBack = readBack || event["kind"] == "tool.completed" && str(obj(event, "data"), "tool_id") == "office:read_presentation"
 			if event["kind"] == "plan.created" && !mustRepair && !semantic {
 				t.Fatal("resume unexpectedly replanned the complete task")
 			}

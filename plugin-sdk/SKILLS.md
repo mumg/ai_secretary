@@ -23,7 +23,7 @@ assets/icon.png
 `secretary.json` optionally lists portable tool dependencies:
 
 ```json
-{"tools":[{"package_id":"microsoft_office","tool_id":"create_pptx"}]}
+{"tools":[{"package_id":"office","tool_id":"create_presentation"}]}
 ```
 
 The host resolves these pairs to configured plugin instance IDs and current
