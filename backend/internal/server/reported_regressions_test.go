@@ -82,6 +82,14 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
 			}
+			if tc.Kind == "chat_repeat_after_resource_correction" {
+				TestChatRepeatAfterResourceCorrection(t)
+				return
+			}
+			if tc.Kind == "chat_presentation_duplicate_pages" {
+				TestSlideAgentsShowPagesOnlyInGallery(t)
+				return
+			}
 			if tc.Kind == "chat_native_tool_call_limit" {
 				TestChatSessionRecoversFromInvalidNativeRound(t)
 				TestChatModelKeepsRejectedWorkingData(t)
@@ -116,7 +124,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestSemanticArtifactInspectionRequiresDecision(t)
 				TestSemanticArtifactContentExcludesStorageOperations(t)
 				TestSemanticArtifactInspectionPagination(t)
-				TestSemanticArtifactFallbackKeepsComplexSourceDownloadable(t)
+				TestArtifactDeliveryKeepsPinnedReadabilityWithoutProducer(t)
 				TestSemanticArtifactContentEditsRequireLoadedValue(t)
 				TestSemanticArtifactRepairRetainsDiagnostics(t)
 				TestSemanticArtifactPendingEditCannotShowOldVersion(t)
@@ -137,7 +145,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestSemanticArtifactContentRetryKeepsAcceptedInspection(t)
 				TestSemanticArtifactStructuredEditRetainsContract(t)
 				TestSemanticArtifactEditDoesNotExposeCreationSchema(t)
-				TestSemanticArtifactInspectionSchedulesReview(t)
+				TestSemanticArtifactInspectionReportsMissingReview(t)
 				TestSemanticArtifactActionCannotBecomePreview(t)
 				TestSemanticArtifactUnchangedWriteAfterCorrectionNeedsInspection(t)
 				return
@@ -698,8 +706,8 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_artifact_delivery_fallback" {
-				TestArtifactDeliveryPrefersTypedRenderPath(t)
-				TestArtifactDeliveryReadableAndDownloadFallbacks(t)
+				TestArtifactDeliveryKeepsCompatiblePrimaryRenderAndSemanticQueries(t)
+				TestArtifactDeliveryLeavesChoiceToPlanner(t)
 				TestArtifactDeliveryCannotSubstituteWorkingJSONForRequestedFile(t)
 				TestCoreFallbackPresentationStoresScopedSource(t)
 				TestCoreFallbackPresentationRejectsInvalidTextAndForeignFiles(t)
@@ -1093,7 +1101,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_tool_discovery_subset" {
-				TestDynamicChatSelectsAddressBookFromFullToolCatalog(t)
+				TestDynamicChatDiscoversAddressBookAfterInitialTools(t)
 				return
 			}
 			if tc.Kind == "chat_confluence_url_read" {

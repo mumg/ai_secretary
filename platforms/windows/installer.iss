@@ -68,7 +68,6 @@ Name: "{group}\{cm:Text860db1a699}"; Filename: "{uninstallexe}"
 Filename: "{app}\desktop\AI Secretary.exe"; Parameters: "--settings"; Description: "{cm:Text7c627bb9c1}"; Flags: postinstall skipifsilent runasoriginaluser
 
 [InstallDelete]
-Type: files; Name: "{app}\plugins\microsoft_office.secretary-plugin"
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\setup\__pycache__"
 Type: files; Name: "{app}\setup\manage.py"

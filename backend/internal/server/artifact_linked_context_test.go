@@ -8,6 +8,36 @@ import (
 	"testing"
 )
 
+func TestArtifactPlannerCanSelectInstalledDraftTool(t *testing.T) {
+	create := M{"id": "slides:create", "description": "Создаёт черновик редактируемых слайдов", "output_schema": M{"properties": M{"resource_id": M{"type": "string"}, "status": M{"const": "draft"}}}}
+	update := workflowClone(create)
+	update["id"] = "slides:update"
+	update["input_schema"] = M{"properties": M{"resource_id": M{"type": "string"}}}
+	input := M{"draft_tools": toolCatalogSummary(artifactDraftTools([]M{create, update}))}
+	var schema M
+	check(json.Unmarshal(generationSchema("ChatLegacyArtifactPlan", input), &schema))
+	decision := M{"action": "use_tools", "tool_id": create["id"]}
+	if problem := workflowSchemaProblem(schema, decision); problem != "" {
+		t.Fatal("the model must be able to select the installed draft tool", problem)
+	}
+	parsed, err := parseLLMContent(string(workflowJSON(decision)), "ChatLegacyArtifactPlan")
+	if err != nil || parsed["tool_id"] != create["id"] {
+		t.Fatal("the selected draft tool must survive response parsing", err)
+	}
+	decision["tool_id"] = update["id"]
+	if workflowSchemaProblem(schema, decision) == "" {
+		t.Fatal("an edit tool must not be offered as a draft creator")
+	}
+}
+
+func TestPlanKeepsModelSelectedScope(t *testing.T) {
+	steps := []M{{"id": "verify", "title": "Проверить выбранный объект", "expected_result": "Результат проверки"}}
+	state, problem := chatExecutionPlanCandidate(M{"execution_plan": steps}, M{"planned_slide_draft": M{"count": 10}})
+	if problem != "" || hash(state["steps"]) != hash(steps) {
+		t.Fatal("model plan was changed", state, problem)
+	}
+}
+
 func TestArtifactPlannerCanPrepareLinkedContext(t *testing.T) {
 	decision := M{"action": "prepare_context", "calls": []M{{"tool_id": "core.links.read", "arguments": M{"kind": "result", "id": "00000000-0000-4000-8000-000000000001"}}}}
 	if _, err := parseLLMContent(string(workflowJSON(decision)), "ChatLegacyArtifactPlan"); err != nil {

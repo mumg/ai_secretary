@@ -74,7 +74,7 @@
 
 Пример: навык презентаций содержит `SKILL.md`, `references/style.md`,
 `assets/theme.json` и `assets/icon.png`; через декларацию он находит
-`microsoft_office:create_pptx`, читает правила и передаёт тему и `file_id` иконки
+`office:create_presentation`, читает правила и передаёт тему и `file_id` иконки
 в инструмент установленного Office-плагина.
 
 ## Передача прочитанных ресурсов модели

@@ -154,7 +154,20 @@ func (q *request) chatActiveSkills(agent M) []M {
 func (q *request) chatSkillObservations(rows []M) []M {
 	compact := make([]M, 0, len(rows))
 	var index map[string]map[string]M
+	// The parent receives the agent's findings and run IDs. Raw calls
+	// remain in the execution journal and can be read by ID when needed.
+	delegated := stringSet{}
 	for _, row := range rows {
+		if row["status"] == "AGENT_RESULT" {
+			for _, id := range stringsArray(obj(row, "result")["agent_runs"]) {
+				delegated[id] = true
+			}
+		}
+	}
+	for _, row := range rows {
+		if delegated[str(row, "run_id")] {
+			continue
+		}
 		if row["tool_id"] == "core.skills.read" && row["status"] == "COMPLETED" {
 			row = workflowClone(row)
 			result := obj(row, "result")

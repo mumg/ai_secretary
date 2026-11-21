@@ -357,6 +357,11 @@ func chatDeliveredRanges(input M) []M {
 	return spans
 }
 func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (any, string, error) {
+	// A delegated call already has its explicitly selected evidence. Adding
+	// session memory here would silently reintroduce the parent's context.
+	if call.scopedAgent {
+		return call.Input, call.Prompt, nil
+	}
 	if call.Schema == "ChatCompaction" || !chatPurpose(call.Purpose) || q.workflowRun == nil || q.workflowRun["object_type"] != "chat" || !validUUID(str(q.workflowRun, "object_id")) {
 		return call.Input, call.Prompt, nil
 	}

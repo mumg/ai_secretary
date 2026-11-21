@@ -17,6 +17,7 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 	legacy := &chatLegacyAdapter{server: s}
 	var callSequence atomic.Uint64
 	var requests sync.Map
+	var pendingDiscovery sync.Map
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			writeJSON(w, 200, M{"data": []M{{"id": "synthetic-chat-manager"}}})
@@ -37,6 +38,7 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		_, raw := chatLegacyRawServers.Load(s)
 		// Keep older scenario data while exercising the native wire protocol.
 		native := !raw && input["catalog_size"] != nil
+		var scheduled any
 		if native {
 			input["native_tool_declarations"] = body["tools"]
 			observations := workflowRecords(input["observations"])
@@ -48,6 +50,12 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 				check(json.Unmarshal([]byte(str(message, "content")), &receipt))
 				if request, ok := requests.Load(str(message, "tool_call_id")); ok {
 					call := request.(M)
+					if boolean(call, "fixture_discovery") {
+						if answer, ok := pendingDiscovery.LoadAndDelete(str(message, "tool_call_id")); ok {
+							scheduled = answer
+						}
+						continue
+					}
 					receipt["tool_id"], receipt["arguments"] = call["tool_id"], call["arguments"]
 				}
 				observations = append(observations, receipt)
@@ -55,7 +63,9 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 			input["observations"] = observations
 		}
 		var answer any
-		if boolean(input, "skill_selection") {
+		if scheduled != nil {
+			answer = scheduled
+		} else if boolean(input, "skill_selection") {
 			answer = M{"skill_ids": []string{}}
 			if len(policies) > 5 && policies[5] != nil {
 				answer = policies[5](input)
@@ -107,10 +117,30 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		w.Header().Set("Content-Type", "text/event-stream")
 		if native {
 			if decision, legacy := chatLegacyDecision(answer); legacy {
+				planned := chatLegacyCalls(decision)
+				discover := []M{}
+				seen := stringSet{}
+				if scheduled == nil && fixtureDeclaresChatTool(input, chatToolSearchID) && len(planned) <= chatBatchCallLimit {
+					for _, call := range planned {
+						id := str(call, "tool_id")
+						if id != "" && !seen[id] && !fixtureDeclaresChatTool(input, id) {
+							discover = append(discover, M{"tool_id": chatToolSearchID, "arguments": M{"query": id}, "fixture_discovery": true})
+							seen[id] = true
+						}
+					}
+				}
+				// Domain fixtures specify their intended calls. Discover any missing
+				// declarations before replaying that decision without a second callback.
+				if len(discover) > 0 {
+					planned = discover
+				}
 				calls := []M{}
-				for i, call := range chatLegacyCalls(decision) {
+				for i, call := range planned {
 					id := fmt.Sprintf("fixture_%d", callSequence.Add(1))
 					requests.Store(id, call)
+					if len(discover) > 0 && i == len(planned)-1 {
+						pendingDiscovery.Store(id, decision)
+					}
 					calls = append(calls, M{"index": i, "id": id, "type": "function", "function": M{
 						"name": chatToolWireName(str(call, "tool_id")), "arguments": string(workflowJSON(obj(call, "arguments"))),
 					}})
@@ -135,6 +165,15 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 	}))
 	t.Cleanup(model.Close)
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai_compatible", "base_url": model.URL, "model": "synthetic-chat-manager", "context_length": 131072}}}, 200)
+}
+
+func fixtureDeclaresChatTool(input M, id string) bool {
+	for _, tool := range workflowRecords(input["native_tool_declarations"]) {
+		if obj(tool, "function")["name"] == chatToolWireName(id) {
+			return true
+		}
+	}
+	return false
 }
 
 func chatWorkflowTurn(t *testing.T, s *Server, session M, text string) M {

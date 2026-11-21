@@ -94,16 +94,6 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 		observations := workflowRecords(input["observations"])
 		switch len(observations) {
 		case 0:
-			declared := map[string]bool{}
-			for _, tool := range workflowRecords(input["native_tool_declarations"]) {
-				declared[str(obj(tool, "function"), "name")] = true
-			}
-			for _, id := range []string{"core.calendar.list", "core.calendar.availability", "core.calendar.common_slots"} {
-				if !declared[chatToolWireName(id)] {
-					t.Error("calendar contract was not found", id)
-					return "Calendar discovery failed"
-				}
-			}
 			return M{"action": "call", "tool_id": "core.calendar.list", "arguments": M{}}
 		case 1:
 			calendars := workflowRecords(obj(observations[0], "result")["items"])
@@ -513,8 +503,8 @@ func TestToolSearchTextKeepsPurposeWithoutLargeSchema(t *testing.T) {
 
 func TestToolSearchDoesNotConfuseWorkflowWithMethodPurpose(t *testing.T) {
 	query := "Прочитать собранный PPTX до конца пагинации и извлечь текст слайдов"
-	creator := M{"id": "office:create_pptx", "name": "Создать PPTX", "description": "Собрать презентацию из содержимого слайдов", "instructions": query + ". Затем показать готовую презентацию."}
-	reader := M{"id": "office:read_pptx", "name": "Прочитать PPTX", "description": "Прочитать собранный PPTX и извлечь текст слайдов с пагинацией"}
+	creator := M{"id": "office:create_presentation", "name": "Создать PPTX", "description": "Собрать презентацию из содержимого слайдов", "instructions": query + ". Затем показать готовую презентацию."}
+	reader := M{"id": "office:read_presentation", "name": "Прочитать PPTX", "description": "Прочитать собранный PPTX и извлечь текст слайдов с пагинацией"}
 	if toolLexicalScore(query, creator) >= toolLexicalScore(query, reader) {
 		t.Fatal("workflow instructions outranked the requested method")
 	}

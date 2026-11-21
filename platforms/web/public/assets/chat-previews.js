@@ -12,7 +12,24 @@
   const editIcon=icon('<path d="m16 3 5 5M3 21l5-1L21 7a2 2 0 0 0-5-5L3 15Z"/>');
   const hourglassIcon=icon('<path d="M6 2h12M6 22h12M7 2v4c0 3 10 9 10 12v4M17 2v4c0 3-10 9-10 12v4"/><path d="m8 19 4-3 4 3Z"/>');
   const errorIcon=icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/>');
+  const hiddenPageCopies=new Set();
+  function restorePageCopies(){
+   for(const paragraph of hiddenPageCopies)paragraph.hidden=false;
+   hiddenPageCopies.clear();
+  }
+  function hidePageCopies(answer,pages){
+   if(!answer||!pages?.length)return;
+   const labels=new Map(pages.map(page=>[page.download_url,`Слайд ${page.position+1}`]));
+   for(const image of answer.querySelectorAll('p > .chat-inline-image:only-child > img')){
+    const paragraph=image.parentElement.parentElement;
+    if(!paragraph.hidden&&!paragraph.textContent.trim()&&labels.get(image.getAttribute('src'))===image.alt){
+     paragraph.hidden=true;
+     hiddenPageCopies.add(paragraph);
+    }
+   }
+  }
   function render(){
+   restorePageCopies();
    mounted.forEach(el=>el.remove());mounted=[];
    host.hidden=!items.length;
    host.innerHTML=[...items].sort((a,b)=>(Date.parse(a.created_at)||0)-(Date.parse(b.created_at)||0)||String(a.preview_id).localeCompare(String(b.preview_id))).map(p=>{
@@ -54,6 +71,7 @@
      const later=[...turn.querySelectorAll('[data-chat-message-at]')].find(el=>Date.parse(el.dataset.chatMessageAt)>Date.parse(item.created_at));
      const end=turn.querySelector('.answer:not(.chat-dialogue-message)');
      turn.insertBefore(node,later||end||null);mounted.push(node);
+     hidePageCopies(end,item.pages);
     }
     host.hidden=true;
    }
@@ -142,7 +160,7 @@
   };
   root.addEventListener('secretary-editor-saved',editorChanged);
   root.addEventListener('secretary-editor-preview',editorChanged);
-  return {refresh,render,selectSession,destroy(){destroyed=true;serial++;root.removeEventListener('secretary-editor-saved',editorChanged);root.removeEventListener('secretary-editor-preview',editorChanged);mounted.forEach(el=>el.remove());host.removeEventListener('error',onImageError,true);timeline?.removeEventListener('error',onImageError,true);host.removeEventListener('click',onClick);timeline?.removeEventListener('click',onClick);host.removeEventListener('change',onChange);timeline?.removeEventListener('change',onChange);host.replaceChildren();}};
+  return {refresh,render,selectSession,destroy(){restorePageCopies();destroyed=true;serial++;root.removeEventListener('secretary-editor-saved',editorChanged);root.removeEventListener('secretary-editor-preview',editorChanged);mounted.forEach(el=>el.remove());host.removeEventListener('error',onImageError,true);timeline?.removeEventListener('error',onImageError,true);host.removeEventListener('click',onClick);timeline?.removeEventListener('click',onClick);host.removeEventListener('change',onChange);timeline?.removeEventListener('change',onChange);host.replaceChildren();}};
  }
  root.SecretaryChatPreviews={create};
  if(typeof module!=='undefined')module.exports={create};

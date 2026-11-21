@@ -30,27 +30,11 @@ export LOCAL_WEB_ONLY=true
 `healthcheck --ready --expected-version <версия>` проверяет готовность БД и версию
 запущенного API. Версия выпуска встраивается через `-ldflags '-X main.version=…'`.
 
-## Go Harness для AI-чата
+## AI-чат
 
-Harness компилируется вместе с `improver`. Перед запуском worker задайте
-подключение к выбранной модели Responses API:
-
-```sh
-export CHAT_HARNESS_RESPONSES_URL=http://127.0.0.1:8080/v1
-export CHAT_HARNESS_MODEL=your-responses-model
-```
-
-Worker добавляет к базовому URL путь `/responses`. При необходимости задайте
-`CHAT_HARNESS_API_KEY_FILE` с путём к файлу токена. Без профиля Responses
-чат использует подключение, выбранное в настройках приложения.
-
-По умолчанию профиль Responses предоставляет чтение. Переменная
-`CHAT_HARNESS_ACTIONS=1` включает операции из каталога. Worker выполняет
-их через очередь с обычными проверками; для проверки разрешений на изменения
-используется подключение задачи модели `chat_tools`.
-
-Команда `go run ./cmd/chat-harness-probe` из `backend/` проверяет адаптер
-с локальной имитацией Responses API. [Требования к движку](../requirements/chat-engine.md).
+Новые запросы обрабатывает пайплайн Секретаря с подключением к модели из настроек
+приложения. Сохранённые ходы Go Harness продолжаются с прежней конфигурацией.
+[Требования к обработке запросов](../requirements/chat-engine.md).
 
 ## Сборка и проверки
 

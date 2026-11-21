@@ -147,3 +147,22 @@ test('text loading failure hides transport diagnostics',async t=>{
  assert.doesNotMatch(host.textContent,/SQL|secret|42703/);
  assert.equal(host.querySelector('[data-preview-copy]').disabled,true);
 });
+
+test('saved slide images appear once when the same turn has a gallery',async t=>{
+ const dom=new JSDOM('<div id="timeline"><article data-request-id="one"><div class="answer"></div></article></div><div id="host"></div>',{runScripts:'outside-only'});
+ t.after(()=>dom.window.close());
+ const w=dom.window,host=w.document.getElementById('host'),timeline=w.document.getElementById('timeline'),answer=timeline.querySelector('.answer');
+ const image=n=>`<span class="chat-inline-image"><img alt="Слайд ${n}" src="/${n}.png"></span>`;
+ answer.innerHTML=`<p>${image(1)}</p><p>${image(2)}</p><p>Комментарий ${image(2)}</p><p>${image(3)}</p>`;
+ const item={preview_id:'p',request_id:'one',pages:[1,2].map(n=>({position:n-1,image_url:'/preview/'+n,download_url:'/'+n+'.png'}))};
+ w.eval(fs.readFileSync(path.join(__dirname,'../public/assets/chat-previews.js'),'utf8'));
+ let items=[item];
+ const c=w.SecretaryChatPreviews.create({host,timeline,api:async()=>({items})});t.after(()=>c.destroy());
+ await c.refresh('s');
+ const visible=()=>[...answer.children].map(p=>!p.hidden);
+ assert.deepEqual(visible(),[false,false,true,true]);
+ timeline.querySelector('[data-preview-step="1"]').click();
+ assert.deepEqual(visible(),[false,false,true,true]);
+ items=[];await c.refresh();
+ assert.deepEqual(visible(),[true,true,true,true]);
+});

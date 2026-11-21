@@ -188,25 +188,15 @@ func TestSemanticArtifactReviewUsesCurrentEvidence(t *testing.T) {
 	}
 }
 
-func TestSemanticArtifactInspectionSchedulesReview(t *testing.T) {
+func TestSemanticArtifactInspectionReportsMissingReview(t *testing.T) {
 	for _, hasNext := range []bool{true, false} {
 		steps := []M{{"kind": "tool", "goal": "Проверить файл"}}
 		if hasNext {
 			steps = append(steps, M{"kind": "tool", "goal": "Показать файл"})
 		}
 		state := M{"protocol": "semantic-v1", "inspection_review_pending": true, "cursor": 1, "plan": M{"steps": steps}, "semantic_plan": M{"steps": steps}, "repairs": 0}
-		if !artifactSemanticRequireReview(state) || artifactPipelineCurrent(state)["kind"] != "llm" {
-			t.Fatal("inspection skipped model assessment")
-		}
-		if artifactSemanticRequireReview(state) {
-			t.Fatal("assessment scheduled twice")
-		}
-		if num(state, "repairs") != 0 || len(obj(state, "failure")) != 0 {
-			t.Fatal("successful inspection treated as failed content")
-		}
-		got := workflowRecords(obj(state, "plan")["steps"])
-		if hasNext && got[len(got)-1]["goal"] != "Показать файл" {
-			t.Fatal("remaining plan was lost")
+		if !artifactSemanticNeedsReview(state) || hash(obj(state, "plan")["steps"]) != hash(steps) {
+			t.Fatal("missing review must be reported without changing the model plan")
 		}
 	}
 }
@@ -503,17 +493,6 @@ func TestSemanticArtifactFailureReplansSavedResult(t *testing.T) {
 	}
 	if semanticResultProblem(M{"ok": false}) == "" {
 		t.Fatal("failed inspection passed")
-	}
-}
-
-func TestSemanticArtifactFallbackKeepsComplexSourceDownloadable(t *testing.T) {
-	path := artifactDeliveryPath("text/plain", false, artifactFallbackComponents(), artifactFormat("application/vnd.jgraph.mxfile", nil))
-	if len(path) != 1 || path[0]["media_type"] != artifactDownloadMedia {
-		t.Fatal("unprocessed drawio source became ordinary readable text", path)
-	}
-	path = artifactDeliveryPath("text/plain", false, artifactFallbackComponents(), artifactFormat("text/vnd.mermaid", nil))
-	if len(path) != 1 || path[0]["media_type"] != "text/plain" {
-		t.Fatal("readable source did not receive a copyable preview", path)
 	}
 }
 

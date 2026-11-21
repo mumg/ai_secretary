@@ -74,7 +74,10 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (state s
 
 func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (string, []int) {
 	if n.Type == "builtin.chat.answer" {
-		return q.workflowSessionChat(env, step, run)
+		if len(obj(obj(env, "context"), "session_turn")) > 0 {
+			return q.workflowSessionChat(env, step, run)
+		}
+		return q.workflowChatAnswer(n, env, step, run)
 	}
 	if n.Type == "core.chat_program" {
 		fail(422, "Сохранённые программы чата больше не поддерживаются: шаги поручения выполняет модель. Пересоздайте функцию из инструментов каталога")

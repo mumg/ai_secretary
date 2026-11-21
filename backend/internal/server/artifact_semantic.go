@@ -111,23 +111,8 @@ func artifactSemanticNotesRepairProblem(before, after M) string {
 
 func semanticArtifact(state M) bool { return state["protocol"] == "semantic-v1" }
 
-func artifactSemanticRequireReview(state M) bool {
-	if !semanticArtifact(state) || !boolean(state, "inspection_review_pending") || len(obj(state, "child")) > 0 || len(workflowRecords(state["fallback_steps"])) > 0 || artifactPipelineCurrent(state)["kind"] == "llm" {
-		return false
-	}
-	steps := workflowRecords(obj(state, "plan")["steps"])
-	i := int(num(state, "cursor"))
-	if i < 0 || i > len(steps) {
-		return false
-	}
-	review := M{"kind": "llm", "goal": "Оценить фактический результат инспекции, автоматические исправления и актуальное содержимое по поручению и навыку. Продолжить при приемлемом результате либо перепланировать коррекцию."}
-	updated := append([]M{}, steps[:i]...)
-	updated = append(updated, review)
-	updated = append(updated, steps[i:]...)
-	obj(state, "plan")["steps"] = updated
-	obj(state, "semantic_plan")["steps"] = updated
-	delete(state, "bound_step")
-	return true
+func artifactSemanticNeedsReview(state M) bool {
+	return semanticArtifact(state) && boolean(state, "inspection_review_pending") && len(obj(state, "child")) == 0 && len(workflowRecords(state["fallback_steps"])) == 0 && artifactPipelineCurrent(state)["kind"] != "llm"
 }
 
 const artifactContentCoveragePrompt = `
@@ -1032,24 +1017,6 @@ func (q *request) artifactSemanticLLM(original, state, step M) string {
 
 // The fallback itself is an executable host plan; it cannot claim successful
 // conversion or inspection of a format for which no method exists.
-func (q *request) artifactSemanticFallback(original, state M) bool {
-	doc := obj(state, "document")
-	if !validUUID(str(doc, "file_id")) {
-		return false
-	}
-	format := obj(obj(doc, "validation"), "format")
-	media := str(doc, "media_type")
-	path := artifactDeliveryPath(media, validUUID(str(doc, "context_id")), q.artifactPipelineCatalog(), format)
-	if len(path) == 0 {
-		return false
-	}
-	state["fallback_steps"] = path
-	state["fallback_cursor"] = 0
-	delete(state, "bound_step")
-	q.artifactEvent(original, "delivery.fallback", M{"source_ref": pick(doc, "id", "revision"), "steps": path})
-	return true
-}
-
 func semanticResultProblem(value M) string {
 	if value["ok"] == false {
 		return "Инструмент сообщил об ошибке; диагностика сохранена в tool_result"

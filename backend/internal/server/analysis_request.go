@@ -42,6 +42,7 @@ type AnalysisRequest struct {
 	reservation     *llmReservedSlot
 	chatSections    bool // Private first-response framing; public APIs remain unchanged.
 	nativeChatTools bool // Use provider tool calls for an interactive chat round.
+	scopedAgent     bool // The caller supplied the complete child context, including selected evidence.
 	chatFinalOnly   bool // Final chat requests contain evidence and have no callable functions.
 	Stream          AnalysisStream
 	// Reasoning asks the model for its reasoning channel by default for this

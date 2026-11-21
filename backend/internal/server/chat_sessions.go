@@ -64,15 +64,16 @@ func (q *request) chatSessionHistory(request M) []any {
 	return history
 }
 
-// Tool resources can exist before the plugin exports a downloadable file.
-// Recover their identifiers from committed receipts in the same conversation.
+// A draft and its export are two views of the same resource. Keep them
+// together across turns even if the model's textual history was compacted.
 func (q *request) chatPriorToolResources(request M) []M {
 	if !validUUID(str(request, "session_id")) {
 		return nil
 	}
 	return q.wfRows(`WITH receipts AS (
 	 SELECT s.output#>>'{context,tool_result,resource_id}' AS resource_id,
-	        r.graph#>>'{nodes,1,type}' AS tool_id,
+	        r.graph#>>'{nodes,1,parameters,resource_id}' AS input_resource_id,
+	        r.graph#>>'{nodes,1,type}' AS tool_id, c.id AS request_id,
 	        s.output#>>'{context,tool_result,status}' AS status,
 	        s.output#>'{context,tool_result,slides_count}' AS slides_count,
 	        s.updated_at, s.id
@@ -81,14 +82,25 @@ func (q *request) chatPriorToolResources(request M) []M {
 	 JOIN wf_runs p ON p.id=r.parent_id AND p.definition_id='builtin.chat' AND p.parent_id IS NULL
 	 JOIN wf_steps s ON s.run_id=r.id AND s.node_id='step-1' AND s.state='COMPLETED'
 	 WHERE c.session_id=$1 AND (c.created_at,c.id)<($2::timestamptz,$3::uuid)
-	   AND r.mode='live' AND r.graph#>>'{nodes,1,parameters,resource_id}' IS NULL
+	   AND r.mode='live' AND c.context_valid
 	   AND jsonb_typeof(s.output#>'{context,tool_result,resource_id}')='string'
-	), latest AS (
+	), drafts AS (
 	 SELECT DISTINCT ON (resource_id) * FROM receipts
+	 WHERE input_resource_id IS NULL
 	 ORDER BY resource_id, updated_at DESC, id DESC
+	), exports AS (
+	 SELECT DISTINCT ON (r.resource_id) r.resource_id, r.tool_id, r.request_id, r.updated_at,
+	        jsonb_build_object('id',f.id,'filename',f.filename,'media_type',f.media_type,
+	          'download_url','/api/v1/files/'||f.id::text||'/download') AS saved_file
+	 FROM receipts r JOIN plugin_files f ON f.operation_id=r.id AND f.deleted_at IS NULL
+	 WHERE r.status='saved' AND r.input_resource_id=r.resource_id
+	 ORDER BY r.resource_id, r.updated_at DESC, r.id DESC
 	)
-	SELECT resource_id, tool_id, status, slides_count
-	FROM latest ORDER BY updated_at DESC, id DESC LIMIT 20`, request["session_id"], request["created_at"], request["id"])
+	SELECT d.resource_id, d.tool_id, COALESCE(e.request_id,d.request_id) AS request_id,
+	       CASE WHEN e.saved_file IS NOT NULL THEN 'saved' ELSE d.status END AS status,
+	       d.slides_count, e.tool_id AS export_tool_id, e.saved_file
+	FROM drafts d LEFT JOIN exports e ON e.resource_id=d.resource_id
+	ORDER BY GREATEST(d.updated_at,e.updated_at) DESC, d.id DESC LIMIT 20`, request["session_id"], request["created_at"], request["id"])
 }
 
 func (q *request) chatScopeSQL(scope string, args []any) (string, []any) {

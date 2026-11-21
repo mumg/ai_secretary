@@ -21,7 +21,7 @@ func TestChatToolPermissionDefaults(t *testing.T) {
 		{M{"id": "core.create_task", "side_effects": true}, "task_write"},
 		{M{"id": "core.memory.save", "side_effects": true}, "memory_write"},
 		{M{"id": "core.processing.clear", "side_effects": true}, "app_admin"},
-		{M{"id": "synthetic_office:create_pptx", "side_effects": true, "file_transport": "binary"}, chatPermissionNone},
+		{M{"id": "synthetic_office:create_presentation", "side_effects": true, "file_transport": "binary"}, chatPermissionNone},
 		{M{"id": "synthetic_tracker:issue_create", "side_effects": true}, "external_write"},
 		{M{"id": "synthetic_tracker:conference_create", "side_effects": true, "requires_permission": "calendar_write"}, "calendar_write"},
 		{M{"id": "synthetic_office:export", "side_effects": true, "requires_permission": chatPermissionNone}, chatPermissionNone},

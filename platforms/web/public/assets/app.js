@@ -1502,8 +1502,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const activeReply = [...state.chatRows].reverse().find(row => !["COMPLETED","FAILED"].includes(row.status));
     updateChatStop();
     const statusRow = activeReply || state.chatRows.at(-1);
-    $("chat-status").innerHTML = window.SecretaryObjectChat?.composerStatusHTML(statusRow) || "";
     $("chat-status").hidden = !statusRow;
+    window.SecretaryObjectChat?.renderComposerStatus($("chat-status"), statusRow);
     $("chat-quick-replies").innerHTML = window.SecretaryObjectChat?.suggestionsHTML($("send").disabled ? [] : activeReply?.suggestions) || "";
     if (atBottom) scroller.scrollTop = scroller.scrollHeight;
     else {

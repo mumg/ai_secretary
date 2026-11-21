@@ -1,7 +1,7 @@
 # Office plugin
 
 Offline Node.js tools for DOCX, XLSX and PPTX. The server must support the
-`runtime_files` manifest field, binary transport and migration 0106 (chat working context and raster previews). No Microsoft Office installation is
+`runtime_files` manifest field, binary transport and migration 0106 (chat working context and raster previews). No external office application is
 needed for generation or structural reading.
 
 Requirements: [Office](../../requirements/plugins/office.md).

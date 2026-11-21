@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestDynamicChatSelectsAddressBookFromFullToolCatalog(t *testing.T) {
+func TestDynamicChatDiscoversAddressBookAfterInitialTools(t *testing.T) {
 	s := testServer(t)
 	var requests, calls atomic.Int32
 	remote := addressBookEWS(t, "synthetic@example.test", "Лидия Примерная", &requests, false)
@@ -26,22 +26,27 @@ func TestDynamicChatSelectsAddressBookFromFullToolCatalog(t *testing.T) {
 		switch calls.Add(1) {
 		case 1:
 			tools := workflowRecords(input["native_tool_declarations"])
-			var addressBook, unrelated bool
+			if len(tools) != 4 {
+				t.Fatalf("expected four initial declarations, got %d", len(tools))
+			}
+			for _, id := range []string{chatToolSearchID, "core.skills.search", "core.skills.read", "core.skills.read_file"} {
+				if !fixtureDeclaresChatTool(input, id) {
+					t.Error("initial declaration missing", id)
+				}
+			}
+			return M{"action": "search", "query": "address_book.search"}
+		case 2:
+			tools := workflowRecords(input["native_tool_declarations"])
+			var addressBook bool
 			for _, tool := range tools {
 				function := obj(tool, "function")
 				name := str(function, "name")
-				if name == chatToolWireName("core.tools.search") {
-					t.Error("tool search appeared in native declarations")
-				}
 				if name == chatToolWireName("core.address_book.search") {
 					addressBook = str(function, "description") != "" && workflowValidateSchema(obj(function, "parameters"), M{"query": "Лидия Примерная"})
 				}
-				if name == chatToolWireName("function:"+id) {
-					unrelated = true
-				}
 			}
-			if !addressBook || !unrelated {
-				t.Error("native declarations omitted tools or descriptions from the available catalog")
+			if len(tools) != 5 || !addressBook || fixtureDeclaresChatTool(input, "function:"+id) {
+				t.Error("discovery did not add exactly the requested declaration")
 			}
 			return M{"action": "call", "tool_id": "core.address_book.search", "arguments": M{"query": "Лидия Примерная"}}
 		default:
@@ -52,7 +57,7 @@ func TestDynamicChatSelectsAddressBookFromFullToolCatalog(t *testing.T) {
 	s.processChat(context.Background())
 	pumpToolWorkflow(t, s, 30)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || row["answer"] != "synthetic@example.test" || requests.Load() != 1 || calls.Load() != 2 {
+	if row["status"] != "COMPLETED" || row["answer"] != "synthetic@example.test" || requests.Load() != 1 || calls.Load() != 3 {
 		t.Fatal("address book was mistaken for an unavailable capability", row["status"], row["error"], calls.Load(), requests.Load())
 	}
 }
