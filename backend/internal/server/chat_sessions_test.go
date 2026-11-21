@@ -33,7 +33,7 @@ func TestChatSessionsKeepContextAndIsolateConversations(t *testing.T) {
 		default:
 			t.Error("unexpected additional model request")
 		}
-		writeJSON(w, 200, M{"message": M{"content": "Sample answer for " + str(envelope, "user_request")}, "done": true, "done_reason": "stop"})
+		writeJSON(w, 200, M{"message": M{"content": fixtureChatFramePrefix(messages) + "MESSAGE\nSample answer for " + str(envelope, "user_request") + "\n" + fixtureChatFramePrefix(messages) + "END\n"}, "done": true, "done_reason": "stop"})
 	}))
 	defer model.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "sample"}}}, 200)

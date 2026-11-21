@@ -11,15 +11,15 @@ func TestChatConversationBypassesArchive(t *testing.T) {
 			memoryFixture(t, s, "Нейтральная запись", "Отдельные сведения учебного архива.", "ACTIVE", nil, nil)
 			answers := 0
 			chatWorkflowModel(t, s, func(input M) any {
-				if boolean(input, "classification_only") || input["candidates"] != nil {
+				if input["candidates"] != nil {
 					t.Error("ordinary conversation entered separate archive routing")
 				}
 				answers++
 				if input["user_request"] != query {
 					t.Error("direct response lost the original request")
 				}
-				for _, item := range workflowRecords(input["native_tool_declarations"]) {
-					if obj(item, "function")["name"] == chatToolWireName("core.workflow.save") {
+				for _, item := range workflowRecords(input["tool_catalog"]) {
+					if item["id"] == "core.workflow.save" {
 						t.Error("the chat advertised workflow management")
 					}
 				}

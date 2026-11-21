@@ -213,12 +213,8 @@ func TestMCPToolDiscoveredByLLMChat(t *testing.T) {
 			return M{"action": "search", "query": toolID}
 		}
 		if len(observations) == 1 {
-			for _, tool := range workflowRecords(input["native_tool_declarations"]) {
-				function := obj(tool, "function")
-				if function["name"] == chatToolWireName(toolID) && str(function, "description") != "" && workflowValidateSchema(obj(function, "parameters"), M{"key": "synthetic-key"}) {
-					seen.Store(true)
-				}
-			}
+			tool := chatCatalogTool(workflowRecords(input["tools"]), toolID)
+			seen.Store(str(tool, "description") != "")
 			return M{"action": "call", "tool_id": toolID, "arguments": M{"key": "synthetic-key"}}
 		}
 		result := obj(observations[len(observations)-1], "result")

@@ -6,18 +6,24 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 )
+
+var fixtureChatFrame = regexp.MustCompile(`(?m)^(---------------[0-9a-f]{32}-)MESSAGE$`)
+
+func fixtureChatFramePrefix(messages []M) string {
+	match := fixtureChatFrame.FindStringSubmatch(str(messages[0], "content"))
+	if len(match) == 2 {
+		return match[1]
+	}
+	return ""
+}
 
 func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ...func(M) any) {
 	t.Helper()
 	legacy := &chatLegacyAdapter{server: s}
-	var callSequence atomic.Uint64
-	var requests sync.Map
-	var pendingDiscovery sync.Map
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			writeJSON(w, 200, M{"data": []M{{"id": "synthetic-chat-manager"}}})
@@ -29,43 +35,9 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 			t.Error("chat workflow model must use streaming transport")
 		}
 		messages := workflowRecords(body["messages"])
-		for i := len(messages) - 1; i >= 0; i-- {
-			if messages[i]["role"] == "user" {
-				check(json.Unmarshal([]byte(str(messages[i], "content")), &input))
-				break
-			}
-		}
-		_, raw := chatLegacyRawServers.Load(s)
-		// Keep older scenario data while exercising the native wire protocol.
-		native := !raw && input["catalog_size"] != nil
-		var scheduled any
-		if native {
-			input["native_tool_declarations"] = body["tools"]
-			observations := workflowRecords(input["observations"])
-			for _, message := range messages {
-				if message["role"] != "tool" {
-					continue
-				}
-				var receipt M
-				check(json.Unmarshal([]byte(str(message, "content")), &receipt))
-				if request, ok := requests.Load(str(message, "tool_call_id")); ok {
-					call := request.(M)
-					if boolean(call, "fixture_discovery") {
-						if answer, ok := pendingDiscovery.LoadAndDelete(str(message, "tool_call_id")); ok {
-							scheduled = answer
-						}
-						continue
-					}
-					receipt["tool_id"], receipt["arguments"] = call["tool_id"], call["arguments"]
-				}
-				observations = append(observations, receipt)
-			}
-			input["observations"] = observations
-		}
+		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
 		var answer any
-		if scheduled != nil {
-			answer = scheduled
-		} else if boolean(input, "skill_selection") {
+		if boolean(input, "skill_selection") {
 			answer = M{"skill_ids": []string{}}
 			if len(policies) > 5 && policies[5] != nil {
 				answer = policies[5](input)
@@ -93,7 +65,24 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		} else if boolean(input, "goal_review") {
 			answer = chatSyntheticPermissions(input, M{"faithful": true, "issues": []string{}})
 		} else {
-			answer = legacy.respond(input, respond)
+			answer = legacy.respond(input, func(input M) any {
+				value := respond(input)
+				if boolean(input, "classification_only") {
+					if _, call := chatLegacyDecision(value); call {
+						return M{"category": "tools"}
+					}
+					if decision, ok := value.(M); ok && decision["action"] == "answer" {
+						value = str(decision, "answer")
+					}
+					if answer, ok := value.(string); ok {
+						prefix := fixtureChatFramePrefix(messages)
+						return prefix + "MESSAGE\n" + answer + "\n" + prefix + "END\n"
+					}
+				} else if reply, ok := value.(string); ok && str(input, "pipeline_phase") != "" {
+					return M{"action": "answer", "answer": reply, "completion": M{"status": "achieved", "basis": "Synthetic result available"}}
+				}
+				return value
+			})
 		}
 		// Existing workflow fixtures focus on execution rather than interpretation.
 		// Supply generic model output for the new fields unless a test provides its
@@ -114,48 +103,11 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 				decision["completion"] = M{"status": "achieved", "basis": "Synthetic result available"}
 			}
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		if native {
-			if decision, legacy := chatLegacyDecision(answer); legacy {
-				planned := chatLegacyCalls(decision)
-				discover := []M{}
-				seen := stringSet{}
-				if scheduled == nil && fixtureDeclaresChatTool(input, chatToolSearchID) && len(planned) <= chatBatchCallLimit {
-					for _, call := range planned {
-						id := str(call, "tool_id")
-						if id != "" && !seen[id] && !fixtureDeclaresChatTool(input, id) {
-							discover = append(discover, M{"tool_id": chatToolSearchID, "arguments": M{"query": id}, "fixture_discovery": true})
-							seen[id] = true
-						}
-					}
-				}
-				// Domain fixtures specify their intended calls. Discover any missing
-				// declarations before replaying that decision without a second callback.
-				if len(discover) > 0 {
-					planned = discover
-				}
-				calls := []M{}
-				for i, call := range planned {
-					id := fmt.Sprintf("fixture_%d", callSequence.Add(1))
-					requests.Store(id, call)
-					if len(discover) > 0 && i == len(planned)-1 {
-						pendingDiscovery.Store(id, decision)
-					}
-					calls = append(calls, M{"index": i, "id": id, "type": "function", "function": M{
-						"name": chatToolWireName(str(call, "tool_id")), "arguments": string(workflowJSON(obj(call, "arguments"))),
-					}})
-				}
-				fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", workflowJSON(M{"choices": []M{{"delta": M{"tool_calls": calls}, "finish_reason": "tool_calls"}}}))
-				return
-			}
-			if decision, ok := answer.(M); ok && decision["action"] == "answer" {
-				answer = str(decision, "answer")
-			}
-		}
 		content, ok := answer.(string)
 		if !ok {
 			content = string(workflowJSON(answer))
 		}
+		w.Header().Set("Content-Type", "text/event-stream")
 		runes := []rune(content)
 		for _, part := range []string{string(runes[:len(runes)/2]), string(runes[len(runes)/2:])} {
 			fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": part}}}}))
@@ -168,12 +120,7 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 }
 
 func fixtureDeclaresChatTool(input M, id string) bool {
-	for _, tool := range workflowRecords(input["native_tool_declarations"]) {
-		if obj(tool, "function")["name"] == chatToolWireName(id) {
-			return true
-		}
-	}
-	return false
+	return chatCatalogTool(workflowRecords(input["tools"]), id) != nil
 }
 
 func chatWorkflowTurn(t *testing.T, s *Server, session M, text string) M {

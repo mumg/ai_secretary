@@ -73,9 +73,7 @@ func TestHarnessFinalizesAfterRepeatedInvalidCalls(t *testing.T) {
 	request := M(call(t, s, "POST", "/api/v1/chat/requests", M{
 		"session_id": session["id"], "query": "Проверь учебную запись",
 	}, 202).(map[string]any))
-	if !s.processChat(t.Context()) {
-		t.Fatal("chat request was not admitted")
-	}
+	admitPersistedNativeChat(t, s, request)
 	pumpToolWorkflow(t, s, 16)
 	result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(request, "id"), nil, 200).(map[string]any))
 	if attempts.Load() != 3 || finalRequests.Load() != 1 || result["status"] != "COMPLETED" || result["answer"] != answer {

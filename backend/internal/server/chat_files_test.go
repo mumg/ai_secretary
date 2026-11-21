@@ -63,6 +63,9 @@ func TestChatAttachmentsStayInSessionAndReachToolAgent(t *testing.T) {
 		t.Fatal("Attachment missing from request", turn)
 	}
 	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
 		files := workflowRecords(input["attached_files"])
 		if len(files) != 1 || !strings.HasPrefix(str(files[0], "id"), "ref_") || files[0]["filename"] != file["filename"] || files[0]["download_url"] != file["download_url"] {
 			t.Error("File metadata missing from model", input["attached_files"])

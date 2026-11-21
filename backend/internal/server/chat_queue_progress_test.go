@@ -42,7 +42,7 @@ func TestChatReportsProviderQueueAndResumes(t *testing.T) {
 		case <-r.Context().Done():
 			return
 		}
-		writeJSON(w, 200, M{"message": M{"content": "Synthetic complete answer"}, "done": true, "done_reason": "stop"})
+		writeJSON(w, 200, M{"message": M{"content": fixtureChatFramePrefix(messages) + "MESSAGE\nSynthetic complete answer\n" + fixtureChatFramePrefix(messages) + "END\n"}, "done": true, "done_reason": "stop"})
 	}))
 	defer func() { cancel(); provider.Close() }()
 	connection := routingConnection(t, s, "Synthetic chat provider", "ollama", provider.URL, "synthetic-chat", "", M{})
@@ -70,7 +70,7 @@ func TestChatReportsProviderQueueAndResumes(t *testing.T) {
 		t.Fatal("chat bypassed the occupied provider slot")
 	}
 	var priority int
-	if err := s.Pool.QueryRow(ctx, "SELECT priority FROM llm_recent_requests WHERE request_type='chat_tools' AND outcome='pending' AND phase='waiting'").Scan(&priority); err != nil {
+	if err := s.Pool.QueryRow(ctx, "SELECT priority FROM llm_recent_requests WHERE request_type='chat_intent' AND outcome='pending' AND phase='waiting'").Scan(&priority); err != nil {
 		t.Fatal("waiting chat inference has no admission record", err)
 	}
 	if priority != 100 {
@@ -84,7 +84,7 @@ func TestChatReportsProviderQueueAndResumes(t *testing.T) {
 	}
 	var resumedStage string
 	check(s.Pool.QueryRow(ctx, "SELECT stage FROM chat_request_live WHERE request_id=$1", turn["id"]).Scan(&resumedStage))
-	if resumedStage != "generating" {
+	if resumedStage != "intent" {
 		t.Fatal("queue admission did not restore generation", resumedStage)
 	}
 	close(generationRelease)

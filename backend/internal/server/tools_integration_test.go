@@ -87,6 +87,9 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 		q.insert("communication_sources", M{"id": "synthetic_calendar", "label": "Synthetic calendar", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": remote.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
 	})
 	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
 		identity := obj(input, "user_identity")
 		if len(stringsArray(identity["addresses"])) != 1 || stringsArray(identity["addresses"])[0] != "owner@example.test" {
 			t.Error("model cannot identify the owner from configured identity")

@@ -48,7 +48,7 @@ func TestChatConfirmationReturnsExplicitDecisionAcrossRestart(t *testing.T) {
 			if row["status"] != "COMPLETED" || row["control_state"] == "PAUSED" {
 				t.Fatal("confirmation led to a stalled chat", row["status"], row["error"])
 			}
-			if tc.status == "REJECTED" && (calls.Load() != 1 || !strings.Contains(str(row, "answer"), "остановлено")) {
+			if tc.status == "REJECTED" && (calls.Load() != 1 || !strings.Contains(str(row, "answer"), "Выполнение отменено")) {
 				t.Fatal("rejected confirmation continued the agent", calls.Load(), row["answer"])
 			}
 			policyJob(t, restarted, func(q *request) {

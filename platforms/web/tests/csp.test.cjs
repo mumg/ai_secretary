@@ -2,10 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
 const http = require('node:http');
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
+const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '../../..');
 const chrome = [process.env.CHROME_BIN,
@@ -43,14 +41,14 @@ test('browser renders the QR under production CSP while data scripts remain bloc
     res.end('<!doctype html><html><head><script src="/check.js" defer></script></head><body></body></html>');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'secretary-csp-chrome-'));
-  t.after(() => { server.close(); fs.rmSync(profile, { recursive: true, force: true }); });
-  const { stdout } = await promisify(execFile)(chrome, [
-    '--headless', '--disable-gpu', '--disable-background-networking', '--no-first-run',
-    `--user-data-dir=${profile}`, '--virtual-time-budget=2000', '--dump-dom',
-    `http://127.0.0.1:${server.address().port}/`,
-  ], { timeout: 30_000, maxBuffer: 1_000_000 });
-  assert.match(stdout, /data-qr-loaded="yes"/);
-  assert.match(stdout, /data-script-blocked="yes"/);
-  assert.doesNotMatch(stdout, /data-unsafe-script="executed"/);
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.waitForFunction(() => document.body.dataset.qrLoaded && document.body.dataset.scriptBlocked);
+  const { qrLoaded, scriptBlocked, unsafeScript } = await page.locator('body').evaluate(body => ({ ...body.dataset }));
+  assert.equal(qrLoaded, 'yes');
+  assert.equal(scriptBlocked, 'yes');
+  assert.equal(unsafeScript, undefined);
 });

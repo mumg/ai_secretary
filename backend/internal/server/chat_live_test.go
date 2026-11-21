@@ -49,32 +49,41 @@ func testQueuedChatStreamsProgress(t *testing.T, provider string, reasoningBound
 		default:
 			t.Error("unexpected model retry")
 		}
+		prefix := fixtureChatFramePrefix(messages)
 		if provider == "ollama" {
 			w.Header().Set("Content-Type", "application/x-ndjson")
-			fmt.Fprintln(w, `{"message":{"content":"Первый "},"done":false}`)
+			fmt.Fprintln(w, string(workflowJSON(M{"message": M{"content": prefix + "MESSAGE\nПервый "}, "done": false})))
 			w.(http.Flusher).Flush()
 			<-release
-			fmt.Fprintln(w, `{"message":{"content":"ответ"},"done":true,"done_reason":"stop"}`)
+			fmt.Fprintln(w, string(workflowJSON(M{"message": M{"content": "ответ\n" + prefix + "END\n"}, "done": true, "done_reason": "stop"})))
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		start := "Первый "
+		start, end := prefix+"MESSAGE\nПервый ", "ответ\n"+prefix+"END\n"
 		if reasoningBoundary {
 			fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": "да\n</thi"}}}}))
 			w.(http.Flusher).Flush()
-			start = "nk>\n\n" + start
+			start, end = "nk>\n\nПервый ", "ответ"
 		}
 		fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": start}}}}))
 		w.(http.Flusher).Flush()
 		<-release
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ответ\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": end}, "finish_reason": "stop"}}}))
 	}))
 	t.Cleanup(model.Close)
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": provider, "base_url": model.URL, "model": "sample"}}}, 200)
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 	row := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Нейтральный вопрос"}, 202).(map[string]any))
 	finished := make(chan bool, 1)
-	go func() { finished <- s.processChat(context.Background()) }()
+	if reasoningBoundary {
+		admitPersistedNativeChat(t, s, row)
+		go func() {
+			pumpToolWorkflow(t, s, 10)
+			finished <- true
+		}()
+	} else {
+		go func() { finished <- s.processChat(context.Background()) }()
+	}
 	frontend := httptest.NewServer(s)
 	defer frontend.Close()
 	client := &http.Client{Timeout: 20 * time.Second}
@@ -103,7 +112,7 @@ func testQueuedChatStreamsProgress(t *testing.T, provider string, reasoningBound
 		stages = append(stages, str(update, "stage"))
 		if str(update, "partial_answer") == "Первый " {
 			steps := workflowRecords(update["steps"])
-			if !slices.ContainsFunc(steps, func(step M) bool { return step["stage"] == "generating" }) ||
+			if !slices.ContainsFunc(steps, func(step M) bool { return step["stage"] == "generating" || step["stage"] == "intent" }) ||
 				str(update, "stage") != "answer" {
 				t.Fatalf("generation or answer progress missing: %v", steps)
 			}
