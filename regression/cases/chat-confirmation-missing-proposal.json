@@ -4,6 +4,8 @@
   "status": "implemented",
   "condition": "A fictional request asks to find time for a meeting. Calendar lookup returns a verified free slot for three fictional participants.",
   "reported_behavior": "The assistant asks to confirm the best time without showing the date, time, timezone or participants, and displays confirmation buttons.",
-  "expected_behavior": "Return the found time for a find-only request. Any AI confirmation must include a concrete visible proposal before the buttons. Reject missing proposal details before creating a review, preserve their revision and return the shown proposal with the user's decision. A persisted unanswered empty confirmation returns to the planner without fabricating consent or rejection.",
-  "checks": ["TestChatConfirmationProposalIsRequiredAndVisible", "TestChatOldEmptyConfirmationReturnsToPlanner"]
+  "expected_behavior": "A confirmation includes a concrete visible proposal before the buttons. Reject requests missing proposal details, protect the shown revision and return the exact proposal alongside the user's decision.",
+  "checks": [
+    "TestChatConfirmationProposalIsRequiredAndVisible"
+  ]
 }

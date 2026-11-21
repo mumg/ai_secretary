@@ -75,15 +75,15 @@
       failed:'<path d="M8 4.5v4.2M8 11.2h.01"/>',
       current:'<circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/>'
     };
-    const node = (state, label, body) => `<li class="chat-plan-step" data-state="${esc(state)}" title="${esc(label)}" aria-label="${esc(label)}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${body || ''}</svg></li>`;
-    const items = steps.map((step, index) => node(names[step.state] ? step.state : 'pending', fmt('Шаг {0} из {1}: {2} — {3}', index + 1, steps.length, step.title || '', names[step.state] || names.pending), icons[step.state]));
+    const node = (state, label, body, agent = false) => `<li class="chat-plan-step" data-state="${esc(state)}"${agent ? ' data-kind="agent"' : ''} title="${esc(label)}" aria-label="${esc(label)}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${body || ''}</svg></li>`;
+    const items = steps.map((step, index) => node(names[step.state] ? step.state : 'pending', fmt('Шаг {0} из {1}: {2} — {3}', index + 1, steps.length, step.title || '', names[step.state] || names.pending), step.kind === 'agent' && step.state === 'current' ? '<rect x="6" y="6" width="4" height="4" fill="currentColor" stroke="none"/>' : icons[step.state], step.kind === 'agent'));
     const result = ['done', 'current', 'stopped'].includes(progress.result) ? progress.result : 'pending';
     const resultName = {done:tr('цель достигнута'), current:tr('проверка результата'), stopped:tr('остановлено'), pending:tr('ожидает')}[result];
     items.push(node(`result-${result}`, fmt('Итог: {0}', resultName), '<path d="M5.5 12.5v-9m0 .6h5.2l-1.2 2 1.2 2H5.5"/>'));
-    const current = steps.find(step => step.state === 'current' || step.state === 'failed');
+    const current = steps.find(step => step.state === 'current') || steps.find(step => step.state === 'failed');
     const done = steps.filter(step => step.state === 'done').length;
     const caption = current ? current.title : result === 'done' ? tr('Все шаги выполнены') : result === 'current' ? tr('Проверка результата') : '';
-    if (compact) return `<span class="chat-plan chat-plan-compact" role="group" aria-label="${esc(fmt('Ход плана: выполнено {0} из {1}', done, steps.length))}"><ol class="chat-plan-track">${items.join('')}</ol></span>`;
+    if (compact) return `<div class="chat-plan chat-plan-compact" role="group" aria-label="${esc(fmt('Ход плана: выполнено {0} из {1}', done, steps.length))}"><ol class="chat-plan-track">${items.join('')}</ol></div>`;
     return `<div class="chat-plan" role="group" aria-label="${esc(fmt('Ход плана: выполнено {0} из {1}', done, steps.length))}"><ol class="chat-plan-track">${items.join('')}</ol><span class="chat-plan-count">${done}/${steps.length}</span>${caption ? `<span class="chat-plan-caption" title="${esc(caption)}">${esc(caption)}</span>` : ''}</div>`;
   }
   function durationHTML(row) {
@@ -122,10 +122,34 @@
     const sources=Array.isArray(live.sources)?live.sources:[];
     const id=String(row.id || '');
     const details=history.length || sources.length ? `<details class="chat-progress-details" data-chat-progress-id="${esc(id)}"${expandedProgress.has(id)?' open':''}><summary>${esc(tr('Подробности'))}</summary><div class="chat-progress-detail-body"><div class="chat-progress-title">${esc(history.at(-1)||'')}</div>${history.slice(0,-1).map(text=>`<div>${esc(text)}</div>`).join('')}${sources.map(source=>`<div>${esc(source.key||'')} · ${esc(source.source_label||tr('База знаний'))} · ${esc(source.title||tr('Без названия'))}</div>`).join('')}</div></details>` : '';
-    const plan = planProgressHTML(live.plan_progress || row.plan_progress, true);
+    const progress = live.plan_progress || row.plan_progress;
+    const plan = planProgressHTML(progress, true);
+    const agent = progress?.active_agent;
+    const owner = progress?.steps?.findIndex(step => step.kind === 'agent' && step.state === 'current') ?? -1;
+    const hasBranch = owner >= 0 && Array.isArray(agent?.steps) && agent.steps.length > 0 && !['COMPLETED','FAILED','CANCELLED'].includes(row.status);
+    const branch = hasBranch ? `<div class="chat-agent-plan" style="--agent-index:${owner}">${planProgressHTML(agent, true)}</div>` : '';
+    const tracks = plan ? `<div class="chat-plan-rails"><div class="chat-plan-lanes">${plan}${branch}</div></div>` : '';
     const shown = plan ? message.replace(stepLabel, '') : message;
     const operation = shown ? `<span class="chat-current-operation" title="${esc(shown)}">${esc(shown.split('\n')[0])}</span>` : '';
-    return `<div class="chat-status-line" data-request-id="${esc(id)}"><div role="status">${workStateHTML(row,true)}${plan}${operation}</div>${details}</div>`;
+    const assignment = hasBranch ? `<span class="chat-agent-assignment" title="${esc(agent.title)}">${esc(agent.title)}</span>` : '';
+    return `<div class="chat-status-line" data-request-id="${esc(id)}"><div role="status"${plan ? ' class="chat-tracking-status"' : ''}>${workStateHTML(row,true)}${tracks}${operation}${assignment}</div>${details}</div>`;
+  }
+  function renderComposerStatus(host, row) {
+    const previous = host.querySelector('.chat-plan-rails');
+    const offset = previous?.scrollLeft || 0;
+    const oldFocus = previous?.dataset.focus;
+    host.innerHTML = composerStatusHTML(row);
+    const rails = host.querySelector('.chat-plan-rails');
+    if (!rails) return;
+    const active = rails.querySelector('.chat-agent-plan [data-state="current"]') || rails.querySelector('[data-state="current"], [data-state="result-current"], [data-state="result-done"]');
+    const owner = rails.querySelector('.chat-plan-lanes > .chat-plan [data-state="current"]');
+    rails.dataset.focus = JSON.stringify([row.id, owner?.title, active?.title]);
+    rails.scrollLeft = offset;
+    if (!active || oldFocus === rails.dataset.focus) return;
+    const marker = active.querySelector('svg').getBoundingClientRect();
+    const view = rails.getBoundingClientRect();
+    if (marker.right + 4 > view.right) rails.scrollLeft += marker.right + 4 - view.right;
+    else if (marker.left - 4 < view.left) rails.scrollLeft += marker.left - 4 - view.left;
   }
   function tickElapsed() {
     if (document.hidden) return;
@@ -144,6 +168,7 @@
   function progressHTML(row) {
     if (['COMPLETED','FAILED'].includes(row.status)) return '';
     const live = row.live || {}, steps = Array.isArray(live.steps) ? live.steps : [];
+    if ((live.plan_progress || row.plan_progress)?.steps?.length) return composerStatusHTML(row);
     const message = item => operationText(item.stage === 'waiting_llm' ? tr('Ожидаю свободный слот LLM') : item.message || tr('Ответ готовится на сервере…'));
     const full = message(live).trim(), firstLine = full.split(/\r?\n/)[0];
     const title = firstLine.length > 160 ? firstLine.slice(0, 157).trimEnd() + '…' : firstLine;
@@ -252,5 +277,5 @@
   }
   setInterval(() => { if (!document.hidden && current) void refresh(current); }, 3000);
   setInterval(tickElapsed, 1000);
-  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed, progressHTML, composerStatusHTML, durationHTML, planProgressHTML};
+  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed, progressHTML, composerStatusHTML, renderComposerStatus, durationHTML, planProgressHTML};
 })();

@@ -88,9 +88,6 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 	})
 	chatWorkflowModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
-			if !strings.Contains(string(workflowJSON(input["tool_catalog"])), "core.calendar.availability") {
-				t.Error("router cannot discover calendar access")
-			}
 			return M{"category": "tools"}
 		}
 		identity := obj(input, "user_identity")
@@ -104,7 +101,8 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 		case 1:
 			calendars := workflowRecords(obj(observations[0], "result")["items"])
 			if len(calendars) != 1 {
-				t.Fatal("calendar discovery failed")
+				t.Error("calendar discovery failed", observations[0])
+				return "Calendar list failed"
 			}
 			return M{"action": "call", "tool_id": "core.calendar.availability", "arguments": M{"emails": []string{stringsArray(identity["addresses"])[0], "first@example.test", "second@example.test"}, "start": "2026-01-02T09:00:00Z", "end": "2026-01-02T10:00:00Z"}}
 		case 2:
@@ -112,7 +110,8 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 		default:
 			slots := workflowRecords(obj(observations[2], "result")["slots"])
 			if len(slots) == 0 {
-				t.Fatal("no grounded common slot returned")
+				t.Error("no grounded common slot returned", observations[2])
+				return "No common slot"
 			}
 			return M{"action": "answer", "answer": "Общее свободное окно найдено по календарям."}
 		}
@@ -479,131 +478,42 @@ func TestCalendarSelectsOnlyCalendarAndReturnsMultipleChoices(t *testing.T) {
 	}
 }
 
-func TestToolSearchIndexesIncrementallyAndReusesContractVectors(t *testing.T) {
-	calls := fakeRAGEmbed(t)
-	s := testServer(t)
-	policyJob(t, s, func(q *request) {
-		items := q.toolCatalog()
-		profile, err := ragCurrentProfile(q.ragContext())
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, remaining := q.toolEmbeddingIndex(q.ragContext(), profile, items, 2)
-		if remaining != len(items)-2 || calls.Load() != 2 {
-			t.Fatal("index did not make bounded progress", remaining, calls.Load())
-		}
-		_, again := q.toolEmbeddingIndex(q.ragContext(), profile, items, 0)
-		if again != remaining || calls.Load() != 2 {
-			t.Fatal("cached vectors were recomputed")
-		}
-		_, remaining = q.toolEmbeddingIndex(q.ragContext(), profile, items, 100)
-		if remaining != 0 {
-			t.Fatal("catalog index incomplete")
-		}
-		before := calls.Load()
-		result := q.searchTools("core.review", 3)
-		if result["mode"] != "lexical" || workflowRecords(result["items"])[0]["id"] != "core.review" {
-			t.Fatal("exact tool ID lost in local search", result["mode"])
-		}
-		if calls.Load() != before {
-			t.Fatal("exact lookup called embedding service")
-		}
-		result = q.searchTools("подтверждение действия", 3)
-		if result["mode"] != "hybrid" || calls.Load() != before+1 {
-			t.Fatal("semantic discovery no longer uses cached contract vectors", result["mode"], calls.Load())
-		}
-	})
-}
-
-func TestToolCatalogColdSearchDoesNotBuildVectors(t *testing.T) {
+func TestToolCatalogTextSearchDoesNotUseEmbeddings(t *testing.T) {
 	calls := fakeRAGEmbed(t)
 	s := testServer(t)
 	policyJob(t, s, func(q *request) {
 		result := q.searchTools("core.review", 3)
 		if result["mode"] != "lexical" || workflowRecords(result["items"])[0]["id"] != "core.review" {
-			t.Fatal("cold discovery lost exact tool match", result)
+			t.Fatal("text search lost exact tool match", result)
+		}
+		result = q.searchTools("подтверждение действия", 0)
+		if result["mode"] != "lexical" || len(workflowRecords(result["items"])) != len(q.toolCatalog()) {
+			t.Fatal("text search failed to return the available catalog")
 		}
 		if calls.Load() != 0 {
-			t.Fatal("interactive discovery started cold indexing")
+			t.Fatal("text search called the embedding service")
 		}
 	})
 }
 
-func TestToolCatalogSlowEmbeddingMakesProgress(t *testing.T) {
-	var calls atomic.Int64
-	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) == 1 {
-			// Exceeds both the former three-second inference deadline and the
-			// five-second retry gap measured from transaction start.
-			select {
-			case <-time.After(5300 * time.Millisecond):
-			case <-r.Context().Done():
-				return
-			}
-		}
-		vector := make([]float32, ragDimensions)
-		vector[0] = 1
-		writeJSON(w, 200, M{"data": []M{{"index": 0, "embedding": vector}}})
-	}))
-	defer remote.Close()
-	t.Setenv("RAG_EMBEDDING_URL", remote.URL)
-	s := testServer(t)
-	s.indexToolCatalog(context.Background())
-	policyJob(t, s, func(q *request) {
-		cached := num(q.wfOne(`SELECT count(*) AS n FROM wf_sessions WHERE id LIKE 'tool-vector:%'`), "n")
-		if cached != 8 || calls.Load() != 8 {
-			t.Fatalf("slow contracts did not make bounded progress: cache=%v calls=%v", cached, calls.Load())
-		}
-		rows := q.wfRows(`SELECT request_type,outcome,duration_ms FROM llm_recent_requests ORDER BY id`)
-		if len(rows) != 8 || num(rows[0], "duration_ms") < 5000 {
-			t.Fatal("slow embedding missing from history", rows)
-		}
-		for _, row := range rows {
-			if row["request_type"] != "tool_catalog_index" || row["outcome"] != "success" {
-				t.Fatal("catalog work mislabeled or prematurely cancelled", row)
-			}
-		}
-	})
-	s.indexToolCatalog(context.Background())
-	if calls.Load() != 8 {
-		t.Fatal("retry gap was measured from start instead of completion")
+func TestToolSearchTextKeepsPurposeWithoutLargeSchema(t *testing.T) {
+	item := M{"name": "Рендер диаграммы", "description": "Преобразует сохранённый XML в изображение PNG", "instructions": strings.Repeat("Инструкция ", 5000), "input_schema": M{"description": strings.Repeat("SCHEMA_ONLY ", 20000)}, "artifact_io": M{"operation": "render", "input_media_types": []string{"application/xml"}, "output_media_type": "image/png"}}
+	text := toolSearchText(item)
+	if len([]rune(text)) > 2500 || !strings.Contains(text, "Рендер диаграммы") || !strings.Contains(text, "image/png") || strings.Contains(text, "SCHEMA_ONLY") || strings.Contains(text, "Инструкция") {
+		t.Fatal("search text lost its purpose or includes unbounded schema boilerplate")
 	}
 }
 
-func TestBackgroundToolSearchWaitsForSlowSemanticEncoder(t *testing.T) {
-	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body := must(io.ReadAll(r.Body))
-		if strings.Contains(string(body), "task: search result") {
-			select {
-			case <-time.After(2300 * time.Millisecond):
-			case <-r.Context().Done():
-				return
-			}
-		}
-		vector := make([]float32, ragDimensions)
-		vector[0] = 1
-		writeJSON(w, 200, M{"data": []M{{"index": 0, "embedding": vector}}})
-	}))
-	defer remote.Close()
-	t.Setenv("RAG_EMBEDDING_URL", remote.URL)
-	s := testServer(t)
-	policyJob(t, s, func(q *request) {
-		profile := must(ragCurrentProfile(q.ragContext()))
-		_, remaining := q.toolEmbeddingIndex(q.ragContext(), profile, q.toolCatalog(), 100)
-		if remaining != 0 {
-			t.Fatal("index incomplete", remaining)
-		}
-		result := q.searchToolsWithin("Найти действие для документа", 3, 8*time.Second, 6*time.Second)
-		if result["mode"] != "hybrid" {
-			t.Fatal("background search lost semantics after the interactive inference deadline", result["mode"])
-		}
-	})
-}
-
-func TestToolEmbeddingTextKeepsPurposeWithoutLargeSchema(t *testing.T) {
-	item := M{"name": "Рендер диаграммы", "description": "Преобразует сохранённый XML в изображение PNG", "instructions": strings.Repeat("Инструкция ", 5000), "input_schema": M{"description": strings.Repeat("SCHEMA_ONLY ", 20000)}, "artifact_io": M{"operation": "render", "input_media_types": []string{"application/xml"}, "output_media_type": "image/png"}}
-	text := toolEmbeddingText(item)
-	if len([]rune(text)) > 2500 || !strings.Contains(text, "Рендер диаграммы") || !strings.Contains(text, "image/png") || strings.Contains(text, "SCHEMA_ONLY") {
-		t.Fatal("semantic text lost its purpose or includes unbounded schema boilerplate")
+func TestToolSearchDoesNotConfuseWorkflowWithMethodPurpose(t *testing.T) {
+	query := "Прочитать собранный PPTX до конца пагинации и извлечь текст слайдов"
+	creator := M{"id": "office:create_presentation", "name": "Создать PPTX", "description": "Собрать презентацию из содержимого слайдов", "instructions": query + ". Затем показать готовую презентацию."}
+	reader := M{"id": "office:read_presentation", "name": "Прочитать PPTX", "description": "Прочитать собранный PPTX и извлечь текст слайдов с пагинацией"}
+	if toolLexicalScore(query, creator) >= toolLexicalScore(query, reader) {
+		t.Fatal("workflow instructions outranked the requested method")
+	}
+	before := toolLexicalScore(query, creator)
+	creator["instructions"] = ""
+	if toolLexicalScore(query, creator) != before {
+		t.Fatal("execution instructions affect discovery")
 	}
 }

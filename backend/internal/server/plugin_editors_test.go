@@ -248,7 +248,7 @@ func TestEditorBuiltPackage(t *testing.T) {
 		t.Fatal("No rendered pages")
 	}
 	office := installArtifactTestPlugin(t, s, "office")
-	deck := waitEditorTestRun(t, s, previewRun(t, s, turn, str(office, "id")+":create_pptx", M{"filename": "editor-composition.pptx", "slides": []M{{"id": "sample", "blocks": []M{{"type": "image", "file_id": pages[0]["id"], "fit": "contain", "x": 0.5, "y": 0.5, "w": 12, "h": 6.5}}}}}))
+	deck := waitEditorTestRun(t, s, previewRun(t, s, turn, str(office, "id")+":create_presentation", M{"filename": "editor-composition.pptx", "slides": []M{{"id": "sample", "blocks": []M{{"type": "image", "file_id": pages[0]["id"], "fit": "contain", "x": 0.5, "y": 0.5, "w": 12, "h": 6.5}}}}}))
 	policyJob(t, s, func(q *request) {
 		png := q.pluginFileReadBytes(q.one("SELECT * FROM plugin_files WHERE id=$1", pages[0]["id"]))
 		bytesPPTX := q.pluginFileReadBytes(q.one("SELECT * FROM plugin_files WHERE id=$1", deck["id"]))

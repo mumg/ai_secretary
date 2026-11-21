@@ -4,10 +4,8 @@
   "status": "implemented",
   "condition": "A synthetic local embedding service needs over five seconds to encode its first public tool contract; the tool catalog cache starts empty.",
   "reported_behavior": "The background catalog index cancels inference after three seconds and repeatedly retries missing contracts. Its telemetry incorrectly says knowledge base indexing. Interactive discovery also spends its response budget building cold vectors.",
-  "expected_behavior": "Allow the normal per-input embedding deadline within a bounded background batch, persist completed vectors and measure retry pacing from batch completion. Cold interactive discovery uses lexical search without building vectors. Record catalog indexing and search separately from knowledge base operations.",
+  "expected_behavior": "Publish tool descriptions and schemas directly. Tool selection and any legacy text catalog lookup make no embedding requests.",
   "checks": [
-    "TestToolCatalogSlowEmbeddingMakesProgress",
-    "TestToolCatalogColdSearchDoesNotBuildVectors",
-    "TestToolSearchIndexesIncrementallyAndReusesContractVectors"
+    "TestToolCatalogTextSearchDoesNotUseEmbeddings"
   ]
 }

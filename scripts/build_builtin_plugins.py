@@ -20,8 +20,6 @@ def build(destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     # Reused build directories must not ship the retired executable alongside its skill.
     (destination / "mr_workflow.secretary-plugin").unlink(missing_ok=True)
-    # The Office package keeps its installed ID but has a new distribution name.
-    (destination / "microsoft_office.secretary-plugin").unlink(missing_ok=True)
     metadata = []
     for name in PLUGINS:
         if name in {"office", "plantuml", "mermaid", "drawio"}:
@@ -41,7 +39,7 @@ def build(destination: Path) -> None:
             raise ValueError(f"Invalid bundled plugin size: {name}")
         with zipfile.ZipFile(package) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            expected_id = {"mts_link": "mts_link_meetings", "office": "microsoft_office", "plantuml": "plantuml", "mermaid": "mermaid", "drawio": "drawio"}.get(name, f"{name}_resources")
+            expected_id = {"mts_link": "mts_link_meetings", "office": "office", "plantuml": "plantuml", "mermaid": "mermaid", "drawio": "drawio"}.get(name, f"{name}_resources")
             if manifest["id"] != expected_id:
                 raise ValueError(f"Unexpected bundled plugin ID: {name}")
             for file, expected in manifest["sha256"].items():

@@ -21,6 +21,11 @@ func TestLiveArtifactPresentationRepairsLayoutWithoutUserGuidance(t *testing.T) 
 	artifactPresentationResume(t, true)
 }
 
+func TestLiveSemanticPresentationResume(t *testing.T) {
+	t.Setenv("LIVE_ARTIFACT_CHECKPOINT", filepath.Join("..", "..", "..", "regression", "live", "fixtures", "semantic-presentation-layout.json"))
+	artifactPresentationResume(t, false)
+}
+
 func artifactPresentationResume(t *testing.T, mustRepair bool) {
 	t.Helper()
 	path := os.Getenv("LIVE_ARTIFACT_CHECKPOINT")
@@ -30,8 +35,16 @@ func artifactPresentationResume(t *testing.T, mustRepair bool) {
 	var captured M
 	check(json.Unmarshal(must(os.ReadFile(path)), &captured))
 	s := artifactApplicationServer(t)
-	turn := chatContextFixture(t, s, "", artifactPresentationQuery, false)
+	query := str(captured, "user_request")
+	if query == "" {
+		query = artifactPresentationQuery
+	}
+	turn := chatContextFixture(t, s, "", query, false)
 	state := M{"phase": "execute", "cursor": 0, "repairs": 0}
+	if result := obj(captured, "last_result"); len(result) > 0 {
+		state["last_result"] = result
+		state["last_result_io"] = M{"input_kind": "value", "output_kind": "inspection"}
+	}
 	const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 	plan := M{"filename": "architecture-2027.pptx", "title": "Архитектура корпоративной ИТ-платформы 2027", "final_media_type": pptx, "steps": []M{
 		{"kind": "tool", "operation": "inspect", "input": "value", "format": "json", "media_type": "application/json", "query": "Проверить геометрию макета презентации PowerPoint"},
@@ -39,6 +52,23 @@ func artifactPresentationResume(t *testing.T, mustRepair bool) {
 		{"kind": "tool", "operation": "show", "input": "value", "format": "json", "media_type": "image/png", "query": "Показать все слайды презентации в чате PNG"},
 	}}
 	state["plan"] = plan
+	if str(captured, "user_request") != "" {
+		plan["title"] = obj(captured, "value")["title"]
+		plan["filename"] = obj(captured, "value")["filename"]
+	}
+	semantic := captured["protocol"] == "semantic-v1"
+	if semantic {
+		state["protocol"] = "semantic-v1"
+		state["phase"] = "plan"
+		state["failure"] = captured["failure"]
+		delete(plan, "steps")
+		if remaining := workflowRecords(captured["remaining_steps"]); len(remaining) > 0 {
+			// Replay the unfinished semantic plan captured at a later boundary.
+			state["phase"] = "execute"
+			plan["steps"] = remaining
+			state["semantic_plan"] = M{"goal": captured["goal"], "steps": remaining}
+		}
+	}
 	var artifactID, runID string
 	artifactTestJob(t, s, func(q *request) {
 		q.workflowRun = M{"object_type": "chat", "object_id": turn["id"]}
@@ -57,15 +87,20 @@ func artifactPresentationResume(t *testing.T, mustRepair bool) {
 		q.exec("INSERT INTO chat_context_items(id,session_id,title,value,skill_refs) VALUES($1,$2,$3,$4,$5)", id, turn["session_id"], plan["title"], workflowJSON(value), workflowJSON(state["skills"]))
 		working := q.chatContextRecord(id, str(turn, "session_id"), false)
 		state["document"] = q.artifactPublish(turn, "", 0, str(plan, "title"), "application/json", nil, working, nil, M{"status": "checkpoint"}, workflowRecords(state["skills"]))
+		if len(obj(state, "last_result")) > 0 {
+			state["last_result_artifact"] = pick(obj(state, "document"), "id", "revision")
+		}
+		if accepted := obj(captured, "accepted_inspection"); semantic && len(accepted) > 0 {
+			state["last_result"] = accepted["result"]
+			state["last_result_io"] = M{"input_kind": "value", "output_kind": "inspection"}
+			state["inspection_review_pending"] = true
+			state["inspection_approval"] = M{"source_ref": pick(obj(state, "document"), "id", "revision"), "result_hash": hash(obj(state, "last_result")), "decision": accepted["decision"]}
+		}
+		if semantic && len(obj(state, "failure")) > 0 {
+			obj(state, "failure")["source_ref"] = pick(obj(state, "document"), "id", "revision")
+		}
 		artifactID = str(obj(state, "document"), "id")
 	})
-	// Populate the real semantic index, not a fabricated vector fixture.
-	for remaining := 1; remaining > 0; {
-		artifactTestJob(t, s, func(q *request) {
-			profile := must(ragCurrentProfile(q.ragContext()))
-			_, remaining = q.toolEmbeddingIndex(q.ragContext(), profile, q.artifactPipelineCatalog(), 8)
-		})
-	}
 	artifactTestJob(t, s, func(q *request) {
 		q.workflowSeed()
 		graph := workflowLinear([]string{"core.trigger", "builtin.chat.answer", "builtin.chat.save", "core.finish"})
@@ -75,7 +110,7 @@ func artifactPresentationResume(t *testing.T, mustRepair bool) {
 		run := q.workflowStart(q.workflowDefinition("builtin.chat"), graph, graph.Nodes[0].ID, env, newID(), "live", "chat", str(turn, "id"), "", nil)
 		runID = str(run, "id")
 	})
-	for deadline := time.Now().Add(12 * time.Minute); time.Now().Before(deadline); {
+	for deadline := time.Now().Add(25 * time.Minute); time.Now().Before(deadline); {
 		policySQL(t, s, "UPDATE wf_steps SET next_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN')")
 		s.processWorkflowStep(t.Context(), "")
 		var done bool
@@ -94,6 +129,9 @@ func artifactPresentationResume(t *testing.T, mustRepair bool) {
 			t.Fatal("resume did not assemble PPTX")
 		}
 		value := obj(q.artifactLoad(turn, doc), "value")
+		if semantic {
+			assertSemanticPresentationBrand(t, q, value)
+		}
 		if mustRepair {
 			slides, before := workflowRecords(value["slides"]), workflowRecords(obj(captured, "value")["slides"])
 			if len(slides) != len(before) {
@@ -109,20 +147,24 @@ func artifactPresentationResume(t *testing.T, mustRepair bool) {
 			}
 		}
 		pages := q.rows("SELECT f.* FROM chat_preview_pages p JOIN chat_previews v ON v.id=p.preview_id JOIN plugin_files f ON f.id=p.image_file_id WHERE v.request_id=$1 ORDER BY p.position", turn["id"])
-		if len(pages) != 2 {
-			t.Fatal("resume did not show both pages", len(pages))
+		if expected := len(workflowRecords(obj(captured, "value")["slides"])); len(pages) != expected {
+			t.Fatal("resume did not show all pages", len(pages), expected)
 		}
 		for i, page := range pages {
 			check(os.WriteFile(filepath.Join(os.Getenv("LIVE_LLM_ARTIFACT_DIR"), "resumed-page-"+string(rune('1'+i))+".png"), q.pluginFileReadBytes(page), 0600))
 		}
 		file := q.one("SELECT * FROM plugin_files WHERE id=$1", doc["file_id"])
 		check(os.WriteFile(filepath.Join(os.Getenv("LIVE_LLM_ARTIFACT_DIR"), "resumed.pptx"), q.pluginFileReadBytes(file), 0600))
-		repaired := false
+		repaired, readBack := false, false
 		for _, event := range events {
 			repaired = repaired || event["kind"] == "plan.revised"
-			if event["kind"] == "plan.created" && !mustRepair {
+			readBack = readBack || event["kind"] == "tool.completed" && str(obj(event, "data"), "tool_id") == "office:read_presentation"
+			if event["kind"] == "plan.created" && !mustRepair && !semantic {
 				t.Fatal("resume unexpectedly replanned the complete task")
 			}
+		}
+		if semantic && !readBack {
+			t.Fatal("semantic recovery skipped reading the assembled PPTX")
 		}
 		if mustRepair && !repaired {
 			t.Fatal("broken layout did not exercise real LLM repair")

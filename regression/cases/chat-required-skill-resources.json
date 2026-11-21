@@ -1,9 +1,10 @@
 {
   "id": "chat-required-skill-resources",
   "kind": "chat_required_skill_resources",
-  "status": "implemented",
+  "status": "retired",
   "condition": "A synthetic multi-step task uses a selected method.",
   "reported_behavior": "A selected method is loaded but its mandatory reference files are skipped by the model.",
   "expected_behavior": "Read all pages of method-declared required_resources before planning; provide the complete text to the planner without advancing or replacing a domain plan. Loaded templates are readable as immutable resource.path/text and resource.result.path/text without duplicating content in model JSON. Invalid final assertion names are rejected before any tool effect.",
-  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation."
+  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation.",
+  "retired_reason": "The former chat planner and its decision protocol were replaced by the native tool loop."
 }

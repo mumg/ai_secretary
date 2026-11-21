@@ -3583,7 +3583,7 @@
             "description": "Invalid component output"
           }
         },
-        "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol. For file_transport=binary the host supplies bounded binary_inputs keyed by explicit file_id arguments. It omits the workflow envelope and destination/project routing. No file browsing or plugin settings are required. Hosted workspace_files processors receive workspace root, per-call input copies, output and cache directories instead of inline binary_inputs. Only this installation workspace is writable."
+        "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol. For file_transport=binary the host supplies bounded binary_inputs keyed by explicit file_id arguments. It omits the workflow envelope and destination/project routing. No file browsing or plugin settings are required. Hosted workspace_files processors receive workspace root, per-call input copies, output and cache directories and a scope_directory for related calls instead of inline binary_inputs. Only this installation workspace is writable."
       }
     },
     "/api/v1/plugins/{plugin}/workflow:component-complete": {

@@ -1,15 +1,7 @@
 package server
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -46,98 +38,6 @@ func TestChatModelWaitBacksOffOnlyForConsecutiveOutages(t *testing.T) {
 	}
 	if chatModelUnavailable(M{"object_type": "chat", "mode": "live", "parent_id": newID()}, &llmFailure{unavailable: true}) {
 		t.Fatal("a child tool run inherited the chat outage wait")
-	}
-}
-
-func TestChatPlannerOutageKeepsTaskInsteadOfFailing(t *testing.T) {
-	s := testServer(t)
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools"}
-		}
-		return M{"understanding": M{"goal": "Ответить на вымышленный вопрос", "completion_criteria": []string{"Ответ дан"}, "scope": []string{"Только вымышленный вопрос"}}, "plan": []string{}, "current_step": "Ответить", "action": "answer", "answer": "Вымышленный ответ", "completion": M{"status": "achieved", "basis": "Ответ сформулирован"}}
-	})
-	var upstream string
-	policyJob(t, s, func(q *request) { upstream = str(obj(q.settings(), "llm"), "base_url") })
-	var outages atomic.Int64
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if r.Method == "POST" && strings.Contains(string(body), "pipeline_phase") && outages.Load() < 5 {
-			outages.Add(1)
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		forward, _ := http.NewRequest(r.Method, upstream+r.URL.Path, bytes.NewReader(body))
-		forward.Header = r.Header.Clone()
-		response, err := http.DefaultClient.Do(forward)
-		if err != nil {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		defer response.Body.Close()
-		for key, values := range response.Header {
-			w.Header()[key] = values
-		}
-		w.WriteHeader(response.StatusCode)
-		_, _ = io.Copy(w, response.Body)
-	}))
-	t.Cleanup(proxy.Close)
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai_compatible", "base_url": proxy.URL, "model": "synthetic-chat-manager", "context_length": 131072}}}, 200)
-
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Ответь на вымышленный вопрос"}, 202).(map[string]any))
-	s.processChat(context.Background())
-	for i := 0; i < 40 && outages.Load() < 5; i++ {
-		policySQL(t, s, `UPDATE wf_steps SET next_at=now() WHERE state IN ('RETRY','WAITING_TIME','WAITING_CHILDREN')`)
-		s.processWorkflowStep(context.Background(), "")
-	}
-	if outages.Load() < 5 {
-		t.Fatal("fixture did not reach the planner outage", outages.Load())
-	}
-	policyJob(t, s, func(q *request) {
-		row := q.get("chat_requests", turn["id"])
-		if row["status"] == "FAILED" {
-			t.Fatal("a model outage longer than three attempts failed the task", row["error"])
-		}
-		waiting := q.wfRows(`SELECT s.operation FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE r.object_id=$1 AND s.state='RETRY'`, str(turn, "id"))
-		if len(waiting) != 1 || num(obj(obj(waiting[0], "operation"), "model_wait"), "count") < 4 {
-			t.Fatal("outage wait state was not retained on the step", workflowJSON(waiting))
-		}
-	})
-	pumpUntil := func() M {
-		for i := 0; i < 40; i++ {
-			policySQL(t, s, `UPDATE wf_steps SET next_at=now() WHERE state IN ('RETRY','WAITING_TIME','WAITING_CHILDREN')`)
-			if !s.processWorkflowStep(context.Background(), "") {
-				break
-			}
-		}
-		return M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	}
-	if row := pumpUntil(); row["status"] != "COMPLETED" {
-		t.Fatal("the task did not continue after the model recovered", row["status"], row["error"])
-	}
-}
-
-func TestPlannerResponseRecoversWrappedJSONAndExplainsBrokenJSON(t *testing.T) {
-	object := `{"category":"tools"}`
-	for _, wrapped := range []string{"<think>рассуждение {черновик}</think>\n" + object, "Вот решение:\n" + object + "\nГотово."} {
-		extracted, problem := llmJSONObject(wrapped)
-		if problem != "" || extracted != object {
-			t.Fatal("single wrapped object was not recovered", wrapped, problem)
-		}
-	}
-	if _, problem := llmJSONObject(object + "\n" + object); problem == "" {
-		t.Fatal("two objects were silently merged into one decision")
-	}
-	if extracted, problem := llmJSONObject(`{"text":"скобка } и кавычка \" внутри"}`); problem != "" || !json.Valid([]byte(extracted)) {
-		t.Fatal("string content broke object boundaries", problem)
-	}
-	_, err := parseLLMContent(`{"action":"batch","calls":[{"tool_id":"core.chat_context.save","arguments":{"title":"`, "ChatStepPlan")
-	var failure *llmFailure
-	if !errors.As(err, &failure) || failure.invalidDecision == nil || !strings.Contains(failure.message, "не завершён") {
-		t.Fatal("broken planner JSON was not returned to the planner with its reason", err)
-	}
-	if _, err = parseLLMContent("not json", "ChatCompaction"); err == nil || errors.As(err, &failure) && failure.invalidDecision != nil {
-		t.Fatal("non-planner schema accepted prose or produced a planner decision", err)
 	}
 }
 

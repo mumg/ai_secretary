@@ -13,7 +13,7 @@ def build(output: Path) -> None:
     files = {name: (HERE / name).read_bytes() for name in ("dist/plugin.cjs", "dist/build-info.json", "dist/THIRD_PARTY_NOTICES.txt", "tools.json", "assets/icon.png", "assets/NOTICE.md", *runtime_files)}
     files["sdk-LICENSE"] = (ROOT / "plugin-sdk/LICENSE").read_bytes()
     permissions = ["workflow.execute"]
-    manifest = {"id": "microsoft_office", "label": "Office", "version": VERSION,
+    manifest = {"id": "office", "label": "Office", "version": VERSION,
         "kind": "tools", "source_mode": "on_demand", "file_transport": "binary", "workspace_files": True,
         "runtime_files": runtime_files,
         "icon": "assets/icon.png", "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "dist/plugin.cjs", "permissions": permissions,

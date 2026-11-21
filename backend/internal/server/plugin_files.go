@@ -309,7 +309,7 @@ func (s *Server) pluginFileRoutes() {
 	})
 	s.route("GET /api/v1/files/{id}/download", false, func(q *request) any {
 		file := q.one("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", q.id("id"))
-		return streamedPluginFile{q.pluginFileOpen(file), file}
+		return streamedPluginFile{file: q.pluginFileOpen(file), metadata: file}
 	})
 	s.route("DELETE /api/v1/admin/plugin-files/{plugin}/{id}", true, func(q *request) any {
 		p := q.pluginFileOwner(q.r.PathValue("plugin"))

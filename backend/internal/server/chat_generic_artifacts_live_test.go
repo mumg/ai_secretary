@@ -129,7 +129,7 @@ func TestLiveChatRecoversFromProviderInputDiagnostic(t *testing.T) {
 		t.Fatal("Recovery lost the exact technology line", texts)
 	}
 	for _, operation := range workflowRecords(result["tools"]) {
-		if operation["state"] == "FAILED" && strings.HasSuffix(str(operation, "tool_id"), ":preview_pptx") && !strings.Contains(str(operation, "error"), "Invalid tool input: /slides/") {
+		if operation["state"] == "FAILED" && strings.HasSuffix(str(operation, "tool_id"), ":preview_presentation") && !strings.Contains(str(operation, "error"), "Invalid tool input: /slides/") {
 			t.Fatal("Actual renderer validation remained generic", operation["error"])
 		}
 	}

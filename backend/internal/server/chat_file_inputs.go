@@ -4,6 +4,12 @@ import "slices"
 
 func chatFileInputs(agent, original M) []M {
 	files := workflowRecords(original["attachments"])
+	for _, resource := range workflowRecords(original["tool_resources"]) {
+		file := obj(resource, "saved_file")
+		if id := str(file, "id"); id != "" && !slicesContainsFile(files, id) {
+			files = append(files, file)
+		}
+	}
 	for _, raw := range obj(agent, "file_artifacts") {
 		file := obj(M{"file": raw}, "file")
 		if !slicesContainsFile(files, str(file, "id")) {

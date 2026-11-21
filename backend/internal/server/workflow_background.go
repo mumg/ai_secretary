@@ -102,10 +102,6 @@ func (q *request) workflowResume(run M) {
 func (q *request) workflowBackgroundNode(n workflowNode, env M) bool {
 	original, c := obj(env, "original"), obj(env, "context")
 	switch n.Type {
-	case "builtin.chat.answer":
-		live := &chatLiveWriter{server: q.server, ctx: q.Context, id: original["id"]}
-		live.publish(chatUpdate{Stage: "starting", Message: "Начинаю обработку вопроса"})
-		c["chat_answer"] = q.archiveAnswer(original, nil, live.publish)
 	case "builtin.chat.save":
 		result := obj(c, "chat_answer")
 		q.updateChatRequest(original["id"], M{"status": "COMPLETED", "answer": result["answer"], "references": result["references"], "error": nil, "next_attempt_at": nil, "completed_at": time.Now(), "context_valid": true})

@@ -1,6 +1,7 @@
 import {runToolWorker,ToolInputError} from '../../plugin-sdk/tools.mjs';
 import * as office from './engine.mjs';
-import {renderPresentationPreview,inspectPresentation} from './presentation-preview.mjs';
+import {renderPresentationPreview} from './presentation-preview.mjs';
+import {createDraft,draftLayout,openDraft,slideIndex,replaceSlide,inspectSlide,requireInspectedSlides} from './presentation-drafts.mjs';
 
 // Pure transformations. The host supplies bytes and stores output bytes; this
 // plugin never lists, reads or writes host files and has no configuration.
@@ -16,20 +17,41 @@ export function handlers() {
    if(!Buffer.isBuffer(data)||!data.length||data.length>2**31)throw new Error('Output exceeds 2 GiB');
    return {binary_output:execution.workspace?{bytes:data}:{data_base64:data.toString('base64')}};
   };
-  try{return await fn(args,{read,save});}catch(error){error.outcomeUnknown=false;throw error;}
+  try{return await fn(args,{read,save},execution);}catch(error){error.outcomeUnknown=false;throw error;}
  };
  const result={list_styles:async()=>({styles:office.styles,custom_theme:'Можно передать theme с font, foreground, background, accent и muted; цвета RRGGBB.'})};
- for(const [id,read] of Object.entries({extract_text:office.extractText,inspect_file:office.inspectFile,read_docx:office.readDocx,read_xlsx:office.readXlsx,read_pptx:office.readPptx}))
+ for(const [id,read] of Object.entries({extract_text:office.extractText,inspect_file:office.inspectFile,read_document:office.readDocx,read_sheet:office.readXlsx,read_presentation:office.readPptx}))
   result[id]=wrap(async(args,io)=>{const input=await io.read(args.file_id);return read(input.bytes||Buffer.from(input.data_base64,'base64'),args);});
- for(const [format,create] of Object.entries({docx:office.createDocx,xlsx:office.createXlsx,pptx:office.createPptx}))
-  result['create_'+format]=wrap(async(args,io)=>{
+ for(const [id,format,create] of [
+  ['create_document','docx',office.createDocx],['create_sheet','xlsx',office.createXlsx],
+ ])
+  result[id]=wrap(async(args,io)=>{
    if(!args.filename?.toLowerCase().endsWith('.'+format))throw new ToolInputError(`/filename: a file name ending with .${format} is required`);
-   const report={};
-   const output=io.save(await create(args,io.read,report));
-   return {...output,format,...(format==='xlsx'?{formulas_recalculated:false}:{}),...(format==='pptx'&&args.theme?.font?{viewing_requirements:[`Для просмотра PPTX с заданным оформлением нужен установленный шрифт ${args.theme.font}. Шрифты в PPTX не встроены.`]}:{}),...(report.font_adjustments?{font_adjustments:report.font_adjustments}:{})};
+   const output=io.save(await create(args,io.read));
+   return {...output,format,...(format==='xlsx'?{formulas_recalculated:false}:{})};
   });
- result.preview_pptx=wrap(async(args,io)=>({preview_output:await renderPresentationPreview(args,io.read)}));
- result.inspect_pptx=wrap(async(args,io)=>inspectPresentation(args,io.read));
+ result.create_presentation=wrap((args,io,execution)=>createDraft(args,execution,io.read));
+ result.get_presentation_slide=wrap(async(args,_,execution)=>{
+  const draft=openDraft(args,execution),index=slideIndex(draft,args.slide_number);
+  return {resource_id:args.resource_id,slide_number:args.slide_number,slide_revision:draft.slide_revisions[index],slide:draft.spec.slides[index]};
+ });
+ result.put_presentation_slide=wrap((args,io,execution)=>replaceSlide(args,execution,io.read));
+ result.inspect_presentation_slide=wrap((args,_,execution)=>inspectSlide(args,execution));
+ result.save_presentation=wrap(async(args,io,execution)=>{
+  if(!args.filename?.toLowerCase().endsWith('.pptx'))throw new ToolInputError('/filename: требуется имя файла с расширением .pptx');
+  const draft=openDraft(args,execution);
+  requireInspectedSlides(draft);
+  const report={};
+  const output=io.save(await office.createPptx(draftLayout(draft.spec),draft.read,report));
+  return {...output,format:'pptx',resource_id:args.resource_id,
+   ...(draft.spec.theme?.font?{viewing_requirements:[`Для просмотра PPTX нужен установленный шрифт ${draft.spec.theme.font}. Шрифты в PPTX не встроены.`]}:{}),
+   ...(report.font_adjustments?{font_adjustments:report.font_adjustments}:{})};
+ });
+ result.preview_presentation=wrap(async(args,_,execution)=>{
+  const draft=openDraft(args,execution);
+  if(args.slide_number!==undefined)slideIndex(draft,args.slide_number);
+  return {preview_output:await renderPresentationPreview({...draftLayout(draft.spec),page:args.slide_number},draft.read)};
+ });
  result.extract_image=wrap(async(args,io)=>{
   if(!/\.(png|jpe?g)$/i.test(args.filename)||!/\.(png|jpe?g)$/i.test(args.part)||/\.png$/i.test(args.filename)!==/\.png$/i.test(args.part))throw new Error('Expected PNG/JPEG filename');
   const input=await io.read(args.file_id);return io.save(office.extractImage(input.bytes||Buffer.from(input.data_base64,'base64'),args.part));

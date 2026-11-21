@@ -48,18 +48,16 @@ func TestLiveSourceEnumerationPaginationReview(t *testing.T) {
 func TestLiveTechnologyInventoryIntent(t *testing.T) {
 	s := liveConnectionServer(t)
 	liveLLMWireTrace(t, s)
-	for _, prompt := range []string{chatIntentPrompt, chatArtifactRoutePrompt} {
-		for _, query := range []string{"дай список технологий в виде таблицы", "Какая версия DemoStore указана для учебного сервиса?"} {
-			artifactTestJob(t, s, func(q *request) {
-				result, err := q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: prompt, Input: M{"classification_only": true, "user_request": query, "previous_tasks": []M{}, "tool_catalog": toolCatalogSummary(q.toolCatalog())}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				complete := query == "дай список технологий в виде таблицы"
-				if boolean(result, "requires_complete_sources") != complete || complete && result["category"] != "tools" {
-					t.Fatal("inventory and point-fact scopes were confused", result["category"], result["requires_complete_sources"])
-				}
-			})
-		}
+	for _, query := range []string{"дай список технологий в виде таблицы", "Какая версия DemoStore указана для учебного сервиса?"} {
+		artifactTestJob(t, s, func(q *request) {
+			result, err := q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: chatIntentPrompt, Input: M{"classification_only": true, "user_request": query, "previous_tasks": []M{}, "tool_catalog": toolCatalogSummary(q.toolCatalog())}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			complete := query == "дай список технологий в виде таблицы"
+			if boolean(result, "requires_complete_sources") != complete || complete && result["category"] != "tools" {
+				t.Fatal("inventory and point-fact scopes were confused", result["category"], result["requires_complete_sources"])
+			}
+		})
 	}
 }

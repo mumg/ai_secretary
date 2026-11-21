@@ -39,15 +39,6 @@ func TestLiveArtifactDeliveryFallbacks(t *testing.T) {
 						source = q.artifactPublish(row, "", 0, "Synthetic saved source", scenario.media, file, nil, nil, nil, nil)
 						state["document"] = source
 					})
-					for remaining, deadline := 1, time.Now().Add(time.Minute); remaining > 0; {
-						if time.Now().After(deadline) {
-							t.Fatal("real semantic index did not become ready")
-						}
-						artifactTestJob(t, s, func(q *request) {
-							profile := must(ragCurrentProfile(q.ragContext()))
-							_, remaining = q.toolEmbeddingIndex(q.ragContext(), profile, q.artifactPipelineCatalog(), 8)
-						})
-					}
 					var runID string
 					artifactTestJob(t, s, func(q *request) {
 						q.workflowSeed()

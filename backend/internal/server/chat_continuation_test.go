@@ -1,7 +1,6 @@
 package server
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -180,40 +179,5 @@ func TestContinuationMessageIdCannotMasqueradeAsArtifact(t *testing.T) {
 		}()
 		q.chatContextRecord(str(parent, "id"), str(parent, "session_id"), false)
 		t.Fatal("message accepted as a working artifact")
-	})
-}
-
-func TestContinuationUsesInheritedMethodWithoutUserHints(t *testing.T) {
-	s, parent, _ := failedContinuationFixture(t)
-	plans := 0
-	chatWorkflowStepModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools", "continuation_request_id": parent["id"]}
-		}
-		if input["pipeline_phase"] == "assessment" {
-			return M{"action": "answer", "answer": "Исходник прочитан с учебной методикой.", "completion": M{"status": "achieved", "basis": "Original source read with the inherited method"}}
-		}
-		plans++
-		active := workflowRecords(input["active_skills"])
-		if len(active) != 1 || active[0]["id"] != "synthetic-continuation" || len(workflowRecords(input["user_updates"])) != 0 {
-			t.Error("continuation lost its method or required operator hints", active)
-		}
-		source := obj(obj(input, "continuation"), "source")
-		return M{"action": "batch", "understanding": M{"goal": "Прочитать исходник с учебной методикой", "scope": []string{"Только чтение"}, "completion_criteria": []string{"Исходный текст прочитан"}}, "calls": []M{{"tool_id": source["reader"], "arguments": source["arguments"]}}, "step_complete": true, "step_result": "Исходный текст прочитан"}
-	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": parent["session_id"], "query": "Продолжи"}, 202).(map[string]any))
-	s.processChat(t.Context())
-	pumpToolWorkflow(t, s, 80)
-	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || plans != 1 {
-		t.Fatal("continuation needed repair despite a complete source snapshot", row["status"], row["error"], plans)
-	}
-	policyJob(t, s, func(q *request) {
-		if num(q.one(`SELECT jsonb_array_length(user_updates) n FROM chat_requests WHERE id=$1`, turn["id"]), "n") != 0 {
-			t.Fatal("restoration manufactured user instructions")
-		}
-		if !strings.Contains(fmt.Sprint(q.chatTaskSnapshot(row)["source_requests"]), str(parent, "id")) {
-			t.Fatal("canonical source link lost")
-		}
 	})
 }

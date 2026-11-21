@@ -544,7 +544,7 @@ func (s *Server) workflowExecutorWithChat(ctx context.Context, chat *Server) {
 			}
 		}()
 	}
-	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.dispatchWorkflowCalendar, s.dispatchMCPTools, s.refreshWorkflowEventStates, s.indexToolCatalog} {
+	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.dispatchWorkflowCalendar, s.dispatchMCPTools, s.refreshWorkflowEventStates} {
 		start(s, backgroundWorkflowQueue, index, process)
 	}
 	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return chat.processWorkflowStep(c, "") }, func(c context.Context) bool { return chat.processWorkflowStep(c, "") }, chat.dispatchWorkflowMail, chat.dispatchWorkflowCalendar, chat.dispatchMCPTools} {

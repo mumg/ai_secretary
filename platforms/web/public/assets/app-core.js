@@ -18,8 +18,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const paths = {copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',check:'<path d="m5 12 4 4L19 6"/>'};
     return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[name]||paths.copy}</svg>`;
   }
+  const fileDownloadPath = String.raw`/api/v1/files/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/download`;
+  const fileDownloadPattern = new RegExp(`^${fileDownloadPath}$`, "i");
+  const bareFileDownload = new RegExp(
+    String.raw`(^|[\s(\[{"'«])(${fileDownloadPath})(?=$|[\s)\]}"'»]|[.,;:!?]+(?=$|[\s)\]}"'»]))`,
+    "gi",
+  );
   function fileDownloadURL(value) {
-    return typeof value === "string" && /^\/api\/v1\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/download$/i.test(value);
+    return typeof value === "string" && fileDownloadPattern.test(value);
   }
   function safeURL(value) {
     if (!value || /[\u0000-\u0020\u007f]/.test(value)) return "";
@@ -56,6 +62,37 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function markdown(value) {
     return md.render(String(value || ""));
   }
+  function chatDownloadLinks(children) {
+    let insideLink = false;
+    return children.flatMap(child => {
+      if (child.type === "link_open") insideLink = true;
+      if (child.type === "link_close") insideLink = false;
+      if (insideLink || (child.type !== "text" &&
+          !(child.type === "code_inline" && fileDownloadURL(child.content)))) return [child];
+      const result = [];
+      const addText = content => {
+        if (!content) return;
+        const text = new child.constructor("text", "", 0);
+        text.content = content;
+        result.push(text);
+      };
+      let end = 0;
+      for (const match of child.content.matchAll(bareFileDownload)) {
+        const [, prefix, url] = match;
+        const start = match.index + prefix.length;
+        addText(child.content.slice(end, start));
+        const link = new child.constructor("link_open", "a", 1);
+        link.attrSet("href", url);
+        result.push(link);
+        addText(url);
+        result.push(new child.constructor("link_close", "a", -1));
+        end = start + url.length;
+      }
+      if (!end) return [child];
+      addText(child.content.slice(end));
+      return result;
+    });
+  }
   document.addEventListener('click', async event => {
     const button=event.target.closest?.('[data-chat-copy]');
     if (!button) return;
@@ -66,6 +103,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const env = {chat:true}, tokens = md.parse(String(value || ""), env);
     for (const token of tokens) {
       if (token.type !== "inline" || !token.children) continue;
+      token.children = chatDownloadLinks(token.children);
       const index = token.children.findIndex(child => child.type === "link_open" && fileDownloadURL(child.attrGet("href")));
       if (index < 1) continue;
       const prefix = token.children.slice(0, index);

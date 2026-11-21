@@ -150,7 +150,7 @@ func TestPluginListRejectsMissingAndDuplicatePackages(t *testing.T) {
 
 func TestEveryBundledPluginInstallsFromManifest(t *testing.T) {
 	dir := t.TempDir()
-	names := []string{"jira_resources", "confluence_resources", "mts_link_meetings", "gitlab_resources", "microsoft_office", "plantuml", "mermaid", "drawio"}
+	names := []string{"jira_resources", "confluence_resources", "mts_link_meetings", "gitlab_resources", "office", "plantuml", "mermaid", "drawio"}
 	manifest := []map[string]string{}
 	for _, id := range names {
 		var data bytes.Buffer
@@ -164,9 +164,6 @@ func TestEveryBundledPluginInstallsFromManifest(t *testing.T) {
 			t.Fatal(err)
 		}
 		fileName := id + ".secretary-plugin"
-		if id == "microsoft_office" {
-			fileName = "office.secretary-plugin"
-		}
 		if err := os.WriteFile(filepath.Join(dir, fileName), data.Bytes(), 0600); err != nil {
 			t.Fatal(err)
 		}

@@ -19,6 +19,7 @@ var chatPermissions = []chatPermission{
 	{"calendar_write", "Изменение календаря", "создать, изменить, перенести или отменить встречу"},
 	{"task_write", "Задачи и поручения", "создать, изменить, подтвердить, завершить или отклонить задачу либо поручение"},
 	{"memory_write", "Общая память", "запомнить, исправить или удалить сведения в общей памяти на будущее"},
+	{chatAIInstructionWrite, "Инструкции AI", "добавить указанное пользователем правило поведения AI и его назначение в общие настройки по явной просьбе запомнить правило на будущее"},
 	{"app_admin", "Управление приложением", "изменить обработку, модели, знания, навыки или сценарии приложения, в том числе повторно проанализировать документы или папки базы знаний"},
 	{"external_write", "Изменения во внешних системах", "создать или изменить данные во внешней системе через подключённый инструмент (Jira, МТС Линк, Confluence, MCP и другие)"},
 }
@@ -36,6 +37,7 @@ var chatBuiltinPermissions = map[string]string{
 	"core.memory.save":           "memory_write",
 	"core.memory.forget":         "memory_write",
 	"core.memory.clear":          "memory_write",
+	chatAIInstructionAppendTool:  chatAIInstructionWrite,
 	"core.confluence.publish":    "external_write",
 	"core.chat_context.save":     chatPermissionNone,
 	"core.chat_context.patch":    chatPermissionNone,
@@ -79,7 +81,7 @@ func chatToolPermission(c M) string {
 		return chatPermissionNone
 	}
 	id := str(c, "id")
-	if declared := str(c, "requires_permission"); declared == chatPermissionNone || chatPermissionKnown(declared) {
+	if declared := str(c, "requires_permission"); declared == chatPermissionNone || (declared != chatAIInstructionWrite && chatPermissionKnown(declared)) {
 		return declared
 	}
 	if flag, ok := chatBuiltinPermissions[id]; ok {

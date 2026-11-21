@@ -124,6 +124,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       scroll: 0,
     });
   const selectionKey = (s) => (s ? `${s.kind}:${s.id}` : "");
+  window.SecretaryCardFind?.attach($("detail"), {
+    isAvailable: () => Boolean(state.selected) && !state.chat && !$("detail").matches(".result-editing,.task-editing"),
+    getKey: () => selectionKey(state.selected),
+  });
   const badge = (text, cls = "") =>
     `<span class="tag ${e(cls)}">${e(text)}</span>`;
   const componentName = c => ({ processing: tr("Обработка"), "worker-watchdog": tr("Контроль обработчиков и очереди"), "ollama-semaphore": tr("Семафор LLM"), "worker-main": tr("Фоновая обработка"), gateway: tr("Подключение через шлюз") }[c.id] || c.label);
@@ -1498,8 +1502,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const activeReply = [...state.chatRows].reverse().find(row => !["COMPLETED","FAILED"].includes(row.status));
     updateChatStop();
     const statusRow = activeReply || state.chatRows.at(-1);
-    $("chat-status").innerHTML = window.SecretaryObjectChat?.composerStatusHTML(statusRow) || "";
     $("chat-status").hidden = !statusRow;
+    window.SecretaryObjectChat?.renderComposerStatus($("chat-status"), statusRow);
     $("chat-quick-replies").innerHTML = window.SecretaryObjectChat?.suggestionsHTML($("send").disabled ? [] : activeReply?.suggestions) || "";
     if (atBottom) scroller.scrollTop = scroller.scrollHeight;
     else {

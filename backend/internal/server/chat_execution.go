@@ -9,9 +9,13 @@ func (q *request) chatObject(kind, id string) M {
 
 func (q *request) chatScopedObjectPage(kind, id string, original M, offset, limit int) M {
 	object := q.chatObjectPage(kind, id, offset, limit)
-	if kind == "task" {
-		obj(object, "data")["related_context"] = q.relatedContext(kind, str(object, "id"), q.contextScope(original))
-		obj(object, "data")["related_context_reader"] = "core.links.list"
+	if contextKindValid(kind) {
+		page := q.relatedContextPage(kind, str(object, "id"), q.contextScope(original))
+		data := obj(object, "data")
+		data["related_context"] = page["items"]
+		data["related_context_has_more"] = page["has_more"]
+		data["related_context_reader"] = "core.links.list"
+		data["related_context_read"] = M{"tool_id": "core.links.list", "arguments": M{"kind": kind, "id": object["id"], "offset": 0}}
 	}
 	return object
 }
@@ -101,7 +105,7 @@ func (q *request) chatActivity(id any, key, kind, title string, details M) {
 	}
 	if len(workflowJSON(details)) > 32000 {
 		size := len(workflowJSON(details))
-		details = pick(details, "review_id", "revision")
+		details = pick(details, "state", "tool_id", "review_id", "revision")
 		details["summary"], details["bytes"] = "Результат сохранён в процессе", size
 	}
 	q.chatStateExec(`INSERT INTO chat_activity(request_id,event_key,kind,title,details) SELECT $1,$2,$3,$4,$5 WHERE EXISTS(SELECT 1 FROM chat_requests WHERE id=$1) ON CONFLICT(request_id,event_key) DO NOTHING`, id, key, kind, title, workflowJSON(details))
@@ -179,7 +183,7 @@ func (s *Server) chatExecutionRoutes() {
 	s.route("GET /api/v1/admin/ai-instructions", false, func(q *request) any { return M{"text": str(q.settings(), "ai_instructions")} })
 	s.route("PUT /api/v1/admin/ai-instructions", true, func(q *request) any {
 		b := q.body()
-		textField(b, "text", 0, 32000, true)
+		textField(b, "text", 0, aiInstructionsLimit, true)
 		// Use the same persisted settings document as the settings editor.
 		q.saveAIInstructions(str(b, "text"))
 		return M{"text": b["text"]}

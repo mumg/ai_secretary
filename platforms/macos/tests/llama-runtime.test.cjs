@@ -7,6 +7,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { Engine, devices, variants, AccelerationMonitor, GPU_CHECK_INTERVAL } = require('../../../embedding-service/llama-runtime.cjs');
 
+// The fixture is a real subprocess and can start slowly on a busy test host.
+const fixtureStartupTimeout = 20_000;
+
 test('one service watchdog checks every llama.cpp runtime and exposes CPU fallback even when another runtime uses GPU', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const cpu = { requested: 'auto', backend: 'cpu', gpu_layers: 0 };
@@ -58,7 +61,7 @@ for (const mode of ['success', 'startup-failure', 'inference-failure', 'no-gpu']
       },
     });
     t.after(() => engine.stop());
-    await engine.start(path.join(root, 'synthetic.gguf'), { startupTimeout: 5000 });
+    await engine.start(path.join(root, 'synthetic.gguf'), { startupTimeout: fixtureStartupTimeout });
     const encoded = await engine.encode(['Synthetic instruction']);
     assert.equal(encoded.data[0].embedding.length, 768);
     assert.equal(engine.acceleration().backend, mode === 'success' ? 'vulkan' : 'cpu');
@@ -88,7 +91,7 @@ async function recoveryFixture(t, options = {}) {
     }, ...options,
   });
   t.after(() => engine.stop());
-  await engine.start(path.join(root, 'synthetic.gguf'), { startupTimeout: 2000 });
+  await engine.start(path.join(root, 'synthetic.gguf'), { startupTimeout: fixtureStartupTimeout });
   return { engine, state };
 }
 

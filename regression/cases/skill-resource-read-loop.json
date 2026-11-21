@@ -2,11 +2,11 @@
   "id": "skill-resource-read-loop",
   "kind": "skill_resource_read_loop",
   "status": "implemented",
-  "condition": "A presentation skill contains Cyrillic style and layout resources paged in Unicode characters; a page exceeds 8000 serialized bytes.",
+  "condition": "A presentation skill contains a Cyrillic style resource larger than 8000 serialized bytes.",
   "reported_behavior": "The chat hides the successfully read resource behind a stored-result pointer, repeats identical resource reads and is paused without creating the requested presentation.",
-  "expected_behavior": "Keep bounded resource text and pagination in model observations; continue with next_offset and reuse completed pages. Old pages retain their original file_id and cursor. Keep the complete skill resource path-to-ID inventory available for plugin arguments.",
+  "expected_behavior": "An unbounded read delivers its complete text to the model once. Explicitly paged results retain their original file ID and cursor. The complete resource inventory remains available for tool arguments.",
   "checks": [
-    "TestSkillUnicodeResourcePagesReachChatWithoutReadLoop",
+    "TestSkillUnicodeResourceReachesChatWithoutReadLoop",
     "TestSkillOldResourcePageRetainsFileCursor",
     "TestSkillLargeInventoryRemainsAvailableToChat"
   ]

@@ -126,12 +126,32 @@ func (q *request) skillRead(id string) M {
 	skill := q.skillRecord(id, true)
 	result := q.skillPublic(skill)
 	result["instructions"] = skill["instructions"]
-	result["files"] = q.rows("SELECT "+skillFileColumns+" FROM skill_files WHERE skill_id=$1 ORDER BY path", id)
+	files := q.rows("SELECT "+skillFileColumns+" FROM skill_files WHERE skill_id=$1 ORDER BY path", id)
+	result["files"] = files
+	if paths := stringsArray(obj(obj(obj(skill, "metadata"), "metadata"), "secretary")["required_resources"]); len(paths) > 0 {
+		byPath := make(map[string]M, len(files))
+		for _, file := range files {
+			byPath[str(file, "path")] = file
+		}
+		resources := make([]M, 0, len(paths))
+		for _, path := range paths {
+			if file := byPath[path]; file != nil {
+				resources = append(resources, M{"path": path, "read_call": M{"tool_id": "skills.read_file", "arguments": M{"file_id": file["id"]}}})
+			}
+		}
+		result["required_resources"] = resources
+	}
 	result["tools"] = obj(result, "dependencies")["tools"]
 	return result
 }
-func (q *request) skillReadFile(id string, offset, limit int) M {
-	if !validUUID(id) || offset < 0 || offset > 16<<20 || limit < 1 || limit > 16000 {
+
+const skillFileIDRequired = "Для file_id укажите UUID из files[].id результата core.skills.read. Путь к файлу указан отдельно в files[].path."
+
+func (q *request) skillReadFile(id string, offset, limit float64) M {
+	if !validUUID(id) {
+		fail(422, skillFileIDRequired)
+	}
+	if offset < 0 || limit < 0 {
 		fail(422, "Некорректные параметры чтения ресурса")
 	}
 	rows := q.rows("SELECT "+skillFileColumns+",encode(content,'base64') AS bytes FROM skill_files WHERE id=$1 AND EXISTS(SELECT 1 FROM installed_skills s WHERE s.id=skill_id AND s.enabled)", id)
@@ -149,12 +169,13 @@ func (q *request) skillReadFile(id string, offset, limit int) M {
 	}
 	file["usage"] = "Это текстовый ресурс: используй text как содержимое. Передавай id в файловый инструмент только при совпадении формата ресурса с контрактом инструмента; Markdown-инструкция не является диаграммой или документом-шаблоном."
 	runes := []rune(string(data))
-	if offset > len(runes) {
-		offset = len(runes)
+	start := int(min(offset, float64(len(runes))))
+	end := len(runes)
+	if limit > 0 {
+		end = start + int(min(limit, float64(end-start)))
 	}
-	end := min(offset+limit, len(runes))
-	file["offset"], file["total"] = offset, len(runes)
-	file["text"] = string(runes[offset:end])
+	file["offset"], file["total"] = start, len(runes)
+	file["text"] = string(runes[start:end])
 	file["next_offset"] = nil
 	if end < len(runes) {
 		file["next_offset"] = end

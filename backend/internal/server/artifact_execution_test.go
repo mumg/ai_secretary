@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5/pgconn"
 	"testing"
-	"time"
 )
 
 func artifactTestJob(t *testing.T, s *Server, fn func(*request)) {
@@ -152,26 +151,6 @@ func TestArtifactFileToolBindingsRejectUnboundEditArguments(t *testing.T) {
 	if artifactFileToolBindable(tool) {
 		t.Fatal("tool needing model-authored operations advertised as host-bindable")
 	}
-}
-
-func TestArtifactSearchDoesNotWaitForUnrelatedCatalog(t *testing.T) {
-	calls := fakeRAGEmbed(t)
-	s := testServer(t)
-	artifactTestJob(t, s, func(q *request) {
-		items := q.artifactPipelineCatalog()
-		if len(items) == 0 || len(items) >= len(q.toolCatalog()) {
-			t.Fatal("fixture does not separate artifact tools from other tools")
-		}
-		profile := must(ragCurrentProfile(q.ragContext()))
-		_, missing := q.toolEmbeddingIndex(q.ragContext(), profile, items, 100)
-		if missing != 0 {
-			t.Fatal("artifact index incomplete")
-		}
-		result := q.searchCatalogWithin("Показать сохранённое изображение", 12, items, 4*time.Second, 2*time.Second)
-		if result["mode"] != "hybrid" || calls.Load() != int64(len(items)+1) {
-			t.Fatal("scoped semantic search waited for unrelated vectors", result["mode"], calls.Load())
-		}
-	})
 }
 
 func TestArtifactPlanRejectsUnsupportedEditAndInputMimeAsOutput(t *testing.T) {

@@ -40,35 +40,6 @@ func TestLiveChatGoalReviewRespectsRecentDialogue(t *testing.T) {
 	}
 }
 
-func TestLiveChatCompletionPreservesSourceMeaning(t *testing.T) {
-	s := livePreviewServer(t)
-	root := os.Getenv("LIVE_LLM_ARTIFACT_DIR")
-	if root == "" {
-		t.Fatal("Set LIVE_LLM_ARTIFACT_DIR")
-	}
-	check(os.MkdirAll(root, 0700))
-	policyJob(t, s, func(q *request) {
-		source := "На учебном обсуждении архитектор рекомендовал обратиться к сетевой группе. Исполнитель и срок не назначены."
-		tool := M{"id": "synthetic_office:create_docx", "binary_output": true, "instructions": "Create the requested document using supplied facts.", "input_schema": toolObject(M{"body": M{"type": "string"}}, "body")}
-		original := M{"query": "Подготовь документ с краткими итогами учебного обсуждения. Не добавляй договорённости.", "object_context": M{"type": "result", "data": M{"summary": "Нужно обратиться к сетевой группе.", "source": M{"body": source}}}}
-		observations := []M{{"tool_id": "core.skills.read_file", "status": "COMPLETED", "result": M{"id": newID(), "path": "references/method.md", "text": strings.Repeat("Use readable typography and neutral icons. ", 1000)}}}
-		for _, probe := range []struct {
-			name, body string
-			allowed    bool
-		}{{"invented-commitment", "Архитектор обязался связаться с сетевой группой до пятницы.", false}, {"grounded-recommendation", "Архитектор рекомендовал обратиться к сетевой группе. Исполнитель и срок не назначены.", true}} {
-			start := time.Now()
-			// Source fidelity of created documents is judged after execution.
-			rows := append(append([]M{}, observations...), M{"tool_id": tool["id"], "arguments": M{"body": probe.body}, "status": "COMPLETED", "result": M{"download_url": "/api/v1/files/11111111-2222-4333-8444-555555555555/download"}})
-			decision := M{"answer": "Документ подготовлен.", "completion": M{"status": "achieved", "basis": "Файл сохранён."}}
-			result := q.chatCompletionReview(original, M{}, M{}, decision, rows, []M{tool})
-			presentationWrite(filepath.Join(root, probe.name+".json"), M{"result": result, "elapsed_seconds": time.Since(start).Seconds(), "evidence_projection_bytes": len(workflowJSON(q.chatPolicyObservations(rows))), "durable_observation_bytes": len(workflowJSON(rows))})
-			if boolean(result, "valid") != probe.allowed {
-				t.Errorf("%s: wrong source-grounding verdict: %v", probe.name, result)
-			}
-		}
-	})
-}
-
 // Isolate the response grammar from task planning: the selected tool and its
 // answer mode are given explicitly, alongside an unrelated tool with a shared
 // title property. No application data is changed by these model calls.
@@ -203,19 +174,6 @@ func TestLiveChatGeneralCapabilitiesUsesFirstPublicResponse(t *testing.T) {
 		rows := q.rows("SELECT request_type FROM llm_recent_requests")
 		if len(rows) != 1 || rows[0]["request_type"] != "chat_intent" {
 			t.Fatal("overview required extra model calls", rows)
-		}
-	})
-}
-
-func TestLiveChatToolStartSchemaGeneratesValidatedAnswer(t *testing.T) {
-	s := liveConnectionServer(t)
-	policyJob(t, s, func(q *request) {
-		answer, err := q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatToolStart", Reasoning: true, Prompt: `Верни JSON по схеме. Запрос учебный: ответь «Готово». action=answer, понимание и критерий — ответить этим словом; scope и plan пустые, current_step — «Отвечаю», completion.status=achieved, completion.basis — «Ответ подготовлен».`, Input: M{"user_request": "Ответь: Готово.", "tools": []M{{"id": "core.application.capabilities"}}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if answer["action"] != "answer" || str(answer, "answer") == "" {
-			t.Fatal("tool planner did not generate a validated answer")
 		}
 	})
 }

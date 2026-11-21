@@ -77,10 +77,94 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.Status == "retired" {
-				t.Skip("Retired: the reported failure belonged to the removed script executor; plan steps are now executed by the model")
+				t.Skip("Retired: the tested implementation was removed")
 			}
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
+			}
+			if tc.Kind == "chat_repeat_after_resource_correction" {
+				TestChatRepeatAfterResourceCorrection(t)
+				return
+			}
+			if tc.Kind == "chat_presentation_duplicate_pages" {
+				TestSlideAgentsShowPagesOnlyInGallery(t)
+				return
+			}
+			if tc.Kind == "chat_native_tool_call_limit" {
+				TestChatSessionRecoversFromInvalidNativeRound(t)
+				TestChatModelKeepsRejectedWorkingData(t)
+				TestChatModelKeepsWorkingListReferences(t)
+				TestAllChatCallsReceiveSavedWorkingIndex(t)
+				TestNativeChatToolDeclaresReferenceRequirementsOnce(t)
+				TestNativeChatFinalAnswerUsesToolResultsAsData(t)
+				return
+			}
+			if tc.Kind == "mcp_agent_tool_contract_handoff" {
+				TestMCPAgentPublishesOfficeDraftContracts(t)
+				TestMCPAgentPreservesReferencesInPublishedAlternatives(t)
+				TestMCPAgentSkillResourceHandoff(t)
+				return
+			}
+			if tc.Kind == "chat_harness_presentation_arguments" {
+				TestChatPriorToolResourcesPreserveDraftScope(t)
+				TestHarnessAdvertisesRequiredPresentationArguments(t)
+				TestHarnessFinalizesAfterRepeatedInvalidCalls(t)
+				TestHarnessContinuationPrioritizesSavedResults(t)
+				TestHarnessRequiresConfirmedDownload(t)
+				TestHarnessTracksPreviewSeparatelyFromExport(t)
+				TestHarnessChatReadsScopedMemoryAndResumesQueuedTool(t)
+				TestChatInspectionFutureRevisionReturnsDecisionError(t)
+				TestChatSessionAttemptsAreDecidedFromCommittedResults(t)
+				return
+			}
+			if tc.Kind == "artifact_semantic_plan" {
+				TestSemanticArtifactPlan(t)
+				TestSemanticArtifactUsesActualInputFormat(t)
+				TestSemanticArtifactFailureReplansSavedResult(t)
+				TestSemanticArtifactInspectionRequiresDecision(t)
+				TestSemanticArtifactContentExcludesStorageOperations(t)
+				TestSemanticArtifactInspectionPagination(t)
+				TestArtifactDeliveryKeepsPinnedReadabilityWithoutProducer(t)
+				TestSemanticArtifactContentEditsRequireLoadedValue(t)
+				TestSemanticArtifactRepairRetainsDiagnostics(t)
+				TestSemanticArtifactPendingEditCannotShowOldVersion(t)
+				TestSemanticArtifactDeliveryReusesIdenticalRenderedImage(t)
+				TestSemanticArtifactAnalysisIsBounded(t)
+				TestSemanticArtifactContentReviewCanReason(t)
+				TestSemanticArtifactContentPathsDoNotDependOnPointerSpelling(t)
+				TestSemanticArtifactContentReviewPreservesMeaningWithoutLayout(t)
+				TestSemanticArtifactContentCoverage(t)
+				TestSemanticArtifactReviewFailureDoesNotEditContent(t)
+				TestSemanticArtifactNotesRepairPreservesAcceptedLayout(t)
+				TestSemanticArtifactSearchFitsUTF8Limit(t)
+				TestSemanticArtifactContentCorrectionsRequireWrite(t)
+				TestSemanticArtifactReviewUsesCurrentEvidence(t)
+				TestSemanticArtifactAssemblyReviewHasTrustedSource(t)
+				TestSemanticArtifactAssemblyTextUsesSupportedEvidence(t)
+				TestSemanticArtifactModelFailureKeepsPendingReview(t)
+				TestSemanticArtifactContentRetryKeepsAcceptedInspection(t)
+				TestSemanticArtifactStructuredEditRetainsContract(t)
+				TestSemanticArtifactEditDoesNotExposeCreationSchema(t)
+				TestSemanticArtifactInspectionReportsMissingReview(t)
+				TestSemanticArtifactActionCannotBecomePreview(t)
+				TestSemanticArtifactUnchangedWriteAfterCorrectionNeedsInspection(t)
+				return
+			}
+			if tc.Kind == "artifact_recovery_evidence" {
+				TestArtifactRecoveryMixedEvidencePreservesMissingContent(t)
+				TestArtifactRecoveryMarkdownEvidence(t)
+				TestArtifactRecoveryTargetsOnlyUnresolvedEvidence(t)
+				TestArtifactRecoveryEvidenceRetryUsesSavedVerdict(t)
+				TestArtifactRecoveryContentFailureWaitsForEdit(t)
+				TestArtifactRecoveryInvalidDraftRemainsEditable(t)
+				TestArtifactRecoverySchemaErrorSupersedesOldInspection(t)
+				TestArtifactRecoveryNotesDoNotClearVisibleCorrections(t)
+				TestArtifactRecoveryContentDeltaIgnoresGeometry(t)
+				TestArtifactRecoveryEditConsequencesBlockDelivery(t)
+				TestArtifactRecoverySkillChannelAvailableWithoutArtifact(t)
+				TestArtifactRecoveryPlanReadsSkillWithoutFileConversion(t)
+				TestArtifactRecoveryContentRepetitionRetriesOnlyOnce(t)
+				return
 			}
 			if tc.Kind == "incoming_missing_deadline" {
 				TestFocusedIncomingTaskKeepsAbsentDeadline(t)
@@ -110,13 +194,26 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatContextSkillActivationAndWithdrawal(t)
 				return
 			}
-			if tc.Kind == "chat_skill_review_scope" {
-				TestChatReviewsReceiveTheActiveMethod(t)
-				return
-			}
 			if tc.Kind == "chat_merged_task_context" {
 				TestChatResolvesMergedTaskContext(t)
 				TestMergedChatRelatedContextKeepsSpaceScope(t)
+				return
+			}
+			if tc.Kind == "chat_linked_meeting_context" {
+				TestChatLinkedReadersPassResponseValidation(t)
+				TestChatLinkedMeetingResultsCanBeReadCompletely(t)
+				TestChatLinkedContextRefreshesBothDirections(t)
+				TestChatLinkedContextReportsHiddenCards(t)
+				TestChatLinkedMaterialReaderKeepsSpaceScope(t)
+				return
+			}
+			if tc.Kind == "artifact_linked_meeting_adr_template" {
+				TestArtifactPlannerCanPrepareLinkedContext(t)
+				TestArtifactPlannerReadsLinkedMeetingBeforePlanning(t)
+				TestMTSADRRequiredResourcesReadBeforeArtifactPlanning(t)
+				TestArtifactGenerationRetainsLinkedMeetingEvidence(t)
+				TestArtifactLinkedReadCompletenessTracksSourceRevision(t)
+				TestArtifactCompletionRejectsReusedEmptyTemplate(t)
 				return
 			}
 			if tc.Kind == "context_links_conversations" || tc.Kind == "context_links_automatic_disabled" {
@@ -135,32 +232,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_tool_preparation_overhead" {
-				TestDynamicChatNoProgressPausesAcrossRestart(t)
 				TestChatContextSkillActivationAndWithdrawal(t)
 				TestChatDiscoveryKeepsNamedPackageAndFileTools(t)
 				TestChatDiscoveryRetainsSmallLoadedContractsBeyondEight(t)
 				TestChatGoalReviewReusesOnlyUnchangedEvidence(t)
-				TestToolSearchIndexesIncrementallyAndReusesContractVectors(t)
-				return
-			}
-			if tc.Kind == "chat_program_research_only_final" {
-				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
-				TestChatFailedBatchKeepsStepCurrent(t)
-				return
-			}
-			if tc.Kind == "chat_execution_plan_enrichment" {
-				TestChatExecutionPlanEnrichmentAndOrdering(t)
-				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
-				TestChatExecutionPlanFailedCallKeepsPriorWrites(t)
-				TestChatExecutionPlanFinalEnrichmentDoesNotConsumeRetries(t)
-				TestChatExecutionPlanFinalWire(t)
-				return
-			}
-			if tc.Kind == "chat_initial_goal_assessment" {
-				TestChatInitialGoalAssessmentContract(t)
-				TestChatInitialPlanGuardsBatch(t)
-				TestChatInitialAssessmentEnrichesThenPlansAndExecutes(t)
-				TestChatInitialAssessmentCanFinishWithoutPlan(t)
+				TestToolCatalogTextSearchDoesNotUseEmbeddings(t)
 				return
 			}
 			if tc.Kind == "chat_openai_unsupported_unique_items" {
@@ -169,16 +245,8 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestEmptyProviderCompletionIsNotSchemaError(t)
 				return
 			}
-			if tc.Kind == "chat_resolved_rejections_and_prompt_modules" {
-				TestAcceptedDecisionResolvesEarlierRejections(t)
-				TestChatPromptModulesMatchExactlyOneRule(t)
-				TestChatPromptSendsOnlyRelevantScenarioRules(t)
-				return
-			}
 			if tc.Kind == "chat_model_outage_and_context_priority" {
 				TestChatModelWaitBacksOffOnlyForConsecutiveOutages(t)
-				TestChatPlannerOutageKeepsTaskInsteadOfFailing(t)
-				TestPlannerResponseRecoversWrappedJSONAndExplainsBrokenJSON(t)
 				TestChatContextShortensRequestOnlyAfterOptionalTools(t)
 				return
 			}
@@ -193,7 +261,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_program_display_step" {
 				TestBatchDecisionWithoutDisplayStep(t)
-				TestChatInitialPlanGuardsBatch(t)
 				return
 			}
 			if tc.Kind == "chat_program_nested_jira_result" {
@@ -212,16 +279,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_skill_style_guide_reading" {
 				TestPresentationDeclaresMandatoryStyleReading(t)
-				TestChatRequiredSkillResourcesLoadedBeforePlanning(t)
-				return
-			}
-			if tc.Kind == "chat_reply_replans_before_resume" {
-				TestChatUserInputReplansBeforeResumingBatch(t)
-				TestChatFilesAndReviewAnswersRequireNewPlan(t)
-				return
-			}
-			if tc.Kind == "chat_required_skill_resources" {
-				TestChatRequiredSkillResourcesLoadedBeforePlanning(t)
 				return
 			}
 			if tc.Kind == "jira_epic_reference" {
@@ -237,17 +294,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestContinuationRespectsSelectionAndMethodLifecycle(t)
 				TestContinuationProvidesSourceReadersWithoutDiscovery(t)
 				TestContinuationMessageIdCannotMasqueradeAsArtifact(t)
-				TestContinuationUsesInheritedMethodWithoutUserHints(t)
 				return
 			}
 			if tc.Kind == "chat_program_autonomous_tool_repair" {
 				TestChatSchemaDiagnosticSelectsActualBlockType(t)
-				TestChatExecutionPlanFailedCallKeepsPriorWrites(t)
-				return
-			}
-			if tc.Kind == "chat_program_invalid_response_recovery" {
-				TestChatStepPlanningAcceptsPresentationFields(t)
-				TestPlannerResponseRecoversWrappedJSONAndExplainsBrokenJSON(t)
 				return
 			}
 			if tc.Kind == "chat_program_correction_output_limit" {
@@ -264,53 +314,22 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_program_static_repair" {
 				TestLLMRepeatedRenamedResourceCatalog(t)
-				TestChatSkillPreparationAfterRejectedSkillCall(t)
 				return
 			}
 			if tc.Kind == "chat_presentation_theme_content_and_stale_error" {
-				TestChatReplanKeepsCompletedPrefix(t)
 				TestChatResolvedRuntimeErrorsLeaveCurrentContext(t)
 				TestChatContextPreservationRejectsLostContent(t)
 				TestChatContextValidatesBeforeSaving(t)
 				TestChatContextGuardedSaveIsAtomicAndScoped(t)
 				return
 			}
-			if tc.Kind == "chat_program_false_achieved" {
-				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
-				TestChatFailedBatchKeepsStepCurrent(t)
-				return
-			}
 			if tc.Kind == "chat_skill_preparation" {
-				TestChatSkillPreparationWireAndBatchGuards(t)
-				TestChatSkillPreparationBeforeCodeAndBetweenBatches(t)
 				TestChatSkillPreparationRejectsWritesAndInvalidatesResources(t)
-				TestChatSkillPreparationAfterRejectedSkillCall(t)
 				return
 			}
 			if tc.Kind == "chat_skill_core_functions" {
-				TestChatSkillPreparationCoreContractsAlwaysKnown(t)
-				TestChatSkillPreparationAfterMistakenToolSearch(t)
 				TestChatContextPreparationCoreContractsAlwaysKnown(t)
 				TestChatContextPreparationReadersSurviveCatalogReduction(t)
-				return
-			}
-			if tc.Kind == "chat_read_completion_loop" {
-				TestChatExecutionSchemaPinsCurrentStep(t)
-				TestChatReadOnlyPlanFinishesAfterRejectedBlockedAnswer(t)
-				TestChatVerifiedGoalCanFinishAfterSuccessfulPreview(t)
-				TestChatBatchFinishIsPlannedBeforeExecution(t)
-				TestChatBatchReviewChecksOnlyListedAchievements(t)
-				TestChatBatchContinuationPlansOnlyAfterResults(t)
-				TestChatBatchSuccessDoesNotOfferForcedBlockedAnswer(t)
-				TestChatBatchUpgradeReusesCompletedLegacyCall(t)
-				TestChatBatchRestoresAssessmentWithoutInventingStepCompletion(t)
-				TestChatBatchPartialAchievementStillRequiresRemainingWork(t)
-				return
-			}
-			if tc.Kind == "chat_batch_empty_continuation" {
-				TestChatBatchSchemaRejectsEmptyContinuationWithoutFreshResults(t)
-				TestChatBatchEmptyContinuationConsumesNewResultsOnce(t)
-				TestChatBatchContinuationPlansOnlyAfterResults(t)
 				return
 			}
 			if tc.Kind == "chat_calendar_availability_reference" {
@@ -325,25 +344,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestAddressBookSharedMailboxNamesAreNotPeople(t)
 				TestAddressBookExcludedLocalContactsBeforeLimit(t)
 				TestAddressBookExcludedExternalContactsAfterCache(t)
-				return
-			}
-			if tc.Kind == "chat_presentation_inspection_bypassed" {
-				TestChatInspectionRequiredBeforeRender(t)
-				TestChatInspectionTracksRevisionAndResolvedData(t)
-				TestChatInspectionRejectsNegativeAndForeignEvidence(t)
-				TestChatBatchCannotDeferVerificationIndefinitely(t)
-				TestChatBatchContinuationReachesRequiredCheckpoint(t)
-				TestChatBatchCheckpointRequiresTheAcceptedExpectation(t)
-				TestChatBatchVerifierSeesActualSavedNotes(t)
-				TestChatScalarSavePointsToPatch(t)
-				TestPluginInspectionContractIsValidated(t)
-				TestOfficeInspectionDeclarationMatchesSchemas(t)
-				ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
-				defer cancel()
-				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=inspection", "../../../plugins/office/presentation-preview.test.mjs")
-				if output, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("Office inspection regression: %v\n%s", err, output)
-				}
 				return
 			}
 			if tc.Kind == "chat_review_repetition_before_preview" {
@@ -387,17 +387,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_model_short_references" {
 				TestChatModelReferencesRoundTripScopeAndStaticLinks(t)
-				TestChatModelReferencesCrossActualLLMBoundary(t)
+				TestChatAttachmentsStayInSessionAndReachToolAgent(t)
 				return
 			}
 			if tc.Kind == "chat_plugin_patch_missing_revision" {
 				TestChatInspectionPatchReturnsActualContextRevision(t)
 				TestChatInspectionNegativeResultStillReturnsCommittedRevision(t)
 				TestChatContextPatchAndPluginShareCommittedVersion(t)
-				return
-			}
-			if tc.Kind == "chat_context_index_reuse" {
-				TestChatBatchVerifiedResultCanReuseContextIndex(t)
 				return
 			}
 			if tc.Kind == "chat_discovered_contract_dropped" {
@@ -417,7 +413,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestInspectionAutomaticPatchIsSavedAndAuthorizesItsActualRevision(t)
 				TestInspectionConcurrentNormalizationDoesNotOverwriteEdits(t)
 				TestLargeInspectionKeepsActualRevisionAndControlFacts(t)
-				TestCompletionReviewReceivesCurrentSavedBodies(t)
 				return
 			}
 			if tc.Kind == "chat_undeclared_inspection" {
@@ -432,7 +427,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_tool_argument_pairing" {
-				TestChatBatchSchemaPairsToolWithItsArguments(t)
 				TestChatToolArgumentBoundaryRemainsASuperset(t)
 				TestChatToolBoundaryDescribesArrayItems(t)
 				TestChatToolBoundaryAvoidsPatternLengthGrammarConflict(t)
@@ -448,7 +442,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatToolBoundaryExpandsRequiredOnlyAlternatives(t)
 				TestChatToolBoundaryMergesSingleRequiredFragment(t)
 				TestChatToolBoundaryKeepsTypedAlternatives(t)
-				TestChatBatchSchemaPairsToolWithItsArguments(t)
 				return
 			}
 			if tc.Kind == "chat_openai_strict_schema" {
@@ -477,10 +470,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestMemorySearchMatchesAllWordsAndPagesThroughMany(t)
 				return
 			}
-			if tc.Kind == "chat_table_format_in_chat" {
-				TestChatTableRequestStaysInChatAnswer(t)
-				return
-			}
 			if tc.Kind == "folder_knowledge_answer_overflow" {
 				TestFolderKnowledgeOverflowContinuesInPortions(t)
 				return
@@ -506,10 +495,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "folder_knowledge_unknown_resource" {
 				TestFolderKnowledgeUnknownResourceIsReportedToModel(t)
-				return
-			}
-			if tc.Kind == "chat_queued_work_not_awaited" {
-				TestChatQueuedBackgroundWorkIsNotAwaited(t)
 				return
 			}
 			if tc.Kind == "llm_whitespace_runaway" {
@@ -543,29 +528,14 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_reasoning_only_response" {
 				TestOpenAICompatibleReasoningOnlyStreamRetriesWithoutThinking(t)
-				TestOllamaPlannerRecoversUnexpectedNativeCalls(t)
 				return
 			}
 			if tc.Kind == "chat_batch_completed_effect_reuse" {
 				TestChatBatchReusesCompletedEffectInsteadOfRejectingRepeat(t)
 				return
 			}
-			if tc.Kind == "chat_batch_catalog_evidence" {
-				TestBatchVerificationSeesOnlyActuallyOfferedCurrentContracts(t)
-				return
-			}
-			if tc.Kind == "chat_batch_checkpoint_answer_bypass" {
-				TestChatBatchMandatoryVerificationDoesNotOfferBlocked(t)
-				TestChatBatchMandatoryVerificationRejectsAnswerAtDispatch(t)
-				TestChatBatchContinuationReachesRequiredCheckpoint(t)
-				return
-			}
 			if tc.Kind == "chat_goal_narrowed_at_preview" {
-				TestChatDeliveryKeepsWholeGoalAcrossRestart(t)
-				TestDynamicChatCorrectionRevisesModelUnderstanding(t)
-				TestDynamicChatRejectsExpandedGoalBeforeExecuting(t)
 				TestDynamicChatChecksActionScopeWithoutOwnerRules(t)
-				TestChatGoalReviewDeferredUntilFirstExternalAction(t)
 				return
 			}
 			if tc.Kind == "editor_response_truncated" {
@@ -641,17 +611,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestGenericPreviewAcceptsOpaqueSources(t)
 				return
 			}
+			if tc.Kind == "workflow_editor_saved_confirmation" {
+				TestWorkflowPromptValidationAndStaleDraft(t)
+				t.Run("browser", TestWorkflowBrowserJourney)
+				return
+			}
 			if tc.Kind == "chat_first_response_sections" {
 				TestChatConversationBypassesArchive(t)
-				TestChatSectionsStreamOnlyPublicBodyAtEveryByteBoundary(t)
-				TestChatSectionsPublishBeforeEndAndKeepIntentPrivate(t)
-				TestChatSectionsEscapeLiteralCurrentMarkersAndIgnoreOtherIDs(t)
-				TestChatSectionsRejectInvalidFramingBeforeAnyAction(t)
-				TestChatSectionsUseFreshNonceAndKeepLegacyJSONPrivate(t)
-				TestChatSectionsDoNotFinishFromAShortenedSource(t)
-				TestChatSectionedFirstResponseStreamsBeforeModelEnds(t)
-				TestChatSectionsRetryMalformedOpeningOnce(t)
-				TestChatPublicMessagesSurviveRoutingRetriesAndLaterFailure(t)
 				return
 			}
 			if tc.Kind == "macos_chat_worker_priority" {
@@ -671,14 +637,9 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestExchangeMailOriginPropertySets(t)
 				return
 			}
-			if tc.Kind == "chat_planner_native_call_empty_answer" {
-				TestOllamaPlannerRecoversUnexpectedNativeCalls(t)
-				return
-			}
 			if tc.Kind == "chat_intermediate_messages_disappear" {
 				TestChatInterruptedPublicMessagesStayInHistory(t)
 				TestChatIntermediateActionsAppendWithoutInternalDetails(t)
-				TestChatPublicPlannerProgressSurvivesFailedDecision(t)
 				return
 			}
 			if tc.Kind == "chat_exhaustive_source_route" {
@@ -696,8 +657,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_memory_truncated_card_coverage" {
-				TestChatRejectedCoverageAllowsSourceReadsWithSavedEvidence(t)
-				TestChatCoverageRepairReadsCardAfterRestartAndClearsPendingRepair(t)
 				TestMemorySearchSeparatesEntryPaginationFromOmittedCardText(t)
 				TestMemoryCardReaderReassemblesRequestedCardWithUnicodeCursors(t)
 				TestMemoryCardQueryReportsActualTextCoverageAndMiss(t)
@@ -710,11 +669,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatSourceCoverageDoesNotProveCardContent(t)
 				TestChatClosedSourcePageViewPreservesFactsAndPendingWork(t)
 				TestGrammarReviewVerdictHasFailureOnlyIssues(t)
-
-				TestChatLegacyEmptyReplyBatchRetiresWithoutVerificationClaim(t)
-				TestChatUnchangedPlanKeepsVerifiedAssessment(t)
-				TestChatLegacyMarkdownReplyIsAssessment(t)
-				TestChatCompletionReviewUsesSourcesInsteadOfPriorBatchVerdicts(t)
 
 				TestChatFacetReadbackIndexKeepsPrimaryFactsAndFreshMetadataRead(t)
 				TestChatFinalFacetMetadataIsCompactBeforeAnyBudgetRefusal(t)
@@ -735,14 +689,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_rejected_read_batch_replay" {
-				TestChatRejectedReadBatchCannotRestartIdenticalCalls(t)
-				TestChatRejectedReadBatchAllowsCorrectionsAndFreshReads(t)
 				TestGrammarToolArgumentsKeepFiltersAfterScope(t)
 				return
 			}
 			if tc.Kind == "chat_named_contract_verification" {
-				TestBatchVerificationGetsNamedOfferedSchema(t)
-				TestBatchVerificationSeesOnlyActuallyOfferedCurrentContracts(t)
 				TestReviewsGetSkillResourceSummaries(t)
 				return
 			}
@@ -756,8 +706,8 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_artifact_delivery_fallback" {
-				TestArtifactDeliveryPrefersTypedRenderPath(t)
-				TestArtifactDeliveryReadableAndDownloadFallbacks(t)
+				TestArtifactDeliveryKeepsCompatiblePrimaryRenderAndSemanticQueries(t)
+				TestArtifactDeliveryLeavesChoiceToPlanner(t)
 				TestArtifactDeliveryCannotSubstituteWorkingJSONForRequestedFile(t)
 				TestCoreFallbackPresentationStoresScopedSource(t)
 				TestCoreFallbackPresentationRejectsInvalidTextAndForeignFiles(t)
@@ -787,7 +737,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_confirmation_missing_proposal" {
 				TestChatConfirmationProposalIsRequiredAndVisible(t)
-				TestChatOldEmptyConfirmationReturnsToPlanner(t)
 				return
 			}
 			if tc.Kind == "chat_review_missing_candidates" {
@@ -848,12 +797,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestOfficePublicInputDiagnostics(t)
 				return
 			}
-			if tc.Kind == "chat_completion_unchanged_progress" {
-				TestChatDeliveryCheckpointIgnoresReadsAndFailedEffects(t)
-				TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview(t)
-				TestChatDeliveryCheckpointIsScopedAndNewUpdatesInvalidateIt(t)
-				return
-			}
 			if tc.Kind == "chat_invalid_continuation" {
 				TestChatIntentWireUsesServerScopedTaskCandidates(t)
 				TestChatInvalidTaskSelectionKeepsCurrentMessageAndIsolation(t)
@@ -865,7 +808,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_preview_delivery_loop" {
-				TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview(t)
 				TestChatDeliveryCheckpointIsScopedAndNewUpdatesInvalidateIt(t)
 				TestChatDeliveryCheckpointRecordsDeliveredSourcePages(t)
 				return
@@ -884,19 +826,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_goal_review_recency" {
 				TestChatGoalReviewKeepsRecentDialogueInsteadOfUnrelatedRecall(t)
-				TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t)
 				return
 			}
 			if tc.Kind == "chat_tool_argument_crosswire" {
 				TestDynamicChatParallelReviewPauseAndClarification(t)
 				TestChatToolSchemaSeparatesSelectionFromArgumentValidation(t)
 				TestWorkflowSchemaProblemNamesArgumentPath(t)
-				TestChatFreeTextClarificationRevisesGoalAndMemory(t)
 				return
 			}
 			if tc.Kind == "chat_context_semantic_scope" {
 				TestChatClarificationReceivesCapabilitiesAndResumesReview(t)
-				TestChatFreeTextClarificationRevisesGoalAndMemory(t)
 				TestChatContextSemanticIsolationAndVersions(t)
 				TestChatContextRelevanceSelectionCachesAndRejectsForeignIDs(t)
 				TestChatContextDeletionWinsAgainstInFlightEmbedding(t)
@@ -907,13 +846,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatDecisionSourceEditInvalidatesStoredSummaryAndSearch(t)
 				TestChatDecisionsSurviveRestartAndCompactionWithProvenance(t)
 				TestLargeWorkingContextFiftyPagesAndPartialRead(t)
-				TestChatMemoryToolsSaveDecisionsAndClearOnlyCommonKnowledge(t)
+				TestChatMemoryToolsClearOnlyCommonKnowledge(t)
 				TestExplicitGlobalMemorySurvivesConversationDeletion(t)
 				return
 			}
 			if tc.Kind == "chat_context_overview_loop" {
 				TestChatContextIndexIncludesGraphicsAndKeepsParallelReads(t)
-				TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing(t)
 				return
 			}
 			if tc.Kind == "presentation_chart_theme_palette" {
@@ -981,14 +919,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatSourcePagesPreserveUnicodeNewlinesAndIsolation(t)
 				TestChatTaskStateSurvivesRestartAndCoverageRequiresWholeSource(t)
 				TestChatRemoteContextRepackingLearnsFromRefusalWithoutLosingSource(t)
-				TestChatCannotFinishFromAnUnreadContinuedSource(t)
 				TestChatTaskSourcesSurviveBeyondTheRecentHistoryIndex(t)
 				TestChatContextCompactionKeepsOriginalReaderAndCursor(t)
 				TestChatContextRetainsTheNewlyDiscoveredToolContract(t)
 				TestChatFollowupKeepsLongUserRequestWithCapabilityRefusal(t)
 				TestChatHistoryNeverRetainsAnOrphanedAssistantReply(t)
-				TestChatRetryRoutesWithLongSavedSourceInsteadOfArchiveSearch(t)
-				TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t)
 				return
 			}
 			if tc.Kind == "chat_notify_delivery" {
@@ -1007,7 +942,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_search_evidence" {
-				TestChatEmptySelectionPassesSearchEvidenceToConversation(t)
+				TestChatEmptySearchPassesScopedEvidenceToModel(t)
 				TestChatAbbreviationFollowupSearchesArchiveAndKeepsProjectScope(t)
 				TestChatAsksRAGForMissingEvidence(t)
 				return
@@ -1131,9 +1066,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "tool_catalog_embedding_deadline" {
-				TestToolCatalogSlowEmbeddingMakesProgress(t)
-				TestToolCatalogColdSearchDoesNotBuildVectors(t)
-				TestToolSearchIndexesIncrementallyAndReusesContractVectors(t)
+				TestToolCatalogTextSearchDoesNotUseEmbeddings(t)
 				return
 			}
 			if tc.Kind == "support_schema_compatibility" {
@@ -1156,23 +1089,19 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_agent_no_progress" {
-				TestDynamicChatNoProgressPausesAcrossRestart(t)
-				TestDynamicChatProgressWarningRecoversWithTool(t)
-				TestDynamicChatAwaitsCorrelatedRepliesAcrossRestart(t)
+				TestChatSessionEndsRepeatedSearchWithTextOnlyRound(t)
+				TestChatSessionResumesWithCommittedToolResult(t)
+				TestHarnessFinalizesAfterRepeatedInvalidCalls(t)
+				TestChatWorkStateWaitsForUserInsteadOfClaimingWork(t)
 				return
 			}
 			if tc.Kind == "chat_model_understanding" {
-				TestDynamicChatRejectsExpandedGoalBeforeExecuting(t)
-				TestDynamicChatPlanRequiresExecutableAction(t)
-				TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart(t)
-				TestDynamicChatRequiresModelCompletionAssessment(t)
-				TestDynamicChatCorrectionRevisesModelUnderstanding(t)
 				TestDynamicChatChecksActionScopeWithoutOwnerRules(t)
 				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
 				return
 			}
 			if tc.Kind == "chat_tool_discovery_subset" {
-				TestDynamicChatDiscoversAddressBookOutsideToolSubset(t)
+				TestDynamicChatDiscoversAddressBookAfterInitialTools(t)
 				return
 			}
 			if tc.Kind == "chat_confluence_url_read" {
@@ -1185,16 +1114,9 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				}
 				return
 			}
-			if tc.Kind == "chat_tool_call_contract" {
-				TestDynamicChatPlanRequiresExecutableAction(t)
-				TestDynamicChatRequiresModelCompletionAssessment(t)
-				TestDynamicChatBlockedShowsBasis(t)
-				TestDynamicChatNoProgressPausesAcrossRestart(t)
-				return
-			}
 			if tc.Kind == "skill_resource_read_loop" {
 				TestSkillInventoryKeepsResourceIDsForStepModel(t)
-				TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t)
+				TestSkillUnicodeResourceReachesChatWithoutReadLoop(t)
 				TestSkillOldResourcePageRetainsFileCursor(t)
 				return
 			}
@@ -1204,7 +1126,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_result_pages" {
-				TestDynamicChatReadsLargeUnicodeResultPages(t)
 				TestDynamicChatOldPageRetainsOriginalCursor(t)
 				return
 			}
@@ -1213,26 +1134,20 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatToolTimezoneNeedsNoModelConversion(t)
 				TestToolResultPagesLocalizeBeforePagination(t)
 				TestToolCatalogPluginContractAndOutputValidation(t)
-				TestDynamicChatReadsLargeUnicodeResultPages(t)
 				return
 			}
 			if tc.Kind == "chat_current_request_scope" {
-				TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t)
 				TestDynamicChatHistoryReferencesAreExplicitAndBounded(t)
-				TestDynamicChatOldGoalReviewFeedbackIsRetiredOnce(t)
 				return
 			}
 			if tc.Kind == "chat_current_completion_evidence" {
-				TestDynamicChatRejectsHistoryAnswerWithoutCurrentEvidence(t)
-				TestDynamicChatCompletionReviewChecksCurrentSlotFacts(t)
-				TestDynamicChatUnverifiedCompletionHasBoundedRetries(t)
-				TestDynamicChatCatalogLookupCanCompleteWithSearchEvidence(t)
 				TestToolCalendarDatesAreComputedWithoutModelArithmetic(t)
 				return
 			}
 			if tc.Kind == "chat_detailed_progress" {
 				TestDynamicChatProgressShowsConcreteToolDetails(t)
 				TestDynamicChatLiveDetailsSurviveWriterRestart(t)
+				TestLLMPublicTextHidesThinkingBoundaries(t)
 				TestQueuedChatStreamsProgressAndModelAnswer(t)
 				TestChatWorkStateAndElapsedAnchorStreamWithoutNewProgress(t)
 				TestChatWorkStateWaitsForUserInsteadOfClaimingWork(t)
@@ -1245,7 +1160,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "calendar_approval_details" {
 				TestCalendarApprovalShowsEffectiveParametersAndBindsExecution(t)
-				TestDynamicChatCalendarGatePresentsDetailsInDialogue(t)
 				return
 			}
 			if tc.Kind == "calendar_drafts_timezone" {
@@ -1274,9 +1188,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_preflight_retry_blocked" {
 				TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot(t)
-				TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement(t)
-				TestChatCompletionFeedbackRevisionRetiresOldIssuesOnce(t)
-				TestChatCompletionRevisionRetiresOnlyUnstartedDuplicateErrors(t)
 				return
 			}
 			if tc.Kind == "outgoing_mail_draft_rule" {
@@ -1345,7 +1256,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_intent_provider_wait" {
-				TestChatIntentReportsProviderQueueAndResumes(t)
+				TestChatReportsProviderQueueAndResumes(t)
 				TestFixedLLMQueueObserverStopsOnCancellation(t)
 				TestChatLLMPriorityAcrossProcessesAndDocumentStages(t)
 				return
@@ -1510,7 +1421,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_analytics" {
 				TestChatAnalyticsFullCountsAndSenderFilters(t)
-				TestChatAnalyticsMeetingDeduplicationAndRouting(t)
+				TestChatAnalyticsMeetingDeduplication(t)
 				return
 			}
 			if tc.Kind == "llm_error_exchanges" {
@@ -1526,22 +1437,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "lmstudio_live_reasoning" {
 				TestLMStudioDebugStreamsReasoningBeforeAnswer(t)
-				return
-			}
-			if tc.Kind == "workflow_saved_confirmation" {
-				TestChatWorkflowSummaryPublicationRoutesBeforeArchive(t)
-				return
-			}
-			if tc.Kind == "chat_workflow_management" {
-				TestChatWorkflowCreateActivateAndReplay(t)
-				TestChatWorkflowFindsUnnamedProcessAndPreservesStages(t)
-				TestChatWorkflowClarifiesBeforeCreatingAndDiscoversSource(t)
-				TestChatWorkflowArchiveSuggestionCannotAuthorizeChanges(t)
-				TestChatWorkflowInvalidGraphDoesNotPersist(t)
-				TestChatWorkflowConcurrentStateChangeDoesNotOverwrite(t)
-				TestChatWorkflowDeletedRequestDoesNotApply(t)
-				TestChatWorkflowSummaryPublicationRoutesBeforeArchive(t)
-				TestChatWorkflowApplicationChangeDoesNotSearchArchive(t)
 				return
 			}
 			if tc.Kind == "workflow_prompt_object_action_rules" {

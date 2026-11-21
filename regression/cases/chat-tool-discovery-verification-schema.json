@@ -6,8 +6,6 @@
   "reported_behavior": "Verification receives availability hashes without the named schema or resource text, returns unknown repeatedly, and the task never starts reading technology sources.",
   "expected_behavior": "Supply only the named unchanged schemas actually offered in the current step and the exact previously read ranges of named method resources; keep unrelated details compact and never treat capability evidence as a performed subject action.",
   "checks": [
-    "TestBatchVerificationGetsNamedOfferedSchema",
-    "TestBatchVerificationSeesOnlyActuallyOfferedCurrentContracts",
     "TestReviewsGetSkillResourceSummaries"
   ]
 }

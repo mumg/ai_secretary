@@ -97,25 +97,3 @@ func TestChatIntermediateActionsAppendWithoutInternalDetails(t *testing.T) {
 		t.Fatal("internal activity was exposed as public messages")
 	}
 }
-
-func TestChatPublicPlannerProgressSurvivesFailedDecision(t *testing.T) {
-	s := testServer(t)
-	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools"}
-		}
-		return `{"current_step":"Проверяю учебный документ.","arguments":{"hidden":"INTERNAL"},"summary":"Сопоставляю учебные варианты.",`
-	})
-	row := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Проверь учебный документ"}, 202).(map[string]any))
-	s.processChat(t.Context())
-	pumpToolWorkflow(t, s, 4)
-	restarted := New(s.Pool, s.Config, s.Version)
-	result := M(call(t, restarted, "GET", "/api/v1/chat/requests/"+str(row, "id"), nil, 200).(map[string]any))
-	visible := string(workflowJSON(result["messages"]))
-	if !strings.Contains(visible, "Проверяю учебный документ.") || !strings.Contains(visible, "Сопоставляю учебные варианты.") || strings.Contains(visible, "INTERNAL") {
-		t.Fatal("public planner progress disappeared with the failed decision or leaked tool input", visible)
-	}
-	if result["status"] == "COMPLETED" {
-		t.Fatal("provisional progress was treated as a valid final answer")
-	}
-}

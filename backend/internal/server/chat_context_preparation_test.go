@@ -19,6 +19,8 @@ func syntheticCoreContextReads() []M {
 		{"tool_id": "core.chat_context.read_source", "arguments": M{"source_id": id}},
 		{"tool_id": "core.chat_context.read_preview", "arguments": M{"preview_id": id}},
 		{"tool_id": "core.context.refresh", "arguments": M{}},
+		{"tool_id": "core.links.list", "arguments": M{"kind": "task", "id": id}},
+		{"tool_id": "core.links.read", "arguments": M{"kind": "result", "id": id}},
 		{"tool_id": "core.execution.result", "arguments": M{"run_id": id}},
 	}
 }
@@ -35,10 +37,16 @@ func TestChatContextPreparationCoreContractsAlwaysKnown(t *testing.T) {
 			var schema M
 			check(json.Unmarshal(generationSchema(name, input), &schema))
 			for _, call := range syntheticCoreContextReads() {
+				decision := M{"action": "prepare_context", "calls": []M{call}}
+				if strings.HasPrefix(str(call, "tool_id"), "core.chat_context.") {
+					if workflowValidateSchema(schema, decision) {
+						t.Error("private context reader is callable by the model", phase, call["tool_id"])
+					}
+					continue
+				}
 				if !strings.Contains(prompt, str(call, "tool_id")) || !strings.Contains(prompt, "prepare_context") {
 					t.Error("core reader missing from permanent instructions", phase, call["tool_id"])
 				}
-				decision := M{"action": "prepare_context", "calls": []M{call}}
 				if problem := workflowSchemaProblem(schema, decision); problem != "" {
 					t.Error("core read requires tool discovery", phase, call["tool_id"], problem)
 				}
@@ -49,6 +57,8 @@ func TestChatContextPreparationCoreContractsAlwaysKnown(t *testing.T) {
 				{"tool_id": "core.chat_context.read_message", "arguments": M{"id": "00000000-0000-4000-8000-000000000001"}},
 				{"tool_id": "core.memory.save", "arguments": M{"content": "Unexpected write"}},
 				{"tool_id": "core.chat_context.save", "arguments": M{"title": "Unexpected write", "value": M{}}},
+				{"tool_id": "core.links.create", "arguments": M{"kind": "task", "id": "00000000-0000-4000-8000-000000000001", "target_kind": "result", "target_id": "00000000-0000-4000-8000-000000000002", "relation": "related"}},
+				{"tool_id": "core.links.read", "arguments": M{"id": "00000000-0000-4000-8000-000000000001"}},
 			} {
 				if workflowValidateSchema(schema, M{"action": "prepare_context", "calls": []M{call}}) {
 					t.Error("preparation accepts a write or another reader's arguments", phase, call["tool_id"])
@@ -61,6 +71,7 @@ func TestChatContextPreparationCoreContractsAlwaysKnown(t *testing.T) {
 func TestChatContextPreparationReadersSurviveCatalogReduction(t *testing.T) {
 	components := append(memoryToolComponents(), chatContextToolComponents()...)
 	components = append(components, peopleToolComponents()...)
+	components = append(components, contextLinkComponents()...)
 	catalog := []M{}
 	for _, component := range components {
 		catalog = append(catalog, M{"id": component["id"], "input_schema": component["parameters_schema"], "instructions": component["llm_instructions"]})

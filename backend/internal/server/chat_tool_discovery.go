@@ -6,16 +6,75 @@ import (
 	"strings"
 )
 
+const chatToolSearchID = "core.tools.search"
+
+func chatSessionTools(catalog, observations []M, drafts ...M) []M {
+	search := M{
+		"id": chatToolSearchID, "name": "Найти инструменты",
+		"instructions": "Ищет доступные функции по имени, ID или короткому описанию действия. Точный ID выбирает один инструмент. Найденные функции и их схемы появятся в следующем запросе к модели.",
+		"input_schema": toolObject(M{"query": M{"type": "string", "minLength": 1}}, "query"),
+	}
+	available := []M{search}
+	seen := stringSet{chatToolSearchID: true}
+	add := func(id string) {
+		if tool := chatCatalogTool(catalog, id); tool != nil && !seen[id] {
+			available = append(available, tool)
+			seen[id] = true
+		}
+	}
+	for _, id := range []string{"core.skills.search", "core.skills.read", "core.skills.read_file"} {
+		add(id)
+	}
+	for _, observation := range observations {
+		if observation["tool_id"] == chatToolSearchID && observation["status"] == "COMPLETED" {
+			for _, item := range workflowRecords(obj(observation, "result")["items"]) {
+				add(str(item, "id"))
+			}
+		}
+	}
+	for _, draft := range drafts {
+		add(str(draft, "inspection_tool_id"))
+		if boolean(draft, "inspected") {
+			add(str(draft, "preview_tool_id"))
+		}
+	}
+	return available
+}
+
+func chatSearchForTools(catalog []M, query string) M {
+	query = strings.TrimSpace(query)
+	var items []M
+	for _, tool := range catalog {
+		id := str(tool, "id")
+		if strings.EqualFold(query, id) || strings.EqualFold(query, toolPublicID(id)) || strings.EqualFold(query, chatToolWireName(id)) {
+			items = []M{tool}
+			break
+		}
+	}
+	if items == nil && len(toolWords(query)) != 0 {
+		items = chatMatchingTools(catalog, query, 5, 1)
+	}
+	matches := toolCatalogSummary(items)
+	for _, item := range matches {
+		item["function_name"] = chatToolWireName(str(item, "id"))
+	}
+	return M{"items": matches}
+}
+
 // Local matching only selects contracts; it never executes or authorizes them.
 // Keep explicit tool/package names ahead of incidental mentions in instructions.
 func chatRelevantTools(catalog []M, query string, limit int) []M {
+	return chatMatchingTools(catalog, query, limit, 4)
+}
+
+func chatMatchingTools(catalog []M, query string, limit int, minScore float64) []M {
 	type match struct {
 		tool  M
 		score float64
 	}
 	matches := []match{}
 	for _, tool := range catalog {
-		if score := toolLexicalScore(query, tool); score >= 4 {
+		if score := toolLexicalScore(query, tool); score >= minScore {
 			matches = append(matches, match{tool, score})
 		}
 	}
@@ -113,7 +172,7 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 	items, seen := []M{}, stringSet{}
 	// The server itself points compacted objects and observations to
 	// core.context.refresh and core.execution.result, so their contracts stay.
-	for _, id := range []string{"core.tools.search", "core.chat_context.read", "core.chat_context.read_message", "core.chat_context.list_messages", "core.chat_context.save", "core.chat_context.list", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh", "core.execution.result"} {
+	for _, id := range []string{"core.tools.search", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh", "core.execution.result"} {
 		if tool := chatCatalogTool(catalog, id); tool != nil {
 			items = append(items, tool)
 			seen[id] = true

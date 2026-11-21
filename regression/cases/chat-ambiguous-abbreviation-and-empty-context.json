@@ -6,7 +6,7 @@
   "reported_behavior": "The answer arbitrarily expands the abbreviation as archival, exposes internal context fields and claims that no documents exist in the system.",
   "expected_behavior": "Check plausible search expansions against sources while preserving the project scope and explicit user clarification. If no relevant sources are selected, report only that the current search found no suitable materials, without internal context fields, invented reasons or a claim that the archive is empty.",
   "checks": [
-    "TestChatEmptySelectionPassesSearchEvidenceToConversation",
+    "TestChatEmptySearchPassesScopedEvidenceToModel",
     "TestChatAbbreviationFollowupSearchesArchiveAndKeepsProjectScope",
     "TestChatAsksRAGForMissingEvidence"
   ]

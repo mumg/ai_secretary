@@ -2,8 +2,11 @@
   "id": "chat-intermediate-messages-disappear",
   "kind": "chat_intermediate_messages_disappear",
   "status": "implemented",
-  "condition": "A fictional AI conversation displays public progress, calls tools or streams public MESSAGE sections before the next action or a provider failure.",
+  "condition": "A fictional AI chat displays public progress and tool activity before the final answer or a provider failure.",
   "reported_behavior": "The next progress stage replaces the visible text. A failed generation clears provisional text and the intermediate messages disappear from the conversation.",
-  "expected_behavior": "Append public model progress, tool execution and result messages to durable chat history in order. Keep already displayed public sections after an interrupted generation and reconnect or restart. Do not expose reasoning, internal JSON, tool arguments or raw tool results, and do not interpret provisional text as a completed answer or authorization.",
-  "checks": ["TestChatInterruptedPublicMessagesStayInHistory", "TestChatIntermediateActionsAppendWithoutInternalDetails", "TestChatPublicPlannerProgressSurvivesFailedDecision"]
+  "expected_behavior": "Persist public tool activity and displayed messages in order and restore them after reconnect. Keep private reasoning, raw arguments and results out of the conversation.",
+  "checks": [
+    "TestChatInterruptedPublicMessagesStayInHistory",
+    "TestChatIntermediateActionsAppendWithoutInternalDetails"
+  ]
 }

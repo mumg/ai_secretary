@@ -91,7 +91,9 @@ func (q *request) artifactPublish(original M, id string, expected int, title, me
 	}
 	if file != nil {
 		validation["sha256"] = file["sha256"]
-		validation["format"] = artifactFormat(media, q.artifactPipelineCatalog())
+		if len(obj(validation, "format")) == 0 {
+			validation["format"] = artifactFormat(media, q.artifactPipelineCatalog())
+		}
 	}
 	revision := expected + 1
 	var snapshot any

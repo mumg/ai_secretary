@@ -1,9 +1,9 @@
 {
   "id": "chat-planner-native-call-empty-answer",
   "kind": "chat_planner_native_call_empty_answer",
-  "status": "implemented",
+  "status": "retired",
   "condition": "A fictional AI chat asks to prepare a slide deck. The Ollama planner is asked for a JSON decision with reasoning enabled.",
   "reported_behavior": "The provider returns HTTP 200 with reasoning and a native tool_calls entry, or an XML function parser error. The chat fails with an empty-answer error instead of producing a validated decision.",
   "expected_behavior": "Never execute the unexpected native call. Retry once on the same selected model without reasoning for that attempt, preserving the full response schema and saved settings. Reject an invalid recovery response and stop after the single compatibility retry. Genuine empty responses and explicitly disabled reasoning do not start a retry loop.",
-  "checks": ["TestOllamaPlannerRecoversUnexpectedNativeCalls"]
+  "retired_reason": "The former chat planner and its decision protocol were replaced by the native tool loop."
 }

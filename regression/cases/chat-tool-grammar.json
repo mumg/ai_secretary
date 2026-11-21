@@ -9,6 +9,5 @@
     "TestOllamaChatGrammarKeepsServerStringLimits",
     "TestOllamaGrammarSchemaPreservesOrderAndOtherConstraints",
     "TestLLMProviderErrorClassification"
-  ],
-  "live_check": "TestLiveChatToolStartSchemaGeneratesValidatedAnswer"
+  ]
 }

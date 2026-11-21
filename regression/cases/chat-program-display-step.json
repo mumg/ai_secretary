@@ -13,7 +13,6 @@
     "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and all five services running on the new runtime. Installed server hash matches the built payload; desktop server-ready and window-ready. Tests have not run. The user-generated OpenAI request on the preceding build returned HTTP 200; its captured response passes the corrected schema after making current_step optional. No new hosted request was sent by the agent."
   },
   "checks": [
-    "TestBatchDecisionWithoutDisplayStep",
-    "TestChatInitialPlanGuardsBatch"
+    "TestBatchDecisionWithoutDisplayStep"
   ]
 }

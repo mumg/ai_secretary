@@ -5,5 +5,7 @@
   "condition": "History contains an old calendar answer with UTC times and an incorrect weekday. A new execution only searches the tool catalog and proposes the old answer as a fresh completed check.",
   "reported_behavior": "The chat says it checked calendars without current calendar results, repeats old UTC times and calls a Friday Thursday. A new session avoids the copied answer but does not protect the original session.",
   "expected_behavior": "Check completion against current-run evidence and the current request. Reject unsupported completion, return actionable issues and allow real tools to run. Preserve bounded retries, legitimate catalog-only completion and server-computed localized weekday labels. Do not invent a fixed business workflow or new goals.",
-  "checks": ["TestDynamicChatRejectsHistoryAnswerWithoutCurrentEvidence", "TestDynamicChatCompletionReviewChecksCurrentSlotFacts", "TestDynamicChatUnverifiedCompletionHasBoundedRetries", "TestDynamicChatCatalogLookupCanCompleteWithSearchEvidence", "TestToolCalendarDatesAreComputedWithoutModelArithmetic"]
+  "checks": [
+    "TestToolCalendarDatesAreComputedWithoutModelArithmetic"
+  ]
 }

@@ -22,11 +22,18 @@ func chatModelObservations(rows []M, window ...int) []M {
 			}
 		}
 	}
-	// Retain the newest confirmed small writes, sharing one token allowance.
+	// Retain recent rejected arguments and the newest confirmed small writes,
+	// sharing one token allowance.
 	// A reference alone must not leave an older full read looking authoritative.
 	retained, seen, remaining := map[int]bool{}, map[string]bool{}, limit
 	for i := len(rows) - 1; i >= 0; i-- {
 		row, result := rows[i], obj(rows[i], "result")
+		if row["status"] != "COMPLETED" && (row["tool_id"] == "core.chat_context.save" || row["tool_id"] == "core.chat_context.patch") && i >= len(rows)-40 {
+			if tokens := llmTokenSize(row["arguments"]); tokens <= remaining {
+				retained[i], remaining = true, remaining-tokens
+			}
+			continue
+		}
 		id := str(result, "id")
 		if row["tool_id"] != "core.chat_context.save" || row["status"] != "COMPLETED" || id == "" || seen[id] {
 			continue
@@ -48,6 +55,10 @@ func chatModelObservations(rows []M, window ...int) []M {
 	out := []M{}
 	for i, row := range rows {
 		v := workflowClone(row)
+		ref := obj(obj(v, "result"), "context_ref")
+		if current := versions[str(ref, "id")]; current > num(ref, "revision") {
+			ref["stale"], ref["current_revision"] = true, current
+		}
 		if row["tool_id"] == "core.knowledge.objects" && str(obj(row, "arguments"), "aspect") != "" {
 			// Facet pages are bounded source records, like memory search. Keep
 			// their requested facts in executor inputs too; a generic per-result
@@ -57,7 +68,13 @@ func chatModelObservations(rows []M, window ...int) []M {
 		}
 		if row["tool_id"] == "core.chat_context.save" || row["tool_id"] == "core.chat_context.patch" {
 			args := obj(v, "arguments")
-			if retained[i] {
+			result := obj(v, "result")
+			confirmed := row["status"] == "COMPLETED" && str(result, "id") != "" && num(result, "revision") > 0
+			if !confirmed && retained[i] {
+				out = append(out, v)
+				continue
+			}
+			if confirmed && retained[i] {
 				v["saved_state"] = M{"id": obj(row, "result")["id"], "revision": obj(row, "result")["revision"], "path": args["path"], "value": args["value"]}
 				if changes := obj(obj(row, "result"), "applied_changes"); len(changes) > 0 {
 					obj(v, "saved_state")["applied_changes"] = changes
@@ -77,7 +94,11 @@ func chatModelObservations(rows []M, window ...int) []M {
 				}
 				args["operations"] = operations
 			}
-			args["stored_in_context"] = pick(obj(row, "result"), "id", "revision")
+			if confirmed {
+				args["stored_in_context"] = pick(result, "id", "revision")
+			} else if _, value := obj(row, "arguments")["value"]; value || row["tool_id"] == "core.chat_context.patch" && len(workflowRecords(obj(row, "arguments")["operations"])) > 0 {
+				v["arguments_omitted"] = true
+			}
 			out = append(out, v)
 			continue
 		}
@@ -137,7 +158,19 @@ func chatModelObservations(rows []M, window ...int) []M {
 			continue
 		}
 		if i < len(rows)-40 || oversized(v["result"]) {
-			result := chatResultControlFacts(obj(row, "result"))
+			if row["tool_id"] == "core.chat_context.list" && row["status"] == "COMPLETED" {
+				result := obj(v, "result")
+				items := []M{}
+				for _, item := range workflowRecords(result["items"]) {
+					ref := pick(item, "id", "revision", "title", "kind")
+					ref["overview"] = pick(obj(item, "overview"), "primary_collection", "pages_count")
+					items = append(items, ref)
+				}
+				v["result"] = M{"items": items, "next_offset": result["next_offset"], "instruction": "Список содержит ID и ревизии записей. Для инструмента с context_id и context_revision используй эту пару из одной записи. Для содержимого записи используй core.chat_context.read."}
+				out = append(out, v)
+				continue
+			}
+			result := chatResultControlFacts(obj(v, "result"))
 			result["stored_result_run_id"], result["digest"] = row["run_id"], chatObservationDigest(row["result"])
 			result["instruction"] = "Большой результат сохранён. context_ref содержит фактическую сохранённую ревизию после подстроек; используй её для следующих вызовов. Счётчики и ok — фактический итог, digest — размеры и структура. Для деталей начни с core.execution.result с исходным run_id и query; не читай все страницы подряд без необходимости."
 			v["result"] = result
@@ -166,8 +199,14 @@ func chatResultControlFacts(result M) M {
 	if next := obj(result, "next_page"); next["tool_id"] == "core.knowledge.objects" {
 		control["next_page"] = workflowClone(next)
 	}
+	if link := str(result, "download_url"); link != "" {
+		control["download_url"] = link
+		if filename := str(result, "filename"); filename != "" {
+			control["filename"] = bounded(filename, 240)
+		}
+	}
 	if ref := obj(result, "context_ref"); validUUID(str(ref, "id")) && num(ref, "revision") > 0 {
-		control["context_ref"] = pick(ref, "id", "revision", "previous_revision")
+		control["context_ref"] = pick(ref, "id", "revision", "previous_revision", "stale", "current_revision")
 	}
 	return control
 }

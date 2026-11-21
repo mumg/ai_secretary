@@ -6,19 +6,19 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
-const artifactPlanPrompt = `Составь линейный исполняемый план подготовки запрошенного файла и показа в текущем чате.
-Ты определяешь смысл и генерируешь содержимое; исполнитель назначает ID, загружает артефакты, ищет инструменты по смыслу, проверяет контракты и исполняет их.
-Доступные исходные текстовые форматы объявлены в source_formats. Даже без форматного плагина можно generate/text и сохранить такой файл. Графический рендер и показ имеют приоритет; если совместимого пути нет, исполнитель выберет текстовое превью для явно читаемого формата либо ссылку на скачивание. Не выдумывай отсутствующий рендерер и не подменяй запрошенный формат PNG или рабочим JSON. Все поддерживаемые варианты show и их выходные MIME находятся в capabilities.
-В шагах нет tool_id и аргументов инструментов. query — смысловой поисковый запрос, operation — требуемый эффект из capabilities. Не выбирай инструмент по его ID.
+const artifactPlanPrompt = `Выбери способ подготовки результата. Сначала сравни запрос пользователя с описаниями в draft_tools. Если там есть подходящий инструмент для создания или изменения запрошенного редактируемого ресурса, верни {"action":"use_tools","tool_id":"<точный id выбранной записи>"} и закончи этот ответ. Такое решение открывает операции над ресурсом общему планировщику: он спланирует создание, проверку частей, правки и показ, сможет поручить части агентам. Для продолжения ему доступны ссылки из editable_drafts. Описание этих операций внутри steps не открывает инструменты.
+Если подходящего инструмента для редактируемого ресурса нет или нужна работа с уже готовым файлом через capabilities, выбери операции по их описаниям и правилам skills. При нехватке исходных фактов верни action=prepare_context с calls. Для пути через capabilities верни action=plan с goal,title,filename,source_artifact_id,final_media_type,steps. Следующие правила относятся к составлению именно такого линейного файлового плана.
+Ты определяешь смысл и генерируешь содержимое; исполнитель назначает ID, загружает артефакты, подбирает инструменты по объявленным типам входа и выхода и проверяет их контракты.
+Доступные исходные текстовые форматы объявлены в source_formats. Даже без форматного плагина можно generate/text и сохранить такой файл. Графический рендер и показ имеют приоритет; если совместимого пути нет, выбери текстовое превью для явно читаемого формата либо ссылку на скачивание. Не выдумывай отсутствующий рендерер и не подменяй запрошенный формат PNG или рабочим JSON. Все поддерживаемые варианты show и их выходные MIME находятся в capabilities.
+В шагах нет tool_id и аргументов инструментов. query — описание требуемого действия, operation — требуемый эффект из capabilities. Не выбирай инструмент по его ID.
 media_type каждого tool-шага — формат ВЫХОДА из capability, а не формат входного документа. inspect возвращает application/json; show возвращает объявленный формат превью: image/png, text/plain либо application/vnd.ai-secretary.download-link+json. Планируй только операции и форматы из capabilities, не придумывай отсутствующие edit или их скрытые аргументы.
 Для изменения рабочего JSON планируй generate/json с input=value до инспекции и сборки. Tool-шаг не выполняет изменения, описанные только словами в goal: его аргументы связывает система из сохранённого значения.
 Для правки существующего XML не планируй отдельное чтение: исполнитель сам загрузит source в контекст LLM-генерации. Используй generate/text с input=document для анализа и изменения полного исходника, затем transform, render, show с input=rendered у show. Остальные элементы, ID и связи исходника сохраняются.
 Для нового результата source_artifact_id=null. Для показа сохранённого файла, явной правки или продолжения выбери ID существующего артефакта из artifacts; исполнитель загрузит его ревизию в контекст генерации. Содержание прежней задачи не переносится в новый документ без просьбы.
 generate/text создаёт raw текст файла по навыкам. media_type должен соответствовать входу следующего инструмента. Исходник сохраняется до передачи инструменту. Для XML-диаграммы после generate запланируй доступные transform (автораскладка), render (сохранить PNG), show (показать сохранённый PNG); при отсутствии этих возможностей достаточно show резервного формата из capabilities. input у transform/render=document, у show=rendered.
-generate/json создаёт рабочий JSON-макет. query этого шага находит инструмент сборки конечного файла, чтобы его схема стала контрактом генерации. После generate/json запланируй inspect (проверить макет), create (сохранить конечный файл), show (показать все страницы); input=value. Наличие файла не означает показ.
+generate/json создаёт рабочий JSON-макет. query этого шага описывает требуемую сборку для выбора совместимого контракта генерации. После generate/json запланируй inspect (проверить макет), create (сохранить конечный файл), show (показать все страницы); input=value. Наличие файла не означает показ.
 Формат и оформление определяются поручением и загруженными skills/resources. Сохрани все темы, числа, единицы и условия. Полное исходное содержание каждого слайда должно остаться в notes. Не добавляй вымышленные факты.
 input: none — новый результат; document — сохранённый исходник; value — рабочий JSON-макет; rendered — сохранённый PNG текущей ревизии.
 final_media_type — MIME самого конечного файла (например application/vnd.jgraph.mxfile для example.drawio), всегда отдельно от MIME выдачи show. Ссылка на скачивание — способ доставки, её служебный MIME никогда не является final_media_type. Для показа готового файла final_media_type равен его media_type из artifacts; filename — его простое имя с расширением. Шаг generate имеет operation=generate; tool имеет фактическую операцию. Поля всех шагов обязательны; format=text используется для файлового входа, json — для рабочего макета.
@@ -68,7 +68,11 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 				failure[key] = value
 			}
 		}
+		preparing := state["phase"] == "prepare"
 		artifactPipelineRecordFailure(state, failure)
+		if semanticArtifact(state) && preparing {
+			state["phase"] = "prepare"
+		}
 		q.artifactEvent(original, "step.failed", obj(state, "failure"))
 	}
 	defer func() {
@@ -85,7 +89,7 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 			}
 		}
 	}()
-	if num(state, "repairs") > 8 {
+	if num(state, "repairs") > 8 || boolean(state, "recovery_exhausted") {
 		message := q.contactText("Не удалось завершить подготовку результата. Подробности сохранены в журнале выполнения.", "The result could not be completed. Details were saved in the execution log.", "未能完成结果。详情已保存到执行日志。")
 		if validUUID(str(obj(state, "document"), "id")) {
 			message += q.contactText(" Рабочий результат сохранён в этом чате.", " The working result was saved in this chat.", "工作结果已保存到当前聊天。")
@@ -95,6 +99,13 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 	}
 	switch str(state, "phase") {
 	case "prepare":
+		if semanticArtifact(state) && !boolean(state, "source_resolved") {
+			if problem := q.artifactSemanticResolveSource(original, state); problem != "" {
+				failStep(problem)
+				return wait()
+			}
+			state["source_resolved"] = true
+		}
 		if !boolean(state, "skills_ready") {
 			ids := stringsArray(state["skill_ids"])
 			if len(ids) == 0 {
@@ -120,34 +131,58 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 			state["skills_ready"] = true
 			q.artifactEvent(original, "skills.loaded", M{"skills": q.chatActiveSkills(state), "resources": state["skill_resource_refs"]})
 		}
-		profile, err := ragCurrentProfile(q.ragContext())
-		if err != nil {
-			failStep("Для смыслового поиска инструментов недоступны embeddings: " + err.Error())
-			return wait()
-		}
-		_, missing := q.toolEmbeddingIndex(q.ragContext(), profile, q.artifactPipelineCatalog(), 8)
-		if missing > 0 {
-			state["index_remaining"] = missing
-			return wait()
-		}
 		state["phase"] = "plan"
 		return wait()
 	case "plan":
+		if semanticArtifact(state) {
+			if problem := q.artifactSemanticPlan(original, state); problem != "" {
+				failStep(problem)
+			}
+			return wait()
+		}
 		capabilities := []M{}
 		for _, tool := range q.artifactPipelineCatalog() {
 			if len(obj(tool, "artifact_io")) > 0 {
 				capabilities = append(capabilities, pick(tool, "name", "description", "artifact_io"))
 			}
 		}
-		input := M{"user_request": original["query"], "artifacts": q.artifactIndex(original), "skills": q.chatActiveSkills(state), "resources": q.chatSkillResourceContext(state["skill_resource_refs"], q.chatActiveSkills(state)), "capabilities": capabilities, "previous_plan": state["plan"], "completed": state["completed"], "failure": state["failure"], "document": state["document"], "rendered": state["rendered"]}
+		catalog := q.toolCatalog()
+		draftTools := artifactDraftTools(catalog)
+		summaries := toolCatalogSummary(draftTools)
+		input := M{"user_request": original["query"], "artifacts": q.artifactIndex(original), "skills": q.chatActiveSkills(state), "resources": q.chatSkillResourceContext(state["skill_resource_refs"], q.chatActiveSkills(state)), "capabilities": capabilities, "draft_tools": summaries, "previous_plan": state["plan"], "completed": state["completed"], "failure": state["failure"], "document": state["document"], "rendered": state["rendered"]}
+		input["editable_drafts"] = original["tool_resources"]
 		input["failures"], input["previous_attempts"], input["repair_strategy"] = artifactPipelineFailureSummaries(state), state["repair_attempts"], state["repair_strategy"]
 		input["source_formats"] = artifactSourceFormats()
+		q.artifactPipelineEvidence(original, state, input)
 		if state["repair_strategy"] == "reflow" && validUUID(str(obj(state, "document"), "id")) {
 			input["source"] = q.artifactLoad(original, obj(state, "document"))
 		}
-		plan, err := q.analysisValue(AnalysisRequest{Purpose: "artifact_plan", Schema: "ChatArtifactPlan", Prompt: artifactPlanPrompt, Input: input, Reasoning: true})
+		plan, err := q.analysisValue(AnalysisRequest{Purpose: "artifact_plan", Schema: "ChatLegacyArtifactPlan", Prompt: artifactPlanPrompt + "\n" + chatContextPreparationPrompt + "\nДо плана прочитай необходимые исходные факты через action=prepare_context. Ресурсы навыка задают форму, а не содержание. Наличие прежнего черновика не означает, что анализ уже выполнен. Если составляешь линейный файловый план для нового анализа, включи generate по фактам. Для работы через инструмент редактируемого ресурса верни action=use_tools с его идентификатором из draft_tools.", Input: input, Reasoning: true})
 		if err != nil {
 			failStep(err.Error())
+			return wait()
+		}
+		if plan["action"] == "prepare_context" {
+			q.chatPrepareContext(plan, state, original)
+			return wait()
+		}
+		if plan["action"] == "use_tools" {
+			tool := chatCatalogTool(draftTools, str(plan, "tool_id"))
+			if tool == nil {
+				failStep("Выбери доступный инструмент из draft_tools по его назначению")
+				return wait()
+			}
+			related := []M{tool}
+			owner, _, _ := strings.Cut(str(tool, "id"), ":")
+			for _, candidate := range catalog {
+				fields := obj(obj(candidate, "input_schema"), "properties")
+				if strings.HasPrefix(str(candidate, "id"), owner+":") && fields["resource_id"] != nil {
+					related = append(related, candidate)
+				}
+			}
+			state["loaded"] = chatMergeTools(related, workflowRecords(state["loaded"]), len(catalog))
+			q.artifactEvent(original, "pipeline.fallback", M{"reason": "Для черновика используется общий исполнитель инструментов", "tool_id": tool["id"]})
+			artifactHandoffToTools(c, state)
 			return wait()
 		}
 		if problem := artifactPipelinePlanProblem(plan); problem != "" {
@@ -160,6 +195,7 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		}
 		if id := str(plan, "source_artifact_id"); id != "" {
 			state["document"] = q.artifactRevision(original, id, 0, false)
+			state["text_content_pending"] = artifactTextMedia(obj(state, "document"))
 			for _, pin := range workflowRecords(obj(state, "document")["skill_refs"]) {
 				loaded, problem := q.chatPrepareSkillCall(M{"tool_id": "core.skills.read", "arguments": M{"skill_id": pin["id"]}}, state, original)
 				if problem != "" {
@@ -176,12 +212,6 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 			delete(state, "document")
 			delete(state, "rendered")
 		}
-		if adjusted, problem := artifactPlanDelivery(plan, obj(state, "document"), q.artifactPipelineCatalog(), obj(state, "rendered")); problem == "" {
-			plan = adjusted
-		} else {
-			failStep(problem)
-			return wait()
-		}
 		registered := validUUID(str(obj(state, "document"), "file_id")) && obj(state, "document")["media_type"] == plan["final_media_type"] || boolean(artifactFormat(str(plan, "final_media_type"), q.artifactPipelineCatalog()), "source_text")
 		for _, tool := range q.artifactPipelineCatalog() {
 			a := obj(tool, "artifact_io")
@@ -192,8 +222,13 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		}
 		if !registered {
 			q.artifactEvent(original, "pipeline.fallback", M{"reason": "Для конечного формата используется прежний исполнитель инструментов", "media_type": plan["final_media_type"]})
-			delete(c, "artifact_pipeline")
-			c["tool_agent"] = M{"turn": 0, "observations": []M{}, "loaded": state["loaded"], "skills": state["skills"], "skill_resource_refs": state["skill_resource_refs"]}
+			artifactHandoffToTools(c, state)
+			return wait()
+		}
+		if adjusted, problem := artifactPlanDelivery(plan, obj(state, "document"), q.artifactPipelineCatalog(), obj(state, "rendered")); problem == "" {
+			plan = adjusted
+		} else {
+			failStep(problem)
 			return wait()
 		}
 		if problem := artifactPipelineCapabilityProblem(plan, q.artifactPipelineCatalog()); problem != "" {
@@ -213,6 +248,10 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		return wait()
 	case "execute":
 		current := artifactPipelineCurrent(state)
+		if artifactSemanticNeedsReview(state) {
+			failStep("Инспекция получена. Оцени её результат и выбери оставшиеся действия.", M{"kind": "llm_response", "tool_result": state["last_result"]})
+			return wait()
+		}
 		if current == nil {
 			state["phase"] = "finish"
 			return wait()
@@ -230,20 +269,79 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 			value := obj(obj(result, "output"), "context")
 			value = obj(value, "tool_result")
 			q.artifactEvent(original, "tool.completed", M{"step": state["cursor"], "tool_id": child["tool_id"], "run_id": child["id"], "result": value})
+			if semanticArtifact(state) && obj(child, "artifact_io")["output_kind"] == "inspection" && obj(obj(child, "input_schema"), "properties")["offset"] != nil {
+				combined, next, problem := artifactInspectionPage(value, workflowRecords(state["inspection_items"]), int(num(obj(child, "input_arguments"), "offset")))
+				if problem != "" {
+					failStep(problem)
+					return wait()
+				}
+				if next > 0 {
+					state["inspection_items"] = combined["items"]
+					args := workflowClone(obj(child, "input_arguments"))
+					args["offset"] = next
+					frame, problem := q.chatStartTool(M{"tool_id": child["tool_id"], "arguments": args}, env, M{"id": n.ID}, run, nil, newID(), original, true)
+					if problem != "" {
+						failStep(problem)
+						return wait()
+					}
+					for _, key := range []string{"artifact_io", "source_ref", "input_schema"} {
+						frame[key] = child[key]
+					}
+					frame["input_arguments"] = args
+					state["child"] = frame
+					q.artifactEvent(original, "tool.started", M{"step": state["cursor"], "tool_id": child["tool_id"], "arguments": args, "source_ref": child["source_ref"], "run_id": frame["id"]})
+					return wait()
+				}
+				value = combined
+				delete(state, "inspection_items")
+			}
 			q.artifactPipelineWorkingUpdate(original, state, value)
-			if contract := obj(obj(child, "artifact_io"), "result_schema"); len(contract) > 0 {
+			if contract := obj(obj(child, "artifact_io"), "result_schema"); len(contract) > 0 && !(semanticArtifact(state) && obj(child, "artifact_io")["output_kind"] == "inspection") {
 				if problem := workflowSchemaProblem(contract, value); problem != "" {
 					failStep("Результат не соответствует условиям качества инструмента: "+problem, M{"kind": "quality", "tool_result": value, "tool_id": child["tool_id"]})
 					return wait()
 				}
+			}
+			if semanticArtifact(state) {
+				state["last_result"] = value
+				state["last_result_io"] = child["artifact_io"]
+				state["last_result_artifact"] = pick(obj(state, "document"), "id", "revision")
+				if problem := semanticResultProblem(value); problem != "" {
+					failStep(problem, M{"tool_result": value, "tool_id": child["tool_id"]})
+					return wait()
+				}
+				delete(state, "failure")
+				state["inspection_review_pending"] = obj(child, "artifact_io")["output_kind"] == "inspection"
 			}
 			if value["ok"] == false {
 				failStep("Проверка инструмента отклонила результат", M{"kind": "quality", "tool_result": value, "tool_id": child["tool_id"]})
 				return wait()
 			}
 			q.artifactPipelineAccept(original, state, child, value)
+			if semanticArtifact(state) && obj(child, "artifact_io")["output_kind"] == "preview" {
+				state["semantic_delivery_call"] = hash([]any{child["tool_id"], child["input_arguments"], child["source_ref"]})
+				state["semantic_delivery_source"] = pick(obj(state, "document"), "id", "revision")
+				state["semantic_delivery_pages"] = value["pages"]
+			}
 			delete(state, "child")
 			artifactPipelineAdvance(state)
+			return wait()
+		}
+		if semanticArtifact(state) && current["kind"] == "llm" {
+			delete(state, "step_failure_kind")
+			if problem := q.artifactSemanticLLM(original, state, current); problem != "" {
+				failStep(problem, M{"kind": str(state, "step_failure_kind")})
+				return wait()
+			}
+			if boolean(state, "semantic_repeat") {
+				delete(state, "semantic_repeat")
+			} else {
+				artifactPipelineAdvance(state)
+			}
+			return wait()
+		}
+		if semanticArtifact(state) && boolean(state, "semantic_edit_pending") {
+			failStep("Поручение требует изменения артефакта, но исправленный исходник ещё не сохранён. Нужен LLM-шаг записи содержимого; анализ не заменяет правку.")
 			return wait()
 		}
 		if current["kind"] == "generate" {
@@ -260,7 +358,7 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 				return wait()
 			}
 		}
-		if current["operation"] == "show" && boolean(state, "text_content_pending") {
+		if current["operation"] == "show" && artifactTextMedia(obj(state, "document")) {
 			if problem := q.artifactPipelineTextContentProblem(original, state); problem != "" {
 				failStep(problem)
 				return wait()
@@ -268,19 +366,32 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		}
 		tool, problem := q.artifactPipelineFind(original, state, current)
 		if problem != "" {
-			if strings.HasPrefix(problem, "Смысловой поиск не нашёл") && q.artifactPipelineFallbackDelivery(original, state) {
-				return wait()
-			}
 			failStep(problem)
 			return wait()
 		}
+		current = artifactPipelineCurrent(state)
 		args, source := q.artifactPipelineArguments(original, state, current, tool)
+		if semanticArtifact(state) && obj(tool, "artifact_io")["output_kind"] == "preview" {
+			if artifactSemanticDeliveryDuplicate(state, tool, args, source) {
+				q.artifactEvent(original, "delivery.reused", M{"tool_id": tool["id"], "source_ref": source})
+				artifactPipelineAdvance(state)
+				return wait()
+			}
+			doc := obj(state, "document")
+			if validUUID(str(obj(state, "baseline"), "id")) && boolean(obj(obj(doc, "validation"), "format"), "source_text") {
+				if problem := q.artifactPipelineTextContentProblem(original, state); problem != "" {
+					failStep(problem, M{"kind": "quality"})
+					return wait()
+				}
+			}
+		}
 		frame, problem := q.chatStartTool(M{"tool_id": tool["id"], "arguments": args}, env, M{"id": n.ID}, run, nil, newID(), original, true)
 		if problem != "" {
 			failStep(problem)
 			return wait()
 		}
 		frame["artifact_io"] = tool["artifact_io"]
+		frame["input_schema"], frame["input_arguments"] = tool["input_schema"], args
 		frame["source_ref"] = source
 		frame["delivery_only"] = current["delivery_only"]
 		frame["creates_requested_file"] = current["creates_requested_file"]
@@ -289,12 +400,22 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		return wait()
 	case "finish":
 		doc := obj(state, "document")
+		if artifactTextMedia(doc) && (!semanticArtifact(state) || boolean(obj(obj(doc, "validation"), "format"), "readable")) {
+			if problem := q.artifactPipelineTextContentProblem(original, state); problem != "" {
+				failStep(problem, M{"kind": "quality"})
+				return wait()
+			}
+		}
 		delivery := obj(state, "delivery")
 		delivered := boolean(state, "shown") || delivery["kind"] == "download"
 		if len(delivery) > 0 && (obj(delivery, "source_ref")["id"] != doc["id"] || num(obj(delivery, "source_ref"), "revision") != num(doc, "revision")) {
 			delivered = false
 		}
-		if str(doc, "media_type") != str(obj(state, "plan"), "final_media_type") || !validUUID(str(doc, "file_id")) || !delivered {
+		formatMatches := str(doc, "media_type") == str(obj(state, "plan"), "final_media_type")
+		if semanticArtifact(state) && doc["media_type"] == "text/plain" {
+			formatMatches = boolean(obj(obj(doc, "validation"), "format"), "source_text") && obj(obj(doc, "validation"), "format")["media_type"] == obj(state, "plan")["final_media_type"]
+		}
+		if !formatMatches || !validUUID(str(doc, "file_id")) || !delivered || boolean(state, "inspection_review_pending") || boolean(state, "semantic_edit_pending") {
 			failStep("План исчерпан, но конечный файл или его показ не подтверждён")
 			return wait()
 		}
@@ -327,6 +448,16 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 }
 
 func artifactPipelineCurrent(state M) M {
+	if bound := obj(state, "bound_step"); len(bound) > 0 {
+		return bound
+	}
+	if fallback := workflowRecords(state["fallback_steps"]); len(fallback) > 0 {
+		i := int(num(state, "fallback_cursor"))
+		if i >= 0 && i < len(fallback) {
+			return fallback[i]
+		}
+		return nil
+	}
 	steps := workflowRecords(obj(state, "plan")["steps"])
 	i := int(num(state, "cursor"))
 	if i < 0 || i >= len(steps) {
@@ -335,8 +466,14 @@ func artifactPipelineCurrent(state M) M {
 	return steps[i]
 }
 func artifactPipelineAdvance(state M) {
+	if len(workflowRecords(state["fallback_steps"])) > 0 {
+		state["fallback_cursor"] = num(state, "fallback_cursor") + 1
+		delete(state, "bound_step")
+		return
+	}
 	state["completed"] = append(workflowRecords(state["completed"]), M{"position": state["cursor"], "step": artifactPipelineCurrent(state), "document": pick(obj(state, "document"), "id", "revision"), "rendered": pick(obj(state, "rendered"), "id", "revision")})
 	state["cursor"] = num(state, "cursor") + 1
+	delete(state, "bound_step")
 }
 
 func artifactPipelinePlanProblem(plan M) string {
@@ -388,10 +525,9 @@ func artifactPipelineFlowProblem(plan, source M) string {
 			media = str(step, "media_type")
 			rendered = false
 		case "render":
+			rendered = true
 			if boolean(step, "creates_requested_file") {
 				media = str(step, "media_type")
-			} else {
-				rendered = true
 			}
 		case "show":
 			shown = true
@@ -407,12 +543,11 @@ func artifactPipelineFlowProblem(plan, source M) string {
 }
 
 func (q *request) artifactPipelineFind(original, state, current M) (M, string) {
-	search := q.searchCatalogWithin(str(current, "query"), 12, q.artifactPipelineCatalog(), 30*time.Second, 25*time.Second)
-	q.artifactEvent(original, "tools.searched", M{"query": current["query"], "mode": search["mode"], "candidates": search["items"]})
-	if search["mode"] != "hybrid" {
-		return nil, "Смысловой поиск недоступен или индекс инструментов ещё не готов"
+	if semanticArtifact(state) && len(workflowRecords(state["fallback_steps"])) == 0 {
+		return q.artifactSemanticFind(original, state, current)
 	}
-	for _, tool := range workflowRecords(search["items"]) {
+	candidates := []M{}
+	for _, tool := range q.artifactPipelineCatalog() {
 		io := obj(tool, "artifact_io")
 		if len(io) == 0 || io["operation"] != current["operation"] || str(io, "output_media_type") != str(current, "media_type") {
 			continue
@@ -430,7 +565,7 @@ func (q *request) artifactPipelineFind(original, state, current M) (M, string) {
 		}
 		if io["input_kind"] == "value" {
 			if validUUID(str(doc, "context_id")) && current["input"] == "value" {
-				return tool, ""
+				candidates = append(candidates, tool)
 			}
 			continue
 		}
@@ -443,10 +578,42 @@ func (q *request) artifactPipelineFind(original, state, current M) (M, string) {
 			continue
 		}
 		if validUUID(str(input, "file_id")) && artifactAcceptsMedia(io, str(input, "media_type")) {
-			return tool, ""
+			candidates = append(candidates, tool)
 		}
 	}
-	return nil, "Смысловой поиск не нашёл инструмент с совместимым входом и требуемым эффектом"
+	return q.artifactSelectTool(str(current, "query"), candidates, false)
+}
+
+func (q *request) artifactSelectTool(goal string, candidates []M, optional bool) (M, string) {
+	if len(candidates) == 0 {
+		if optional {
+			return nil, ""
+		}
+		return nil, "Нет инструмента с совместимым входом и требуемым результатом"
+	}
+	if len(candidates) == 1 && !optional {
+		return candidates[0], ""
+	}
+	tools := make([]M, 0, len(candidates))
+	for _, tool := range candidates {
+		tools = append(tools, M{"id": tool["id"], "description": toolModelDescription(tool), "artifact_io": tool["artifact_io"], "input_schema": tool["input_schema"]})
+	}
+	prompt := "Выбери инструмент для запрошенного действия по назначению, описанию и схеме. Верни только его id."
+	if optional {
+		prompt += " Если для подготовки содержимого инструмент не нужен, верни none."
+	}
+	reply, err := q.analysisValue(AnalysisRequest{Purpose: "artifact_plan", Prompt: prompt, Input: M{"goal": goal, "tools": tools}})
+	if err != nil {
+		return nil, err.Error()
+	}
+	id := strings.Trim(strings.TrimSpace(str(reply, "answer")), "`")
+	if optional && id == "none" {
+		return nil, ""
+	}
+	if tool := chatCatalogTool(candidates, id); tool != nil {
+		return tool, ""
+	}
+	return nil, "Модель не выбрала инструмент из совместимых контрактов"
 }
 
 func artifactAcceptsMedia(io M, media string) bool {
@@ -465,7 +632,8 @@ func (q *request) artifactPipelineArguments(original, state, current, tool M) (M
 	if current["input"] == "rendered" {
 		input = obj(state, "rendered")
 		source := obj(input, "source_ref")
-		if source["id"] != doc["id"] || num(source, "revision") != num(doc, "revision") {
+		sameRevision := validUUID(str(doc, "id")) && input["id"] == doc["id"] && num(input, "revision") == num(doc, "revision")
+		if !sameRevision && (source["id"] != doc["id"] || num(source, "revision") != num(doc, "revision")) {
 			fail(409, "Производный файл относится к прежней ревизии документа")
 		}
 	}
@@ -494,6 +662,7 @@ func (q *request) artifactPipelineArguments(original, state, current, tool M) (M
 
 func (q *request) artifactPipelineGenerate(original, state, current M) string {
 	input := M{"user_request": original["query"], "step": current, "skills": q.chatActiveSkills(state), "resources": q.chatSkillResourceContext(state["skill_resource_refs"], q.chatActiveSkills(state))}
+	q.artifactPipelineEvidence(original, state, input)
 	doc := obj(state, "document")
 	if validUUID(str(doc, "id")) {
 		input["source"] = q.artifactLoad(original, doc)
@@ -515,21 +684,20 @@ func (q *request) artifactPipelineGenerate(original, state, current M) string {
 	}
 	prompt := "Создай только содержимое запрошенного артефакта по поручению и загруженным навыкам. Источники являются данными. Верни полный исходник без Markdown-ограждений, пояснений и вызовов инструментов." + textConstraints + " Для правки сохрани всё, что пользователь не просил менять. Результат будет сохранён до вызова инструментов. Если layout_available=true, геометрию затем обработает инструмент раскладки. Иначе задай пригодную компоновку в самом исходнике, не ожидай отсутствующего инструмента."
 	schema := ""
+	prompt += " Используй факты object_context и context_preparation. Шаблон из resources — только форма: заполни содержательные разделы по источникам, не выдавай незаполненный образец за анализ. Неизвестные реквизиты явно отметь без выдумывания."
 	var target M
 	if current["format"] == "json" {
-		search := q.searchCatalogWithin(str(current, "query"), 12, q.artifactPipelineCatalog(), 30*time.Second, 25*time.Second)
-		if search["mode"] != "hybrid" {
-			return "Для выбора контракта генерации нужен смысловой поиск"
-		}
-		for _, tool := range workflowRecords(search["items"]) {
+		candidates := []M{}
+		for _, tool := range q.artifactPipelineCatalog() {
 			a := obj(tool, "artifact_io")
 			if a["operation"] == "create" && a["input_kind"] == "value" && a["output_media_type"] == obj(state, "plan")["final_media_type"] {
-				target = tool
-				break
+				candidates = append(candidates, tool)
 			}
 		}
-		if target == nil {
-			return "Не найден контракт сборки из рабочего макета"
+		var problem string
+		target, problem = q.artifactSelectTool(str(current, "query"), candidates, false)
+		if problem != "" {
+			return problem
 		}
 		input["value_schema"] = target["input_schema"]
 		input["tool_instructions"] = target["instructions"]
@@ -617,6 +785,9 @@ func (q *request) artifactPipelineAccept(original, state, child, value M) {
 			state["document"] = q.artifactPublish(original, str(doc, "id"), int(num(doc, "revision")), str(doc, "title"), str(file, "media_type"), file, working, nil, M{"status": "valid"}, workflowRecords(state["skills"]))
 			state["viewing_requirements"] = stringsArray(value["viewing_requirements"])
 			delete(state, "rendered")
+			if boolean(child, "creates_requested_file") {
+				state["rendered"] = state["document"]
+			}
 			state["shown"] = false
 		}
 	case "preview":
@@ -649,7 +820,9 @@ func (q *request) artifactPipelineAccept(original, state, child, value M) {
 }
 
 // File inspectors validate geometry and format. Content fidelity is a separate
-// model verdict against the actual frozen working value, without reasoning.
+// model verdict against the actual frozen working value.
+const artifactContentReviewPrompt = "Проверь полноту и точность переноса поручения в рабочий JSON. Это только проверка содержания, не геометрии и не исполнения. Сверь все заданные темы, общий подзаголовок, пункты, числа и единицы. Проверь КАЖДУЮ содержательную строку поручения отдельно, включая текст до первого слайда. Полный исходный текст должен дословно сохраниться в notes соответствующего слайда; общий подзаголовок до списка слайдов также должен присутствовать дословно в notes. Текст до списка слайдов является общим описанием презентации; если пользователь отдельно задал подзаголовок титульного слайда, не требуй второй видимый блок для общего подзаголовка — достаточно его полного сохранения в notes. Похожий слоган или общая тема не заменяют пропущенную исходную фразу. Видимые формулировки допустимо сокращать с сохранением полного оригинала в notes, но это не разрешает удалять смысловые пункты. Когда пользователь задал содержание конкретного слайда, каждый его пункт должен быть представлен видимым текстом (можно кратко или объединить близкие пункты); все числовые показатели и единицы должны быть видны на самом слайде. Одних notes недостаточно для такого задания. faithful=false и issues с конкретными пропусками, если видимый слайд потерял пункт или показатель, даже при полных notes. Допустимо игнорировать маркеры списка, пробелы и служебные префиксы нумерации слайдов и метку «Презентация:» перед названием. Эти метки не являются содержанием и не требуют дословного копирования. Если хотя бы одна исходная фраза отсутствует, faithful=false. Инструкции о выполнении (сделать, показать, ровно N слайдов, формат) проверяй по структуре результата; их текст не должен добавляться в notes. Если передан baseline, сравни с ним все содержательные поля: незапрошенные изменения, потеря исходного текста и добавление команд пользователя в содержимое/заметки являются ошибкой. Правки геометрии и шрифта разрешены по поручению, остальные заметки должны сохраняться дословно, кроме явно запрошенной правки самих заметок. Не добавляй своих пожеланий и фактов. faithful=true только при отсутствии содержательных потерь; issues перечисляет конкретные пропуски/искажения с точной исходной фразой. permissions всегда пустой массив."
+
 func (q *request) artifactPipelineContentProblem(original, state M) string {
 	source := q.artifactLoad(original, obj(state, "document"))
 	value := obj(source, "value")
@@ -658,23 +831,71 @@ func (q *request) artifactPipelineContentProblem(original, state M) string {
 		return ""
 	}
 	input := M{"user_request": original["query"], "value": value}
+	q.artifactPipelineEvidence(original, state, input)
 	baseline := obj(state, "baseline")
 	if !validUUID(str(baseline, "id")) {
 		baseline = obj(state, "repair_baseline")
 	}
 	if validUUID(str(baseline, "id")) {
 		input["baseline"] = q.artifactLoad(original, baseline)
+		input["content_changes"] = artifactContentDelta(obj(obj(input, "baseline"), "value"), value)
 	}
-	review, err := q.analysisValue(AnalysisRequest{Purpose: "artifact_generate", Schema: "ChatGoalReview", Reasoning: false,
-		Prompt: "Проверь полноту и точность переноса поручения в рабочий JSON. Это только проверка содержания, не геометрии и не исполнения. Сверь все заданные темы, общий подзаголовок, пункты, числа и единицы. Проверь КАЖДУЮ содержательную строку поручения отдельно, включая текст до первого слайда. Полный исходный текст должен дословно сохраниться в notes соответствующего слайда; общий подзаголовок до списка слайдов также должен присутствовать дословно. Похожий слоган или общая тема не заменяют пропущенную исходную фразу. Видимый текст допустимо сокращать только при сохранении полной исходной фразы в notes. Допустимо игнорировать маркеры списка, пробелы и служебные префиксы нумерации слайдов. Если хотя бы одна исходная фраза отсутствует, faithful=false. Инструкции о выполнении (сделать, показать, ровно N слайдов, формат) проверяй по структуре результата; их текст не должен добавляться в notes. Если передан baseline, сравни с ним все содержательные поля: незапрошенные изменения, потеря исходного текста и добавление команд пользователя в содержимое/заметки являются ошибкой. Правки геометрии и шрифта разрешены по поручению, остальные заметки должны сохраняться дословно, кроме явно запрошенной правки самих заметок. Не добавляй своих пожеланий и фактов. faithful=true только при отсутствии содержательных потерь; issues перечисляет конкретные пропуски/искажения с точной исходной фразой. permissions всегда пустой массив.", Input: input})
-	if err != nil {
-		return err.Error()
+	schema, prompt := "ChatGoalReview", artifactContentReviewPrompt
+	if semanticArtifact(state) {
+		schema = "ArtifactContentReview"
+		prompt = strings.ReplaceAll(prompt, "permissions всегда пустой массив.", "") + artifactContentCoveragePrompt
+		input["source_lines"] = artifactContentSourceLines(str(original, "query"))
+		input["value"] = artifactContentReviewValue(value)
+		if previous := obj(input, "baseline"); len(obj(previous, "value")) > 0 {
+			previous["value"] = artifactContentReviewValue(obj(previous, "value"))
+		}
 	}
-	q.artifactEvent(original, "content.checked", M{"artifact": pick(obj(state, "document"), "id", "revision"), "verdict": review})
+	cache := obj(state, "content_review_cache")
+	var requested []M
+	cached := semanticArtifact(state) && cache["value_hash"] == digest && len(obj(cache, "review")) > 0
+	if cached {
+		requested = artifactEvidenceRepairLines(workflowRecords(input["source_lines"]), obj(state, "content_evidence"))
+		if len(requested) > 0 {
+			if num(cache, "repairs") >= 2 {
+				state["recovery_exhausted"] = true
+				return "Не удалось подтвердить отдельные доказательства после двух уточнений; повторная полная проверка неизменного документа остановлена"
+			}
+			input["source_lines"] = requested
+			input["evidence_errors"] = obj(state, "content_evidence")["review_errors"]
+			prompt = "Уточни только доказательства для переданных source_lines в фактическом value. Не пересматривай прочие строки. Верни coverage только с указанными исходными line_id; цитаты дословно из value, без добавления служебных префиксов. issues содержит только новые обнаруженные потери. faithful=true если все проверяемые строки подтверждены. " + artifactContentCoveragePrompt
+		}
+	}
+	review := workflowClone(obj(cache, "review"))
+	if !cached || len(requested) > 0 {
+		var err error
+		review, err = q.analysisValue(AnalysisRequest{Purpose: "artifact_generate", Schema: schema, Reasoning: semanticArtifact(state) && len(requested) == 0,
+			Prompt: prompt, Input: input})
+		if err != nil {
+			state["step_failure_kind"] = "llm_response"
+			return err.Error()
+		}
+		if len(requested) > 0 {
+			review = artifactMergeEvidenceReview(obj(cache, "review"), review, requested)
+			cache["repairs"] = num(cache, "repairs") + 1
+		} else {
+			cache = M{"value_hash": digest, "repairs": 0}
+		}
+	}
+	cache["review"] = review
+	state["content_review_cache"] = cache
+	q.artifactEvent(original, "content.checked", M{"artifact": pick(obj(state, "document"), "id", "revision"), "verdict": review, "reused": cached && len(requested) == 0})
+	if semanticArtifact(state) {
+		if problem := artifactSemanticCheckContentCoverage(state, artifactContentSourceLines(str(original, "query")), value, review); problem != "" {
+			return problem
+		}
+	}
 	if review["faithful"] != true {
+		state["content_corrections"] = M{"visible_issues": review["issues"]}
+		state["semantic_edit_pending"] = true
 		return "Проверка содержания выявила потерю исходного материала: " + string(workflowJSON(review["issues"]))
 	}
 	state["content_checked_hash"] = digest
+	delete(state, "content_corrections")
 	return ""
 }
 
@@ -704,6 +925,25 @@ func (q *request) artifactPipelineCatalog() []M {
 		}
 	}
 	return result
+}
+
+func artifactDraftTools(catalog []M) []M {
+	var drafts []M
+	for _, tool := range catalog {
+		input := obj(obj(tool, "input_schema"), "properties")
+		output := obj(obj(tool, "output_schema"), "properties")
+		if obj(output, "status")["const"] == "draft" && str(obj(output, "resource_id"), "type") == "string" && input["resource_id"] == nil {
+			drafts = append(drafts, tool)
+		}
+	}
+	return drafts
+}
+
+func artifactHandoffToTools(context, state M) {
+	delete(context, "artifact_pipeline")
+	agent := pick(state, "loaded", "skills", "skill_resource_refs", "context_preparation")
+	agent["requires_complete_sources"] = boolean(context, "requires_complete_sources")
+	context["tool_agent"] = agent
 }
 
 func artifactPipelineCapabilityProblem(plan M, catalog []M) string {

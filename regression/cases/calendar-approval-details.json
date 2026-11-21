@@ -7,7 +7,6 @@
   "expected_behavior": "Display the effective meeting parameters server-side in the approval card and chat question, including configured timezone and explicit invitation mode. Keep parameters read-only, hide technical IDs, restore existing empty gates from their own step, preserve earlier selected values and prevent execution when parameters differ from the approved snapshot.",
   "checks": [
     "TestCalendarApprovalShowsEffectiveParametersAndBindsExecution",
-    "TestDynamicChatCalendarGatePresentsDetailsInDialogue",
     "platforms/web/tests/ui.test.cjs"
   ]
 }

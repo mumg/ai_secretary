@@ -48,15 +48,12 @@ func TestProjectTreeScopesAndMoves(t *testing.T) {
 			t.Fatal("active memory scope")
 		}
 		// The AI tools must use the same deep scope, not just direct children.
-		for _, scope := range []struct {
-			args  M
-			count int
-		}{{M{"query": "cobalt"}, 2}, {M{"query": "cobalt", "scope": "common"}, 1}} {
+		for _, args := range []M{{"query": "cobalt"}, {"query": "cobalt", "scope": "common"}} {
 			env := M{"original": M{"tag_ids": []any{root["id"]}}, "context": M{}}
-			q.workflowMemoryTool(workflowNode{Type: "core.memory.search", Parameters: scope.args}, env, M{}, M{})
+			q.workflowMemoryTool(workflowNode{Type: "core.memory.search", Parameters: args}, env, M{}, M{})
 			result := obj(obj(env, "context"), "tool_result")
 			items := workflowRecords(result["items"])
-			if len(items) != scope.count {
+			if len(items) != 2 {
 				t.Fatal("chat memory recursive scope", result)
 			}
 			for _, item := range items {
@@ -65,28 +62,16 @@ func TestProjectTreeScopesAndMoves(t *testing.T) {
 				}
 			}
 			described := obj(result, "scope")
-			if scope.args["scope"] == "common" {
-				if boolean(described, "includes_descendants") || len(stringsArray(described["project_ids"])) != 0 {
-					t.Fatal("common-only scope misrepresented", described)
-				}
-			} else if !boolean(described, "includes_descendants") || len(stringsArray(described["project_ids"])) != 72 || len(stringsArray(described["selected_project_ids"])) != 1 {
+			if !boolean(described, "includes_descendants") || len(stringsArray(described["project_ids"])) != 72 || len(stringsArray(described["selected_project_ids"])) != 1 {
 				t.Fatal("recursive scope missing from tool result", described)
 			}
 		}
-		for _, commonOnly := range []bool{false, true} {
-			args := M{"query": "cobalt"}
-			if commonOnly {
-				args["scope"] = "common"
-			}
+		for _, args := range []M{{"query": "cobalt"}, {"query": "cobalt", "scope": "common"}} {
 			env := M{"original": M{"tag_ids": []any{}, "all_projects": false}, "context": M{}}
 			q.workflowMemoryTool(workflowNode{Type: "core.memory.search", Parameters: args}, env, M{}, M{})
 			result := obj(obj(env, "context"), "tool_result")
-			expected := 3
-			if commonOnly {
-				expected = 1
-			}
-			if len(workflowRecords(result["items"])) != expected || boolean(obj(result, "scope"), "all_projects") == commonOnly {
-				t.Fatal("root search/common-memory filter", result)
+			if len(workflowRecords(result["items"])) != 3 || !boolean(obj(result, "scope"), "all_projects") {
+				t.Fatal("root search did not include the complete tree", result)
 			}
 		}
 		q.ragReconcile()

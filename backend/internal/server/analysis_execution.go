@@ -19,7 +19,8 @@ func executeAnalysis(ctx context.Context, call AnalysisRequest, cfg M, attempt f
 	}
 
 	result, err := attempt(call, cfg)
-	if err == nil && call.Schema == "" && strings.TrimSpace(str(result, "answer")) == "" {
+	if err == nil && call.Schema == "" && strings.TrimSpace(str(result, "answer")) == "" &&
+		(!call.nativeChatTools || len(workflowRecords(result["calls"])) == 0) {
 		err = &llmFailure{message: "Модель вернула пустой ответ"}
 	}
 	if err != nil {

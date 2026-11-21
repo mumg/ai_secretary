@@ -7,8 +7,8 @@ import (
 
 const chatSkillPreparationPrompt = `Ядерные функции чтения навыков известны всегда, независимо от выборки tools и наличия совпадений в available_skills. Не ищи их через core.tools.search: он ищет контракты инструментов по arguments.query, а не читает навыки по skill_id.
 Подходящая методика обязательна до плана и итогового ответа; prepare_skills — отдельный ядерный канал чтения, а не запрещённое до плана предметное действие.
-Чтение навыка: {action:"prepare_skills",calls:[{tool_id:"core.skills.read",arguments:{skill_id:"ID навыка"}}]}. Если ID уже есть в available_skills или контексте, читай сразу; иначе найди навык через core.skills.search с arguments:{query:"имя или описание",limit:8} в prepare_skills.
-Чтение файла навыка: {action:"prepare_skills",calls:[{tool_id:"core.skills.read_file",arguments:{file_id:"точная ссылка из files результата чтения навыка",offset:0,limit:16000}}]}. Дочитывай обязательные справочники: next_offset передавай как offset, пока next_offset=null. Инструкции навыка поступают в active_skills, тексты ресурсов — в skill_resources до следующего решения модели.
+Чтение навыка: {action:"prepare_skills",calls:[{tool_id:"core.skills.read",arguments:{skill_id:"ID навыка"}}]}. Сначала проверь active_skills: запись со статусом active и полем instructions означает, что методика уже прочитана. Используй её сразу. Читай навык по известному ID только при отсутствии загруженных инструкций. При неизвестном ID найди навык через core.skills.search с arguments:{query:"имя или описание",limit:8} в prepare_skills.
+Чтение файла навыка: {action:"prepare_skills",calls:[{tool_id:"core.skills.read_file",arguments:{file_id:"точная ссылка из files результата чтения навыка",offset:0,limit:16000}}]}. Сначала посмотри содержимое из skill_resources. Для недостающего обязательного ресурса прочитай первую страницу; продолжай с next_offset только пока он задан. Завершённый диапазон повторно читать не требуется. Инструкции навыка поступают в active_skills, тексты ресурсов — в skill_resources до следующего решения модели.
 prepare_skills выполняет до 8 независимых вызовов, сохраняет принятый план и текущий шаг; зависимое чтение файла выполняй после получения его file_id. Навыки не читаются внутри batch и не требуют отдельного шага плана. Исправление вызова меняет action, tool_id и arguments в следующем решении; обещание исправить в step_result само ничего не вызывает.`
 
 func chatSkillPreparationTool(id string) bool {
@@ -57,7 +57,7 @@ func (q *request) chatSkillResourceContext(refs any, active []M, summary ...bool
 			entry["result"] = M{"path": rows[0]["path"], "size_bytes": rows[0]["size_bytes"], "text_omitted": "Ресурс прочитан моделью; текст не нужен для этой проверки"}
 		} else {
 			entry["status"] = "loaded"
-			entry["result"] = q.skillReadFile(str(ref, "file_id"), int(num(ref, "offset")), int(num(ref, "limit")))
+			entry["result"] = q.skillReadFile(str(ref, "file_id"), num(ref, "offset"), num(ref, "limit"))
 		}
 		results = append(results, entry)
 	}
@@ -130,7 +130,7 @@ func (q *request) chatPrepareSkillCall(call, agent, original M) (result M, probl
 		if limit == 0 {
 			limit = 16000
 		}
-		value := q.skillReadFile(str(args, "file_id"), int(num(args, "offset")), limit)
+		value := q.skillReadFile(str(args, "file_id"), num(args, "offset"), float64(limit))
 		ref := M{"file_id": args["file_id"], "skill_id": file["skill_id"], "digest": file["digest"], "offset": value["offset"], "limit": limit}
 		if ref["offset"] == nil {
 			ref["offset"] = 0

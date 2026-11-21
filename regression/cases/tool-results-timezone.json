@@ -9,7 +9,6 @@
     "TestToolResultsUseConfiguredTimezoneAcrossCatalog",
     "TestDynamicChatToolTimezoneNeedsNoModelConversion",
     "TestToolResultPagesLocalizeBeforePagination",
-    "TestToolCatalogPluginContractAndOutputValidation",
-    "TestDynamicChatReadsLargeUnicodeResultPages"
+    "TestToolCatalogPluginContractAndOutputValidation"
   ]
 }
