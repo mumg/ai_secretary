@@ -94,7 +94,7 @@ func chatSkillRouteScopeFixture(t *testing.T, automatic bool) {
 		if str(input, "user_request") != query || boolean(scope, "all_projects") ||
 			len(stringsArray(scope["selected_project_ids"])) != 1 || len(stringsArray(scope["project_ids"])) != 2 ||
 			!slices.ContainsFunc(workflowRecords(input["active_skills"]), func(skill M) bool { return skill["id"] == skillID }) {
-			t.Error("native chat lost the exhaustive request, the space hierarchy or its active skill", scope, input["active_skills"])
+			t.Error("resumed chat lost the exhaustive request, the space hierarchy or its active skill", scope, input["active_skills"])
 		}
 		delta, finish := M{"content": answer}, "stop"
 		if receipt == nil {
@@ -125,9 +125,7 @@ func chatSkillRouteScopeFixture(t *testing.T, automatic bool) {
 		"provider": "openai_compatible", "base_url": model.URL, "model": "synthetic-native-tools", "context_length": 131072,
 	}}}, 200)
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": query}, 202).(map[string]any))
-	if !s.processChat(t.Context()) {
-		t.Fatal("chat request was not admitted")
-	}
+	admitPersistedNativeChat(t, s, turn)
 	pumpToolWorkflow(t, s, 16)
 	result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
 	if result["status"] != "COMPLETED" || result["answer"] != answer {

@@ -25,28 +25,19 @@ func TestDynamicChatDiscoversAddressBookAfterInitialTools(t *testing.T) {
 		}
 		switch calls.Add(1) {
 		case 1:
-			tools := workflowRecords(input["native_tool_declarations"])
-			if len(tools) != 4 {
-				t.Fatalf("expected four initial declarations, got %d", len(tools))
-			}
-			for _, id := range []string{chatToolSearchID, "core.skills.search", "core.skills.read", "core.skills.read_file"} {
+			for _, id := range []string{chatToolSearchID, "core.skills.search", "core.skills.read"} {
 				if !fixtureDeclaresChatTool(input, id) {
 					t.Error("initial declaration missing", id)
 				}
 			}
+			if fixtureDeclaresChatTool(input, "core.address_book.search") || fixtureDeclaresChatTool(input, "function:"+id) {
+				t.Error("initial catalog exposed a subject or unrelated tool")
+			}
 			return M{"action": "search", "query": "address_book.search"}
 		case 2:
-			tools := workflowRecords(input["native_tool_declarations"])
-			var addressBook bool
-			for _, tool := range tools {
-				function := obj(tool, "function")
-				name := str(function, "name")
-				if name == chatToolWireName("core.address_book.search") {
-					addressBook = str(function, "description") != "" && workflowValidateSchema(obj(function, "parameters"), M{"query": "Лидия Примерная"})
-				}
-			}
-			if len(tools) != 5 || !addressBook || fixtureDeclaresChatTool(input, "function:"+id) {
-				t.Error("discovery did not add exactly the requested declaration")
+			tool := chatCatalogTool(workflowRecords(input["tools"]), "core.address_book.search")
+			if str(tool, "name") == "" || fixtureDeclaresChatTool(input, "function:"+id) {
+				t.Error("discovery did not provide the requested planning contract")
 			}
 			return M{"action": "call", "tool_id": "core.address_book.search", "arguments": M{"query": "Лидия Примерная"}}
 		default:

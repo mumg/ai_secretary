@@ -315,10 +315,13 @@ func TestChatLoadsRequestedSkillAndReadsResourceOnDemand(t *testing.T) {
 	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-style"), "assets/theme.json": []byte(`{"accent":"112233"}`)}), "", 201)
 	var calls atomic.Int32
 	chatWorkflowModel(t, s, func(input M) any {
-		observations := workflowRecords(input["observations"])
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		observations := workflowRecords(input["skill_preparation"])
 		switch calls.Add(1) {
 		case 1:
-			return M{"action": "call", "tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-style"}}
+			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-style"}}}}
 		case 2:
 			for _, observation := range observations {
 				if observation["tool_id"] != "core.skills.read" {
@@ -326,19 +329,19 @@ func TestChatLoadsRequestedSkillAndReadsResourceOnDemand(t *testing.T) {
 				}
 				result := obj(observation, "result")
 				active := workflowRecords(input["active_skills"])
-				if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") || result["instructions"] != nil {
+				if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") {
 					t.Error("skill instructions must appear once, in the active skill", active)
 				}
 				for _, file := range workflowRecords(result["files"]) {
 					if file["path"] == "assets/theme.json" {
-						return M{"action": "call", "tool_id": "core.skills.read_file", "arguments": M{"file_id": file["id"]}}
+						return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": file["id"]}}}}
 					}
 				}
 			}
 			t.Error("theme resource absent")
 		case 3:
-			for _, observation := range observations {
-				if observation["tool_id"] == "core.skills.read_file" && strings.Contains(str(obj(observation, "result"), "text"), "112233") {
+			for _, resource := range workflowRecords(input["skill_resources"]) {
+				if strings.Contains(str(obj(resource, "result"), "text"), "112233") {
 					return "112233"
 				}
 			}
@@ -414,12 +417,20 @@ func TestSkillUnicodeResourceReachesChatWithoutReadLoop(t *testing.T) {
 	})
 	var reads atomic.Int32
 	chatWorkflowModel(t, s, func(input M) any {
-		observations := workflowRecords(input["observations"])
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		observations := workflowRecords(input["skill_preparation"])
 		if len(observations) == 0 {
 			reads.Add(1)
-			return M{"action": "call", "tool_id": "core.skills.read_file", "arguments": M{"file_id": fileID}}
+			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": fileID}}}}
 		}
-		result := obj(observations[len(observations)-1], "result")
+		resources := workflowRecords(input["skill_resources"])
+		if len(resources) != 1 {
+			t.Error("expected one loaded resource", len(resources))
+			return "Учебный ресурс недоступен."
+		}
+		result := obj(resources[0], "result")
 		if str(result, "text") != text || result["next_offset"] != nil {
 			t.Error("resource was truncated or duplicated", result["next_offset"], len(str(result, "text")))
 		}

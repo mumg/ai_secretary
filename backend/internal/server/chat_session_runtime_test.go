@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,6 +11,23 @@ import (
 	"sync/atomic"
 	"testing"
 )
+
+// Native session turns are supported for requests created before the pipeline
+// switch. Exercise that compatibility route using its persisted checkpoint.
+func admitPersistedNativeChat(t *testing.T, s *Server, turn M) {
+	t.Helper()
+	if !s.processChat(context.WithValue(t.Context(), workflowQueueKey{}, chatWorkflowQueue)) {
+		t.Fatal("chat request was not admitted")
+	}
+	policyJob(t, s, func(q *request) {
+		run := q.wfOne(`SELECT id FROM wf_runs WHERE object_type='chat' AND object_id=$1 AND parent_id IS NULL`, turn["id"])
+		root := q.wfOne(`SELECT id FROM wf_steps WHERE run_id=$1 AND node_id='step-0'`, run["id"])
+		if !validUUID(str(root, "id")) {
+			t.Fatal("queued chat has no workflow trigger")
+		}
+		q.wfExec(`UPDATE wf_steps SET input=jsonb_set(input,'{context,session_turn}','{"round":0}'::jsonb) WHERE id=$1`, root["id"])
+	})
+}
 
 func TestChatSessionResumesWithCommittedToolResult(t *testing.T) {
 	testChatSessionNativeRounds(t, false)
@@ -80,9 +98,7 @@ func TestChatSessionRecoversFromInvalidNativeRound(t *testing.T) {
 			}}}, 200)
 			session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Проверь учебную подборку."}, 202).(map[string]any))
-			if !s.processChat(t.Context()) {
-				t.Fatal("chat request was not admitted")
-			}
+			admitPersistedNativeChat(t, s, turn)
 			pumpToolWorkflow(t, s, 16)
 			result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
 			wantAnswer, wantRounds := answer, int32(2)
@@ -204,9 +220,7 @@ func testChatSessionNativeRounds(t *testing.T, repeatedSearch bool) {
 	}}}, 200)
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": query}, 202).(map[string]any))
-	if !s.processChat(t.Context()) {
-		t.Fatal("chat request was not admitted")
-	}
+	admitPersistedNativeChat(t, s, turn)
 	restarted := New(s.Pool, s.Config, s.Version)
 	pumpToolWorkflow(t, restarted, 16)
 	result := M(call(t, restarted, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))

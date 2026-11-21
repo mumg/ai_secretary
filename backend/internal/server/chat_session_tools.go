@@ -209,43 +209,49 @@ func (q *request) observeSessionChatTool(state, original, observation M) {
 	case "core.skills.read":
 		chatRememberSkill(state, result)
 	case "core.memory.search", "core.archive.search":
-		refs := workflowRecords(state["references"])
-		items := workflowRecords(result["items"])
-		for _, item := range items {
-			if !validUUID(str(item, "id")) || len(refs) >= 96 {
-				continue
-			}
-			key, kind := "", str(item, "kind")
-			if id == "core.memory.search" {
-				kind = "memory"
-			}
-			for _, ref := range refs {
-				if ref["id"] == item["id"] && ref["kind"] == kind {
-					key = str(ref, "key")
-					break
-				}
-			}
-			if key == "" {
-				key = fmt.Sprintf("E%d", len(refs)+1)
-				title := str(item, "title")
-				if kind == "event" {
-					title = str(item, "subject")
-				}
-				snippet := str(item, "snippet")
-				if snippet == "" {
-					snippet = str(item, "description") + str(item, "content")
-				}
-				refs = append(refs, M{"key": key, "kind": kind, "id": item["id"], "title": title,
-					"source_url": item["source_url"], "source_label": item["source_label"], "occurred_at": item["occurred_at"], "snippet": bounded(snippet, 1000)})
-			}
-			item["reference_key"] = key
-		}
-		result["items"], state["references"] = items, refs
-		observation["result"] = result
+		chatRememberSearchReferences(state, observation)
 	default:
 		if !strings.HasPrefix(id, "core.chat_context.") && !strings.HasPrefix(id, "core.skills.") && !strings.HasPrefix(id, "core.memory.") {
 			q.chatIndexToolText(original, str(observation, "run_id"), result)
 		}
 	}
 	q.chatRememberFile(state, result)
+}
+
+// Search results share the same citation ledger across chat executors.
+func chatRememberSearchReferences(state, observation M) {
+	id, result := str(observation, "tool_id"), obj(observation, "result")
+	refs := workflowRecords(state["references"])
+	items := workflowRecords(result["items"])
+	for _, item := range items {
+		if !validUUID(str(item, "id")) || len(refs) >= 96 {
+			continue
+		}
+		key, kind := "", str(item, "kind")
+		if id == "core.memory.search" {
+			kind = "memory"
+		}
+		for _, ref := range refs {
+			if ref["id"] == item["id"] && ref["kind"] == kind {
+				key = str(ref, "key")
+				break
+			}
+		}
+		if key == "" {
+			key = fmt.Sprintf("E%d", len(refs)+1)
+			title := str(item, "title")
+			if kind == "event" {
+				title = str(item, "subject")
+			}
+			snippet := str(item, "snippet")
+			if snippet == "" {
+				snippet = str(item, "description") + str(item, "content")
+			}
+			refs = append(refs, M{"key": key, "kind": kind, "id": item["id"], "title": title,
+				"source_url": item["source_url"], "source_label": item["source_label"], "occurred_at": item["occurred_at"], "snippet": bounded(snippet, 1000)})
+		}
+		item["reference_key"] = key
+	}
+	result["items"], state["references"] = items, refs
+	observation["result"] = result
 }

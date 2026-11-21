@@ -213,6 +213,9 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			q.chatIndexToolText(original, childID, obj(M{"value": value}, "value"))
 		}
 		observation := M{"run_id": childID, "tool_id": frame["tool_id"], "name": frame["name"], "arguments": frame["arguments"], "status": state, "result": value, "timezone": q.now().Location().String(), "execution": chatExecutionEvent(child), "execution_step_id": frame["execution_step_id"]}
+		if state == "COMPLETED" && (frame["tool_id"] == "core.archive.search" || frame["tool_id"] == "core.memory.search") {
+			chatRememberSearchReferences(agent, observation)
+		}
 		if state == "FAILED" {
 			observation["errors"] = q.wfRows(`SELECT error FROM wf_steps WHERE run_id=$1 AND state='FAILED'`, childID)
 		}
@@ -666,7 +669,8 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		}
 		delete(agent, "completion_feedback")
 		agent["completion"] = decision["completion"]
-		c["chat_answer"] = chatWorkflowReply(q.chatDecisionAnswer(decision))
+		answer := q.chatDecisionAnswer(decision)
+		c["chat_answer"] = M{"answer": answer, "references": sessionChatAnswerReferences(answer, workflowRecords(agent["references"]))}
 		toolRuns := 0
 		for _, observation := range observations {
 			if validUUID(str(observation, "run_id")) {
