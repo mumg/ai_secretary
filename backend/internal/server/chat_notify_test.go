@@ -254,21 +254,12 @@ func TestWorkflowNotificationDeliversSavedChatWithoutIdlePolling(t *testing.T) {
 
 func TestChatReadyAgentContinuationDoesNotWaitTwoSeconds(t *testing.T) {
 	s := testServer(t)
-	// TODO(program mode): rewrite with a plan and program; the legacy search
-	// is rejected synchronously, which still exercises the immediate wake.
-	chatWorkflowRejectLegacy(s)
 	var firstDecision atomic.Int64
 	chatWorkflowModel(t, s, func(input M) any {
-		if boolean(input, "classification_only") {
-			return M{"category": "tools"}
-		}
-		if len(workflowRecords(input["observations"])) == 0 {
-			firstDecision.CompareAndSwap(0, time.Now().UnixNano())
-			return M{"action": "search", "query": "core.tools.search"}
-		}
+		firstDecision.CompareAndSwap(0, time.Now().UnixNano())
 		return M{"action": "answer", "answer": "Synthetic agent answer"}
 	})
-	row := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Synthetic request requiring only catalog reading"}, 202).(map[string]any))
+	row := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Synthetic request requiring a direct response"}, 202).(map[string]any))
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	t.Cleanup(cancel)
 	listening := s.processingWake.snapshot()
@@ -283,14 +274,12 @@ func TestChatReadyAgentContinuationDoesNotWaitTwoSeconds(t *testing.T) {
 	if !s.processChat(ctx) {
 		t.Fatal("chat request was not claimed")
 	}
-	// Catalog search is synchronous: it leaves no child to wait for. Check
-	// the persisted scheduling decision, rather than treating CPU/SQL time
-	// under -race and a concurrent build as evidence of an artificial timer.
+	// A direct response has no child tool execution to wait for.
 	var waiting int
 	check(s.Pool.QueryRow(ctx, `SELECT count(*) FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id
  WHERE r.object_type='chat' AND r.object_id=$1 AND s.state='WAITING_CHILDREN'`, str(row, "id")).Scan(&waiting))
 	if firstDecision.Load() == 0 || waiting != 0 {
-		t.Fatal("ready catalog continuation was not executed immediately")
+		t.Fatal("direct model response was not processed")
 	}
 	done := make(chan struct{})
 	go func() { defer close(done); s.workflowExecutor(ctx) }()

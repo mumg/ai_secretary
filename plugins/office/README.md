@@ -1,7 +1,7 @@
 # Office plugin
 
 Offline Node.js tools for DOCX, XLSX and PPTX. The server must support the
-`runtime_files` manifest field, binary transport and migration 0106 (chat working context and raster previews). No Microsoft Office installation is
+`runtime_files` manifest field, binary transport and migration 0106 (chat working context and raster previews). No external office application is
 needed for generation or structural reading.
 
 Requirements: [Office](../../requirements/plugins/office.md).
@@ -34,8 +34,8 @@ Its tools become available immediately;
 there is no source, connection, configuration wizard or file/folder settings.
 The source connector owns scanning/downloading; the host supplies selected
 binary inputs. Ask the AI chat to read a file or create a document, workbook or
-presentation in temporary storage or an explicit project. Saved files are
-listed by `core.files.list`; results have authenticated download URLs.
+presentation in temporary storage or an explicit project. The result contains
+the saved file ID and an authenticated download URL.
 
 `tools.json` is the executable tool contract. `engine.mjs` handles Office
 formats entirely in memory. `plugin.mjs` consumes `execution.binaryInputs` and

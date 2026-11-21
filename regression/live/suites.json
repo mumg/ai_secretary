@@ -3,6 +3,10 @@
     "tags": "live_llm",
     "run": "^TestLiveHeadless(VerificationEvidence|Chat)$"
   },
+  "agent-planning": {
+    "tags": "live_llm",
+    "run": "^TestLive(ModelPlansScopedAgents|DelegatedModelUsesEvidence)$"
+  },
   "regressions": {
     "tags": "regression",
     "run": "^TestReportedProcessingRegressions$"
@@ -14,10 +18,6 @@
   "renderer": {
     "tags": "live_llm",
     "run": "^TestHeadlessDrawioRenderer$"
-  },
-  "preview-repair": {
-    "tags": "live_llm",
-    "run": "^TestLiveHeadlessDrawioPreviewPageRepair$"
   },
   "protocol-ab": {
     "tags": "live_llm",
@@ -45,7 +45,7 @@
   },
   "artifact-unit": {
     "tags": "",
-    "run": "^Test(Artifact|CoreFilePreview|PausedProcessingAdmitsArtifact)"
+    "run": "^Test(Artifact|SemanticArtifact|CoreFilePreview|PausedProcessingAdmitsArtifact)"
   },
   "artifact-presentation-repair": {
     "tags": "live_llm",
@@ -61,7 +61,7 @@
   },
   "memory-coverage": {
     "tags": "live_llm",
-    "run": "^TestLiveChatMemoryCoverage(Repair|FromRequest)$"
+    "run": "^TestLiveChatMemoryCoverageFromRequest$"
   },
   "user-journeys": {
     "tags": "live_llm",
@@ -71,10 +71,6 @@
     "tags": "live_llm",
     "run": "^TestLiveChatBusinessAcceptance$"
   },
-  "context-budget": {
-    "tags": "live_llm",
-    "run": "^TestLiveChatContextPreparationBudgetReplay$"
-  },
   "source-pagination": {
     "tags": "live_llm",
     "run": "^TestLive(SourceEnumerationPaginationReview|TechnologyInventoryIntent)$"
@@ -82,5 +78,13 @@
   "delegation-extraction": {
     "tags": "live_llm",
     "run": "^TestLiveDelegation(Extraction|Lifecycle)$"
+  },
+  "semantic-orchestration": {
+    "tags": "live_llm",
+    "run": "^TestLive(SemanticArtifactJourneys|ChatSIMCompetencies)$"
+  },
+  "semantic-resume": {
+    "tags": "live_llm",
+    "run": "^TestLiveSemanticPresentationResume$"
   }
 }

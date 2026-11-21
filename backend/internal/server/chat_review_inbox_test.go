@@ -10,9 +10,6 @@ func TestChatReviewsStayInChat(t *testing.T) {
 				if boolean(input, "classification_only") {
 					return M{"category": "tools"}
 				}
-				if input["tool"] != nil {
-					return M{"allowed": true, "require_review": true, "reason": "Confirm the synthetic action"}
-				}
 				if boolean(input, "execution_control") {
 					review := workflowRecords(input["reviews"])[0]
 					decision := M{"action": "review", "review_id": review["id"], "revision": review["revision"], "status": "APPROVED", "reply": "Учебное предложение подтверждено."}
@@ -32,9 +29,15 @@ func TestChatReviewsStayInChat(t *testing.T) {
 					args["options"] = []M{{"id": "one", "label": "Учебный вариант", "value": "one"}}
 				}
 				return M{"action": "call", "tool_id": "core.review", "arguments": args}
+			}, nil, func(input M) any {
+				return M{"faithful": true, "issues": []string{}, "permissions": []M{{"flag": "task_write", "quote": input["user_request"], "require_review": true}}}
 			})
 			session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
-			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Подготовь учебное действие и дождись моего ответа"}, 202).(map[string]any))
+			query := "Подготовь учебное действие и дождись моего ответа"
+			if mode == "gate" {
+				query = "Создай учебную задачу после моего подтверждения"
+			}
+			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": query}, 202).(map[string]any))
 			s.processChat(t.Context())
 			pumpToolWorkflow(t, s, 20)
 			// Existing pending questions must stay out of the inbox after restart too.

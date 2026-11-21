@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mumg/ai_secretary/backend/internal/chatharness"
 	"github.com/mumg/ai_secretary/backend/internal/config"
 	"github.com/mumg/ai_secretary/backend/internal/contracts"
 	"github.com/mumg/ai_secretary/backend/internal/store"
@@ -30,6 +31,7 @@ type M = store.Record
 type Server struct {
 	Pool                   *pgxpool.Pool
 	chatProcessor          bool // Dedicated chat connections and PostgreSQL wake channel.
+	chatHarness            *chatharness.Engine
 	Config                 config.Config
 	Version                string
 	mux                    *http.ServeMux
@@ -286,6 +288,9 @@ func (q *request) now() time.Time {
 }
 func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 	s := &Server{Pool: pool, Config: c, Version: version, mux: http.NewServeMux()}
+	if c.ChatHarness != nil {
+		s.chatHarness = chatharness.New(*c.ChatHarness)
+	}
 	s.llmDebug.server = s
 	s.route("GET /health/live", false, func(q *request) any { return M{"status": "ok", "version": s.Version} })
 	s.route("GET /health/ready", false, func(q *request) any {
@@ -309,6 +314,7 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 	})
 	s.routes()
 	s.systemDiagnosticRoutes()
+	s.mcpAgentRoutes()
 	for _, prefix := range []string{"/app/assets/", "/admin/assets/"} {
 		assets := http.StripPrefix(prefix, http.FileServer(http.Dir(filepath.Join(c.WebDir, "assets"))))
 		s.mux.HandleFunc("GET "+prefix, func(w http.ResponseWriter, r *http.Request) {

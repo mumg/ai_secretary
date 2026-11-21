@@ -260,12 +260,9 @@ func TestChatDiscoversAndUsesProcessingStatusTool(t *testing.T) {
 		}
 		observations := workflowRecords(input["observations"])
 		if len(observations) == 0 {
-			return M{"action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "core.processing.status"}}
-		}
-		if len(observations) == 1 {
 			return M{"action": "call", "tool_id": "core.processing.status", "arguments": M{"queue": "events"}}
 		}
-		value := obj(observations[1], "result")
+		value := obj(observations[0], "result")
 		if num(obj(obj(value, "queues"), "events"), "pending") != 1 {
 			t.Error("chat did not receive actual queue status", value)
 		}
@@ -432,15 +429,13 @@ func TestChatProcessingClearUsesPreviewAndMutationPolicy(t *testing.T) {
 				obs := workflowRecords(input["observations"])
 				switch len(obs) {
 				case 0:
-					return M{"action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "core.processing.clear_preview"}}
-				case 1:
 					return M{"action": "call", "tool_id": "core.processing.clear_preview", "arguments": M{"queue": "events"}}
-				case 2:
-					return M{"action": "call", "tool_id": "core.processing.clear", "arguments": M{"snapshot_id": obj(obs[1], "result")["snapshot_id"]}}
+				case 1:
+					return M{"action": "call", "tool_id": "core.processing.clear", "arguments": M{"snapshot_id": obj(obs[0], "result")["snapshot_id"]}}
 				default:
 					if allowed {
-						if num(obj(obs[2], "result"), "cleared") != 1 {
-							t.Error("missing actual clearance result", obs[2])
+						if num(obj(obs[1], "result"), "cleared") != 1 {
+							t.Error("missing actual clearance result", obs[1])
 						}
 						return M{"action": "answer", "answer": "Снято одно ожидающее задание."}
 					}

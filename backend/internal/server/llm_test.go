@@ -56,3 +56,22 @@ func TestAssignedChatModelPublishesDraftBeforeAttemptFinishes(t *testing.T) {
 		t.Fatal(draft, err)
 	}
 }
+
+func TestLLMPublicTextHidesThinkingBoundaries(t *testing.T) {
+	for _, sample := range []struct {
+		text, answer string
+		partial      bool
+	}{
+		{"да\n</think>\n\nда", "да", false},
+		{"<think>Служебный текст</think>да", "да", false},
+		{"<think>Незавершённое рассуждение", "", true},
+		{"Начало </thi", "Начало ", true},
+		{"Первый ", "Первый ", true},
+		{"A <", "A <", false},
+		{"да\nда", "да\nда", false},
+	} {
+		if got := llmPublicText(sample.text, sample.partial); got != sample.answer {
+			t.Errorf("public text %q with partial=%t: got %q, want %q", sample.text, sample.partial, got, sample.answer)
+		}
+	}
+}

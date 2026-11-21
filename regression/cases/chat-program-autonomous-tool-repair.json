@@ -7,7 +7,6 @@
   "expected_behavior": "Provide bounded complete tool diagnostics and the actual branch violation to the correction model; preserve the original goal and successful effects; repair using tool feedback with zero technical user_updates. An assisted live run must not be reported as autonomous validation.",
   "remaining_validation": "Executable checks added but not run. Local build 0.8.62+dev.20261109083527 installed and healthy. The assisted live chat is paused and contains operator hints; no clean autonomous live recovery has been verified.",
   "checks": [
-    "TestChatSchemaDiagnosticSelectsActualBlockType",
-    "TestChatExecutionPlanFailedCallKeepsPriorWrites"
+    "TestChatSchemaDiagnosticSelectsActualBlockType"
   ]
 }

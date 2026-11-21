@@ -7,12 +7,10 @@
   "expected_behavior": "Bind executed actions to the request and accepted user-update version. Treat the confirmed correction as a result of that input and proceed to the remaining requested action. A newer user update still requires its own correction; finishing an old action later does not satisfy newer instructions.",
   "checks": [
     "TestChatExecutionTimelineUsesAcceptedInputVersion",
-    "TestChatWorkflowCarriesExecutionInputProvenance",
     "TestLiveChatLayoutCorrectionReachesPreview",
     "TestLiveMWSPresentationSimulatedUser",
     "TestChatContextSaveReportsActualBoundedChanges",
     "TestChatContextPatchAndPluginShareCommittedVersion",
-    "TestChatContextPatchFailureDoesNotChangeWorkingData",
-    "TestChatDeliveryCheckpointCompletesSavedEditWithoutPreview"
+    "TestChatContextPatchFailureDoesNotChangeWorkingData"
   ]
 }

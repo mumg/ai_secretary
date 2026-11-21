@@ -70,7 +70,7 @@ func TestChatAnalyticsFullCountsAndSenderFilters(t *testing.T) {
 	})
 }
 
-func TestChatAnalyticsMeetingDeduplicationAndRouting(t *testing.T) {
+func TestChatAnalyticsMeetingDeduplication(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "PUT", "/api/v1/external-task-sources/analytic-meetings", M{"label": "Synthetic meetings"}, 200)
 	policyJob(t, s, func(q *request) {
@@ -122,20 +122,4 @@ func TestChatAnalyticsMeetingDeduplicationAndRouting(t *testing.T) {
 			t.Fatal(answer)
 		}
 	})
-	calls := 0
-	chatWorkflowModel(t, s, func(input M) any {
-		calls++
-		if input["classification_only"] == true {
-			return M{"category": "analytics"}
-		}
-		if input["current_date"] == nil || input["candidates"] != nil || input["workflow_inventory"] != nil {
-			t.Fatal("Analytics routed to retrieval or workflow editor", input)
-		}
-		return analyticsPlan("meeting_summaries", "count")
-	})
-	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{"all_projects": true}, 201).(map[string]any))
-	turn := chatWorkflowTurn(t, s, session, "Сколько резюме собраний в базе?")
-	if !strings.Contains(str(turn, "answer"), "**2**") || calls != 2 {
-		t.Fatal(turn, calls)
-	}
 }

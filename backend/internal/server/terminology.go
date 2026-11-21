@@ -135,7 +135,7 @@ func (s *Server) terminologyRoutes() {
 		rows[0]["original_body"] = event["body"]
 		rows[0]["effective_body"] = q.effectiveCorrection(str(event, "body"), rows[0])
 		rows[0]["utterances"] = q.rows("SELECT ordinal,text,speaker_id,speaker_name,spoken_at FROM transcript_utterances WHERE event_id=$1 AND original_hash=$2 ORDER BY ordinal", id, event["content_hash"])
-		rows[0]["feedback"] = q.rows("SELECT replacement_index,accepted,created_at FROM transcript_correction_feedback WHERE correction_id=$1", rows[0]["id"])
+		rows[0]["feedback"] = q.transcriptCorrectionFeedback(rows[0])
 		return rows[0]
 	})
 	s.route("POST /api/v1/terminology/transcripts/{id}/correct", true, func(q *request) any {

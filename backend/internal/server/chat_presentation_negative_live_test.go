@@ -77,8 +77,8 @@ func TestLivePresentationNegativePaths(t *testing.T) {
 		return saved
 	}
 	t.Run("N1-office-disabled", func(t *testing.T) {
-		call(t, s, "POST", "/api/v1/admin/plugins/microsoft_office/disable", M{}, 200)
-		defer call(t, s, "POST", "/api/v1/admin/plugins/microsoft_office/enable", M{}, 200)
+		call(t, s, "POST", "/api/v1/admin/plugins/office/disable", M{}, 200)
+		defer call(t, s, "POST", "/api/v1/admin/plugins/office/enable", M{}, 200)
 		j := newJourney(t, "N1")
 		after := perform(j, presentationGoal{code: "N1", intent: "ask_file", text: "Попроси создать PowerPoint из одного слайда по тестовому материалу. Нужен сам файл."})
 		answer := strings.ToLower(str(obj(after, "request"), "answer"))
@@ -182,10 +182,10 @@ func killTestOfficeDuringLease(ctx context.Context, s *Server) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("no leased create_pptx call was intercepted")
+			return fmt.Errorf("no leased create_presentation call was intercepted")
 		case <-ticker.C:
 			var leased bool
-			err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM wf_steps WHERE state='WAITING_PLUGIN' AND lease_token IS NOT NULL AND operation->>'component'='microsoft_office:create_pptx')`).Scan(&leased)
+			err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM wf_steps WHERE state='WAITING_PLUGIN' AND lease_token IS NOT NULL AND operation->>'component'='office:create_presentation')`).Scan(&leased)
 			if err != nil || !leased {
 				continue
 			}

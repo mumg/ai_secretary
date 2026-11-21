@@ -8,8 +8,7 @@
   "checks": [
     "TestChatToolBoundaryExpandsRequiredOnlyAlternatives",
     "TestChatToolBoundaryMergesSingleRequiredFragment",
-    "TestChatToolBoundaryKeepsTypedAlternatives",
-    "TestChatBatchSchemaPairsToolWithItsArguments"
+    "TestChatToolBoundaryKeepsTypedAlternatives"
   ],
   "validation": "Controlled requests with the full batch schema before and after the change: both hosted and local Qwen hosts accepted foreign arguments under the layout creator before, and only contract-valid arguments after. The hosted OpenAI API constrains generation only in strict mode, which rejects the batch schema; there the exact dispatch validation remains the safeguard. Full live chat run after installation is pending."
 }

@@ -46,26 +46,23 @@ func TestChatConfluenceURLReadsPluginBeforeArchive(t *testing.T) {
 	decisions := 0
 	chatWorkflowModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
-			// Reproduce the original wrong routing; the server must still use
-			// the declared connection rather than an empty local archive.
-			return M{"category": "search"}
+			return M{"category": "tools"}
 		}
 		if input["candidates"] != nil || input["workflow_inventory"] != nil {
 			t.Error("page analysis entered archive search or changed workflows")
 		}
 		decisions++
 		if decisions == 1 {
-			found := false
-			for _, tool := range workflowRecords(input["tools"]) {
-				found = found || tool["id"] == toolID
-			}
-			if !found {
+			return M{"action": "search", "query": toolID}
+		}
+		if decisions == 2 {
+			if !fixtureDeclaresChatTool(input, toolID) {
 				t.Error("reader contract missing from model input")
 			}
 			return M{"action": "call", "tool_id": toolID, "arguments": M{"url": url}}
 		}
 		observations := workflowRecords(input["observations"])
-		if len(observations) != 1 || observations[0]["tool_id"] != toolID || !strings.Contains(string(workflowJSON(observations)), "Компоненты связаны очередью") {
+		if len(observations) != 2 || observations[1]["tool_id"] != toolID || !strings.Contains(string(workflowJSON(observations)), "Компоненты связаны очередью") {
 			t.Error("answer missing actual page content", observations)
 		}
 		return M{"action": "answer", "answer": "Компоненты связаны очередью. Источник: " + url}
@@ -86,7 +83,7 @@ func TestChatConfluenceURLReadsPluginBeforeArchive(t *testing.T) {
 	signedPluginPathCall(t, s, id, secret, "synthetic_page_complete_0001", "workflow:component-complete", M{"step_id": step["id"], "lease_token": step["lease_token"], "output": output, "outputs": []int{0}}, 200)
 	pumpToolWorkflow(t, s, 20)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || !strings.Contains(str(row, "answer"), "Компоненты связаны очередью") || decisions != 2 {
+	if row["status"] != "COMPLETED" || !strings.Contains(str(row, "answer"), "Компоненты связаны очередью") || decisions != 3 {
 		t.Fatal("page analysis did not complete from plugin content", row["status"], row["error"], decisions)
 	}
 	call(t, s, "POST", endpoint+"/disable", M{}, 200)

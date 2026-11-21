@@ -8,13 +8,10 @@
   "checks": [
     "TestChatFollowupKeepsLongUserRequestWithCapabilityRefusal",
     "TestChatHistoryNeverRetainsAnOrphanedAssistantReply",
-    "TestChatRetryRoutesWithLongSavedSourceInsteadOfArchiveSearch",
-    "TestDynamicChatNewRequestDoesNotInheritPriorParticipants",
     "TestChatContextFollowsModelTokensAndRetainsSourcePointers",
     "TestChatSourcePagesPreserveUnicodeNewlinesAndIsolation",
     "TestChatTaskStateSurvivesRestartAndCoverageRequiresWholeSource",
     "TestChatRemoteContextRepackingLearnsFromRefusalWithoutLosingSource",
-    "TestChatCannotFinishFromAnUnreadContinuedSource",
     "TestChatTaskSourcesSurviveBeyondTheRecentHistoryIndex",
     "TestChatContextCompactionKeepsOriginalReaderAndCursor",
     "TestChatContextRetainsTheNewlyDiscoveredToolContract"

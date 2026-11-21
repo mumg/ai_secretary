@@ -208,6 +208,10 @@
         },
         "input_readable": {
           "type": "boolean"
+        },
+        "content_instructions": {
+          "type": "string",
+          "maxLength": 12000
         }
       }
     }

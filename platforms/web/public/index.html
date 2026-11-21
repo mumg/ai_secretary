@@ -37,6 +37,7 @@
     </section>
     <nav class="tabs" aria-label="Разделы настройки">
       <button class="tab active" data-panel="sources">Подключения</button>
+      <button class="tab" data-panel="mcpAgents">MCP для агентов</button>
       <button class="tab" data-panel="workflows">Процессы</button>
       <button class="tab" data-panel="plugins">Плагины</button>
       <button class="tab" data-panel="skills">Навыки</button>
@@ -52,6 +53,21 @@
       <button class="tab" data-panel="logs">Логи</button>
     </nav>
 
+    <section id="mcpAgents" class="panel">
+      <h2>MCP для агентов</h2>
+      <p>Токен даёт внешнему клиенту доступ к инструментам Секретаря, включая операции, которые изменяют данные.</p>
+      <label>URL MCP-сервера<input id="mcp-agent-endpoint" value="/api/v1/mcp" readonly></label>
+      <form id="mcp-agent-create">
+        <label>Название клиента<input name="label" required maxlength="120"></label>
+        <button type="submit">Создать токен</button>
+      </form>
+      <div id="mcp-agent-credentials" hidden>
+        <label>Bearer-токен<input id="mcp-agent-token" readonly autocomplete="off" spellcheck="false"></label>
+        <p>Скопируйте токен для подключения. Он показывается только при создании.</p>
+      </div>
+      <p id="mcp-agent-status" role="status" aria-live="polite"></p>
+      <ul id="mcp-agent-clients"></ul>
+    </section>
     <section id="skills" class="panel"></section>
     <section id="aiInstructions" class="panel"><h2>Инструкции AI</h2><p>Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.</p><form id="ai-instructions-form"><label>Дополнительные правила<textarea name="text" rows="18" maxlength="32000" placeholder="Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события."></textarea></label><button>Сохранить</button></form><p id="ai-instructions-message" role="status"></p></section>
     <section id="persons" class="panel" data-person-directory><h2>Персоны</h2>
@@ -496,6 +512,7 @@
   <script src="/admin/assets/ryzen-ai.js?v=1" defer></script>
   <script src="/admin/assets/terminology.js" defer></script>
   <script src="/admin/assets/ai-instructions.js" defer></script>
+  <script src="/admin/assets/mcp-agents.js" defer></script>
   <script src="/admin/assets/persons.js" defer></script>
 </body>
 </html>

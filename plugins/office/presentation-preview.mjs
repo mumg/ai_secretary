@@ -11,11 +11,12 @@ const widthOf=text=>[...text].reduce((n,c)=>n+(/[il.,:;!'|\s]/.test(c)?.27:/[MW�
 class TextHeightError extends ToolInputError {
  constructor(message,requiredHeight){super(message);this.requiredHeight=requiredHeight;}
 }
-export function fitPreviewText(text,{w,h,font_size=20,bold=false,min_font_size=8},bullets=false,measure){
- if(font_size<min_font_size)throw new ToolInputError(`font_size ${font_size} is below minimum ${min_font_size}`);
+export function fitPreviewText(text,{w,h,font_size=20,bold=false,min_font_size=8,wrapOnly=false},bullets=false,measure){
+ if(!wrapOnly&&font_size<min_font_size)throw new ToolInputError(`font_size ${font_size} is below minimum ${min_font_size}`);
+ const width=wrapOnly?Math.max(1,w*72):w*72;
  let size=font_size,lines=[],correction=1,measureCorrections=0;
  const wrap=()=>{
-  lines=[];const available=Math.max(1,w*72/(size));
+  lines=[];const available=Math.max(1,width/size);
   for(const paragraph of String(text).split('\n')){
    if(!paragraph){lines.push('');continue;}
    let line='';
@@ -31,11 +32,15 @@ export function fitPreviewText(text,{w,h,font_size=20,bold=false,min_font_size=8
  };
  for(;;){
   wrap();
-  const ratio=measure?Math.max(0,...lines.map(line=>measure(line,bold)*size/(w*72))):0;
+  const ratio=measure?Math.max(0,...lines.map(line=>measure(line,bold)*size/width)):0;
   if(ratio>1.001){
-   if(++measureCorrections>8)throw new ToolInputError('Text does not fit the slide; split the content');
+   if(++measureCorrections>8){
+    if(wrapOnly)break;
+    throw new ToolInputError('Text does not fit the slide; split the content');
+   }
    correction*=ratio*1.01;continue;
   }
+  if(wrapOnly)break;
   if(lines.length*size*1.22+(bullets?12:0)>h*72){
    if(size<=min_font_size){
     const height=Math.ceil((lines.length*size*1.22+(bullets?12:0)+1)/72*100)/100;
@@ -45,7 +50,7 @@ export function fitPreviewText(text,{w,h,font_size=20,bold=false,min_font_size=8
   }
   break;
  }
- if(lines.length*size*1.22>h*72+1)throw new ToolInputError('Text does not fit the slide; split the content');
+ if(!wrapOnly&&lines.length*size*1.22>h*72+1)throw new ToolInputError('Text does not fit the slide; split the content');
  return {text:lines.join('\n'),lines,font_size:size,line_spacing:size*1.22};
 }
 // Both SVG and PPTX receive these resolved coordinates and explicit line breaks.
@@ -61,18 +66,22 @@ function requiredHeight(text,box,padding,size,bullets,measure){
 // Resolved blocks keep their caller path and omitted geometry for inspection.
 export const blockInfo=new WeakMap();
 const slideInfo=new WeakMap();
-// With options.issues every independent problem is collected instead of
-// stopping at the first one; rendering and export always use the throwing mode.
+// Inspection collects independent issues, export requires a valid layout,
+// and preview draws the draft at its current sizes and positions.
 export function presentationLayout(spec,measure,options={}){
- const input=structuredClone(spec),issues=options.issues;
+ const input=structuredClone(spec),{issues,preview=false}=options;
  const problem=(path,message,extra={})=>{
   if(!issues)throw new ToolInputError(path?`${path}: ${message}`:message);
   if(issues.length<200)issues.push({path:path||'/',message,...extra});
  };
- if(!Array.isArray(input.slides)||input.slides.length<1||input.slides.length>100){problem('/slides','A PowerPoint layout requires 1 to 100 slides');input.slides=[];return input;}
+ if(!Array.isArray(input.slides)||input.slides.length<1||input.slides.length>100){problem('/slides','A presentation layout requires 1 to 100 slides');input.slides=[];return input;}
  if(input.page!=null&&(!Number.isInteger(input.page)||input.page<1||input.page>input.slides.length))problem('/page','No such page in the layout');
  let minimum=input.theme?.min_font_size??8;
  if(!Number.isFinite(minimum)||minimum<8||minimum>80){problem('/theme/min_font_size','theme.min_font_size must be between 8 and 80');minimum=8;}
+ const titleMaxLines=input.theme?.title_max_lines;
+ if(titleMaxLines!=null&&(!Number.isInteger(titleMaxLines)||titleMaxLines<1||titleMaxLines>10))problem('/theme/title_max_lines','theme.title_max_lines must be an integer between 1 and 10');
+ const coverTitleMinimum=input.theme?.cover_title_min_font_size;
+ if(coverTitleMinimum!=null&&(!Number.isFinite(coverTitleMinimum)||coverTitleMinimum<8||coverTitleMinimum>80))problem('/theme/cover_title_min_font_size','theme.cover_title_min_font_size must be between 8 and 80');
  const keys=new Set(),adjustments=[];
  const adjusted=(path,requested,actual,suggestion)=>{if(actual<requested-1e-9&&adjustments.length<50)adjustments.push({path,requested_font_size:requested,font_size:actual,...suggestion});};
  for(const [slideIndex,slide] of (input.slides||[]).entries()){
@@ -82,7 +91,8 @@ export function presentationLayout(spec,measure,options={}){
   keys.add(slide.id);
   const blocks=slide.blocks||[];
   const titleText=String(slide.title||'').trim().replace(/\s+/gu,' ');
-  const explicit=blocks.some(b=>b.type==='text'&&String(b.text||'').trim()&&(String(b.text).trim().replace(/\s+/gu,' ')===titleText||numeric(b.x,.6)<=1.5&&numeric(b.y,1.35)<=1.1&&numeric(b.font_size,20)>=28&&numeric(b.w,12.1)>=4));
+  const isTitle=b=>b.type==='text'&&String(b.text||'').trim()&&(String(b.text).trim().replace(/\s+/gu,' ')===titleText||numeric(b.x,.6)<=1.5&&numeric(b.y,1.35)<=1.1&&numeric(b.font_size,20)>=28&&numeric(b.w,12.1)>=4);
+  const explicit=blocks.some(isTitle);
   const autoTitle=!!(slide.title&&!explicit);
   if(autoTitle)blocks.unshift({type:'text',text:slide.title,x:.6,y:.35,w:12.1,h:.7,font_size:30,bold:true,_title:true});
   delete slide.title;
@@ -93,11 +103,14 @@ export function presentationLayout(spec,measure,options={}){
    try {
     box={...b,x:numeric(b.x,.6),y:numeric(b.y,1.35),w:numeric(b.w,12.1),h:numeric(b.h,4.8)};
     blockInfo.set(box,{path,omitted:b._title?[]:['x','y','w','h'].filter(key=>!Number.isFinite(b[key]))});
-    if(box.x<0||box.y<0||box.w<=0||box.h<=0||box.x+box.w>13.334||box.y+box.h>7.501)throw new ToolInputError(`block exceeds the 13.333 x 7.5 in canvas: x+w=${(box.x+box.w).toFixed(3)}, y+h=${(box.y+box.h).toFixed(3)}; omitted x/y/w/h default to 0.6/1.35/12.1/4.8`);
+    if(box.w<=0||box.h<=0)throw new ToolInputError('block width and height must be positive');
+    if(!preview&&(box.x<0||box.y<0||box.x+box.w>13.334||box.y+box.h>7.501))throw new ToolInputError(`block exceeds the 13.333 x 7.5 in canvas: x+w=${(box.x+box.w).toFixed(3)}, y+h=${(box.y+box.h).toFixed(3)}; omitted x/y/w/h default to 0.6/1.35/12.1/4.8`);
     const pageNumber=b.type==='text'&&b.role==='page_number';
-    if(pageNumber&&!/^[0-9]{1,3}$/.test(String(b.text).trim()))throw new ToolInputError('role page_number requires text of 1-3 digits only, for example "7"');
+    if(!preview&&pageNumber&&!/^[0-9]{1,3}$/.test(String(b.text).trim()))throw new ToolInputError('role page_number requires text of 1-3 digits only, for example "7"');
     box.min_font_size=pageNumber?8:minimum;
-    if(b.type!=='image'&&b.font_size!=null&&b.font_size<box.min_font_size)throw new ToolInputError(`font_size ${b.font_size} is below theme.min_font_size ${minimum}`);
+    const coverTitle=slideIndex===0&&coverTitleMinimum!=null&&(b._title||isTitle(b));
+    if(coverTitle)box.min_font_size=Math.max(box.min_font_size,coverTitleMinimum);
+    if(!preview&&b.type!=='image'&&b.font_size!=null&&b.font_size<box.min_font_size)throw new ToolInputError(`font_size ${b.font_size} is below theme.${coverTitle?'cover_title_min_font_size':'min_font_size'} ${box.min_font_size}`);
     if(b.type==='chart'){
      const series=b.series||[];
      if(!series.every(s=>Array.isArray(s.values)&&Array.isArray(s.labels)&&s.values.length===s.labels.length&&s.values.every(Number.isFinite)))throw new ToolInputError('each chart series needs labels and finite values of equal length');
@@ -106,13 +119,13 @@ export function presentationLayout(spec,measure,options={}){
      if(b.fill!==undefined&&(typeof b.fill!=='string'||!/^[0-9a-f]{6}$/i.test(b.fill)))throw new ToolInputError('fill must be a six-digit HEX color without #');
      const padding=b.padding??0;
      if(!Number.isFinite(padding)||padding<0||padding>1)throw new ToolInputError('padding must be between 0 and 1 inch');
-     if(box.w<=2*padding||box.h<=2*padding)throw new ToolInputError('padding leaves no text area; enlarge w/h or reduce padding');
+     if(!preview&&(box.w<=2*padding||box.h<=2*padding))throw new ToolInputError('padding leaves no text area; enlarge w/h or reduce padding');
      box.padding=padding;
      if(b.fill!==undefined)box.fill=b.fill.toUpperCase();
      box.font_size=numeric(b.font_size,Math.max(20,box.min_font_size));
      const requested=box.font_size;
      try{
-      Object.assign(box,fitPreviewText(b.type==='text'?b.text:(b.items||[]).map(t=>'• '+t).join('\n'),{...box,w:box.w-2*padding,h:box.h-2*padding},b.type==='bullets',measure));
+      Object.assign(box,fitPreviewText(b.type==='text'?b.text:(b.items||[]).map(t=>'• '+t).join('\n'),{...box,w:box.w-2*padding,h:box.h-2*padding,wrapOnly:preview},b.type==='bullets',measure));
      }catch(error){
       if(error instanceof TextHeightError&&padding>0){
        const height=Math.ceil((error.requiredHeight+2*padding)*100)/100;
@@ -120,13 +133,17 @@ export function presentationLayout(spec,measure,options={}){
       }
       throw error;
      }
-     adjusted(path,requested,box.font_size,requiredHeight(b.type==='text'?b.text:(b.items||[]).map(t=>'• '+t).join('\n'),box,padding,requested,b.type==='bullets',measure));
+     if(!preview){
+      if(titleMaxLines&&b.type==='text'&&(b._title||isTitle(b))&&box.lines.length>titleMaxLines)throw new ToolInputError(`Title has ${box.lines.length} lines, exceeding theme.title_max_lines=${titleMaxLines}. Increase the title width or shorten visible wording while preserving the full original in notes. Increasing height alone does not reduce line count; keep the required font size.`);
+      adjusted(path,requested,box.font_size,requiredHeight(b.type==='text'?b.text:(b.items||[]).map(t=>'• '+t).join('\n'),box,padding,requested,b.type==='bullets',measure));
+     }
     }
     if(b.type==='table'&&input.theme?.min_font_size!=null){
+     let size=numeric(b.font_size,Math.max(14,minimum));
+     if(preview)return Object.assign(box,{font_size:size});
      const rows=b.rows||[],cols=Math.max(1,...rows.map(row=>row.length));
      const cell={w:box.w/cols-.16,h:box.h/Math.max(1,rows.length)-.16,min_font_size:minimum};
      if(cell.w<=0)throw new ToolInputError('Table w leaves no content width after cell padding; increase w');
-     let size=numeric(b.font_size,Math.max(14,minimum));
      const requested=size,heightErrors=[];
      const fits=rows.flatMap(row=>row.map(value=>{
       try{return fitPreviewText(cellText(value),{...cell,font_size:size},false,measure);}
@@ -188,14 +205,14 @@ export async function preparePresentationLayout(spec,loadAsset,options={}){
 }
 // Full layout check without rendering: every error with its path and the
 // correction it needs, plus warnings the renderer would silently accept.
-export async function inspectPresentation(spec,loadAsset){
+export async function inspectPresentation(spec,loadAsset,options={}){
  const errors=[],warnings=[];
  const warn=item=>{if(warnings.length<200)warnings.push(item);};
  const {layout,measure}=await preparePresentationLayout(spec,loadAsset,{issues:errors});
- const presentation=structuredClone(spec),automatic_patch=[],automatic_adjustments=[];
- for(const key of ['context_id','context_revision','context_patch','page'])delete presentation[key];
+ const presentation=options.diagnosticsOnly?null:structuredClone(spec),automatic_patch=[],automatic_adjustments=[];
+ if(presentation)for(const key of ['context_id','context_revision','context_patch','page'])delete presentation[key];
  const cleanNumber=value=>Math.round(value*1e6)/1e6;
- for(const slide of layout.slides)for(const block of slide.blocks){
+ if(presentation)for(const slide of layout.slides)for(const block of slide.blocks){
   const path=blockInfo.get(block)?.path,match=path?.match(/^\/slides\/(\d+)\/blocks\/(\d+)$/);
   if(!match){if(block._title)automatic_adjustments.push({path,kind:'automatic_title',font_size:block.font_size});continue;}
   const original=presentation.slides[Number(match[1])].blocks[Number(match[2])];
@@ -223,7 +240,10 @@ export async function inspectPresentation(spec,loadAsset){
    for(let other=index+1;other<blocks.length;other++){
     const a=block,b=blocks[other];
     const w=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x),h=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);
-    if(w>.02&&h>.02)warn({path:info[index].path,other_path:info[other].path,message:`blocks overlap by ${w.toFixed(2)} x ${h.toFixed(2)} in; move or resize one of them unless the overlap is intended`});
+    if(w>.02&&h>.02){
+    const issue={path:info[index].path,other_path:info[other].path,message:`blocks overlap by ${w.toFixed(2)} x ${h.toFixed(2)} in; move or resize one of them`};
+    if(options.overlapsAreErrors){if(errors.length<200)errors.push(issue);}else warn(issue);
+   }
    }
   }
  }
@@ -250,7 +270,7 @@ export async function inspectPresentation(spec,loadAsset){
   const body=blocks.filter(block=>block.y>=1.1&&block.minimum_h),total=cleanNumber(body.reduce((sum,block)=>sum+block.minimum_h,0));
   layout_constraints.push({path:`/slides/${slideIndex}`,canvas:{w:13.333,h:7.5},blocks,single_column_minimum_h:total,body_height:5.85,requires_columns_or_condensing:total>5.85});
  }
- return {ok:errors.length===0,slides_count:layout.slides.length,total_errors:errors.length,total_warnings:warnings.length,...(page?{page}:{}),errors:scopedErrors.slice(0,100),warnings:scopedWarnings.slice(0,100),presentation,automatic_patch,automatic_adjustments,layout_constraints,
+ return {ok:errors.length===0,slides_count:layout.slides.length,total_errors:errors.length,total_warnings:warnings.length,...(page?{page}:{}),errors:scopedErrors.slice(0,100),warnings:scopedWarnings.slice(0,100),...(presentation?{presentation,automatic_patch,automatic_adjustments}:{}),layout_constraints,
   repair_guidance:'Use layout_constraints for the entire affected slide. Never shrink h below minimum_h to remove an overlap. Move blocks within max_y, change columns, or condense visible text while keeping original notes and table cells. Another inspection without changed content returns the same warnings.',
   ...(scopedErrors.length>100||scopedWarnings.length>100||errors.length>=200||warnings.length>=200?{truncated:true}:{})};
 }
@@ -277,7 +297,7 @@ export function drawChart(b,t){
  return out;
 }
 export async function renderPresentationPreview(spec,loadAsset){
- const {layout,fontBuffers,measure,loadAsset:load}=await preparePresentationLayout(spec,loadAsset);const base=spec.style==='dark'?{font:'Arial',foreground:'F2F5FA',background:'182234',accent:'73B4FF',muted:'293C58'}:{font:'Arial',foreground:'202B3C',background:'FFFFFF',accent:'2058A5',muted:'E7EEF8'};
+ const {layout,fontBuffers,measure,loadAsset:load}=await preparePresentationLayout(spec,loadAsset,{preview:true});const base=spec.style==='dark'?{font:'Arial',foreground:'F2F5FA',background:'182234',accent:'73B4FF',muted:'293C58'}:{font:'Arial',foreground:'202B3C',background:'FFFFFF',accent:'2058A5',muted:'E7EEF8'};
  const t={...base,...spec.theme};for(const k of ['foreground','background','accent','muted'])t[k]=color(t[k],base[k]);
  const pages=[];let total=0;
  for(let index=0;index<layout.slides.length;index++){
@@ -297,7 +317,7 @@ export async function renderPresentationPreview(spec,loadAsset){
     const rows=b.rows||[];if(rows.length>50||rows.some(r=>r.length>20))throw new ToolInputError('Table exceeds supported dimensions');const cols=Math.max(1,...rows.map(r=>r.length));const rh=h/Math.max(1,rows.length),cw=w/cols;
     rows.forEach((row,r)=>row.forEach((cell,c)=>{
      body+=`<rect x="${x+c*cw}" y="${y+r*rh}" width="${cw}" height="${rh}" fill="#${t.background}" stroke="#${t.accent}"/>`;
-     const fit=fitPreviewText(cellText(cell),{w:cw/S-.16,h:rh/S-.08,font_size:numeric(b.font_size,14),min_font_size:b.min_font_size??8},false,measure);
+     const fit=fitPreviewText(cellText(cell),{w:cw/S-.16,font_size:numeric(b.font_size,14),wrapOnly:true},false,measure);
      body+=`<text font-family="${escape(t.font)}" font-size="${fit.font_size*4/3}" fill="#${t.foreground}">`+fit.lines.map((line,i)=>`<tspan x="${x+c*cw+8}" y="${y+r*rh+fit.font_size*4/3*(i*1.22+1)}">${escape(line)}</tspan>`).join('')+'</text>';
     }));
    }else if(b.type==='chart'){body+=drawChart(b,t);}else throw new ToolInputError('Unsupported preview block');

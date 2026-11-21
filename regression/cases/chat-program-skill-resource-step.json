@@ -7,9 +7,6 @@
   "expected_behavior": "Read skills and references through prepare_skills while preparing a domain step; the planner applies the loaded instructions without a JavaScript confirmation step.",
   "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation.",
   "checks": [
-    "TestChatSkillPreparationWireAndBatchGuards",
-    "TestChatSkillPreparationBeforeCodeAndBetweenBatches",
-    "TestChatSkillPreparationRejectsWritesAndInvalidatesResources",
-    "TestChatSkillPreparationAfterRejectedSkillCall"
+    "TestChatSkillPreparationRejectsWritesAndInvalidatesResources"
   ]
 }

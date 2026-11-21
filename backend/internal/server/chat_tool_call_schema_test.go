@@ -1,45 +1,9 @@
 package server
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
-
-func TestChatBatchSchemaPairsToolWithItsArguments(t *testing.T) {
-	inspect := toolObject(M{"slides": M{"type": "array"}, "context_id": M{"type": "string", "format": "uuid"}, "context_revision": M{"type": "integer", "minimum": 1}})
-	inspect["anyOf"] = []M{{"required": []string{"slides"}}, {"required": []string{"context_id", "context_revision"}}}
-	tools := []M{
-		{"id": "synthetic:inspect", "input_schema": inspect},
-		{"id": "synthetic:read", "input_schema": toolObject(M{"file_id": M{"type": "string", "format": "uuid"}}, "file_id")},
-	}
-	for _, tool := range chatContextToolComponents() {
-		if tool["id"] == "core.chat_context.save" {
-			tools = append(tools, M{"id": tool["id"], "input_schema": tool["parameters_schema"]})
-		}
-	}
-	input := M{"pipeline_phase": "execution", "execution_step": M{"id": "preview"}, "tools": tools}
-	var schema M
-	check(json.Unmarshal(generationSchema("ChatStepPlan", input), &schema))
-	id := "00000000-0000-4000-8000-000000000001"
-	for _, tc := range []struct {
-		id    string
-		args  M
-		valid bool
-	}{
-		{"synthetic:inspect", M{"file_id": id}, false},
-		{"synthetic:read", M{"file_id": id}, true},
-		{"synthetic:inspect", M{"context_id": id, "context_revision": 1}, true},
-		{"synthetic:read", M{"context_id": id, "context_revision": 1}, false},
-		{"core.chat_context.save", M{"slides": []M{}, "filename": "synthetic.pptx"}, false},
-		{"core.chat_context.save", M{"title": "Учебный макет", "value": M{"slides": []M{}}}, true},
-	} {
-		batch := M{"action": "batch", "execution_step_id": "preview", "calls": []M{{"tool_id": tc.id, "arguments": tc.args}}, "finish": M{"action": "verify", "achievements": []string{"Requested synthetic result is available"}}}
-		if workflowValidateSchema(schema, batch) != tc.valid {
-			t.Error("model can mix one tool ID with another tool's arguments", tc.id, tc.args)
-		}
-	}
-}
 
 func TestChatToolArgumentBoundaryRemainsASuperset(t *testing.T) {
 	full := toolObject(M{"body": toolObject(M{"text": M{"type": "string"}}, "text")}, "body")

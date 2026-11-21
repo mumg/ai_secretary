@@ -538,6 +538,8 @@ func TestChatTextApprovalKeepsActionFresh(t *testing.T) {
 			return M{"action": "answer", "answer": "Запрос отправлен."}
 		}
 		return M{"action": "call", "tool_id": "core.people.request", "require_review": true, "arguments": M{"to": []string{"recipient@example.test"}, "subject": "Synthetic approval request", "body": "Synthetic question", "deadline": time.Now().Add(time.Hour).Format(time.RFC3339)}}
+	}, nil, func(input M) any {
+		return M{"faithful": true, "issues": []string{}, "permissions": []M{{"flag": "send_mail", "quote": input["user_request"], "require_review": true}}}
 	})
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Согласуй со мной запрос recipient@example.test и отправь его"}, 202).(map[string]any))

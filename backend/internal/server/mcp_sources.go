@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 
@@ -10,9 +11,6 @@ import (
 
 func mcpConfig(settings M) mcpclient.Config {
 	timeout := num(settings, "timeout_seconds")
-	if timeout == 0 {
-		timeout = 60
-	}
 	transport, auth := str(settings, "transport"), str(settings, "auth_mode")
 	if transport == "" {
 		transport = "streamable_http"
@@ -49,7 +47,7 @@ func (q *request) saveMCPSource(m, existing M) M {
 					v, ok = float64(n), true
 				}
 			}
-			if !ok || v != float64(int(v)) || v <= 0 {
+			if !ok || v != math.Trunc(v) || v < 0 || v > float64(math.MaxInt64/int64(time.Second)) || key == "poll_interval_seconds" && v == 0 {
 				fail(422, "Некорректный числовой параметр MCP")
 			}
 		} else if _, ok := value.(string); !ok {
@@ -180,8 +178,12 @@ func (q *request) mcpSession(ctx context.Context, source M) (*mcpclient.Session,
 func (q *request) mcpSync(source M) {
 	q.exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, "mcp-source:"+str(source, "id"))
 	source = q.one(`SELECT * FROM communication_sources WHERE id=$1 AND NOT configuration_deleted FOR SHARE`, source["id"])
-	ctx, cancel := context.WithTimeout(q.Context, min(mcpConfig(obj(source, "settings")).Timeout, 30*time.Second))
-	defer cancel()
+	ctx := q.Context
+	if timeout := mcpConfig(obj(source, "settings")).Timeout; timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 	session, err := q.mcpSession(ctx, source)
 	if err != nil {
 		panic(&sourceFailure{message: err.Error()})
@@ -203,7 +205,7 @@ func (q *request) mcpSync(source M) {
 		}
 	}
 	name, protocol := session.Info()
-	cache := M{"fingerprint": mcpFingerprint(source), "tools": tools, "server_name": bounded(name, 255), "protocol_version": bounded(protocol, 100)}
+	cache := M{"fingerprint": mcpFingerprint(source), "tools": tools, "server_name": name, "protocol_version": protocol}
 	q.wfExec(`INSERT INTO wf_sessions(id,view) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET view=excluded.view,updated_at=now()`, "mcp-tools:"+str(source, "id"), workflowJSON(cache))
 	q.update("communication_sources", source["id"], M{"last_sync_at": time.Now(), "last_verified_at": time.Now(), "last_error": nil, "sync_failure_count": 0})
 }

@@ -1,14 +1,9 @@
 {
   "id": "chat-completion-without-progress",
   "kind": "chat_completion_unchanged_progress",
-  "status": "pending",
+  "status": "retired",
   "condition": "A chat saves working data, receives a failed tool result, reads the unchanged working object and still needs to deliver the requested result.",
   "reported_behavior": "Every new observation restarted the completion-first model call, including failures and ordinary reads. The checks repeatedly returned incomplete while consuming the turn deadline before the requested repair and delivery.",
   "expected_behavior": "Only a new verified effect, working revision, source evidence, public delivery or user update invalidates the completion checkpoint. Failed calls and ordinary reads preserve remaining work and return directly to planning. The independent final-answer review still receives all observations.",
-  "checks": [
-    "TestChatDeliveryCheckpointIgnoresReadsAndFailedEffects",
-    "TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview",
-    "TestChatDeliveryCheckpointIsScopedAndNewUpdatesInvalidateIt",
-    "TestLiveMWSPresentationSimulatedUser"
-  ]
+  "retired_reason": "Сценарий проверял отдельную стадию планировщика. Ограничение повторных вызовов проверяют chat-native-tool-call-limit и chat-harness-presentation-arguments."
 }

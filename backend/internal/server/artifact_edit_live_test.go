@@ -73,7 +73,7 @@ func TestLiveArtifactEditExistingSource(t *testing.T) {
 		var plan M
 		input := M{"user_request": turn["query"], "artifacts": q.artifactIndex(turn), "skills": q.chatActiveSkills(state), "resources": q.chatSkillResourceContext(state["skill_resource_refs"], q.chatActiveSkills(state)), "capabilities": caps}
 		for attempt := 0; attempt < 3; attempt++ {
-			plan = must(q.analysisValue(AnalysisRequest{Purpose: "artifact_plan", Schema: "ChatArtifactPlan", Prompt: artifactPlanPrompt, Input: input, Reasoning: true}))
+			plan = must(q.analysisValue(AnalysisRequest{Purpose: "artifact_plan", Schema: "ChatLegacyArtifactPlan", Prompt: artifactPlanPrompt, Input: input, Reasoning: true}))
 			problem = artifactPipelinePlanProblem(plan)
 			if problem == "" {
 				problem = artifactPipelineCapabilityProblem(plan, q.artifactPipelineCatalog())

@@ -113,7 +113,7 @@ test('bundled plugins install once and leave same or newer installed packages in
     const file = `${name}.secretary-plugin`;
     const data = Buffer.from(`fictional ${name} package`);
     await fs.writeFile(path.join(pluginDir, file), data);
-    packages.push({ id: ({mts_link:'mts_link_meetings',office:'microsoft_office',plantuml:'plantuml',mermaid:'mermaid',drawio:'drawio'})[name] || `${name}_resources`, version: '1.2.0', file,
+    packages.push({ id: ({mts_link:'mts_link_meetings',office:'office',plantuml:'plantuml',mermaid:'mermaid',drawio:'drawio'})[name] || `${name}_resources`, version: '1.2.0', file,
       sha256: crypto.createHash('sha256').update(data).digest('hex') });
   }
   await fs.writeFile(path.join(pluginDir, 'plugins.json'), JSON.stringify(packages));
@@ -123,7 +123,7 @@ test('bundled plugins install once and leave same or newer installed packages in
   global.fetch = async (url, options) => {
     if (url.endsWith('/admin/plugins')) return { ok: true, json: async () => ({ items: [
       { id: 'confluence_resources', package_version: '1.3.0' },
-      { id: 'microsoft_office', package_version: '1.0.15' }
+      { id: 'office', package_version: '1.0.15' }
     ] }) };
     uploads.push({ url, options });
     return { status: 201 };
@@ -142,7 +142,7 @@ test('bundled plugins install once and leave same or newer installed packages in
     { id: 'confluence_resources', package_version: '1.3.0' },
     { id: 'mts_link_meetings', package_sha256: packages[2].sha256 },
     { id: 'gitlab_resources', package_sha256: packages[3].sha256 },
-    { id: 'microsoft_office', package_sha256: packages[4].sha256 },
+    { id: 'office', package_sha256: packages[4].sha256 },
     { id: 'plantuml', package_sha256: packages[5].sha256 },
     { id: 'mermaid', package_sha256: packages[6].sha256 },
     { id: 'drawio', package_sha256: packages[7].sha256 }

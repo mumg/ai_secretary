@@ -18,7 +18,6 @@
   "progress": "The planner and reviewers receive a compact immutable projection retaining summary, participants and existing conference URL; explicit source reading remains available. Goal review receives grounded object facts, policy review receives timezone and draft rules, and completion instructions distinguish calendar drafts from mail drafts and require previous outcomes separately from the next agenda. The live configured-model probe selected calendar creation with URL reuse and separate Markdown sections without creating a conference, rejected the wrong folder, missing outcomes and a substituted participant, and accepted the authorized unsent event. Only synthetic prompts were used and no proposed external action was executed. Earlier timing is a baseline observation, not a guaranteed latency target.",
   "checks": [
     "TestChatFollowupReviewContextsRetainGroundingWithoutTranscript",
-    "TestChatCompactMeetingSourceRemainsReadableOnDemand",
-    "TestLiveChatFollowupUsesExistingLinkAndHonestDraftResult (opt-in)"
+    "TestChatCompactMeetingSourceRemainsReadableOnDemand"
   ]
 }

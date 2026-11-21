@@ -11,7 +11,7 @@ type chatPromptModule struct {
 	when   func(M, string) bool
 }
 
-const chatPromptRouting = "Специальные сценарии (подробные правила подключаются по контексту): запомнить, найти или забыть сведения — core.memory.*; почему назначена задача или поручение — core.assignments.explain; неисправность и ремонт компонентов — core.system.diagnose и инструменты обслуживания; состав установленных возможностей, плагинов и навыков — core.application.capabilities; содержимое внешней страницы по URL — инструмент чтения подключения через core.tools.search."
+const chatPromptRouting = "Специальные сценарии (подробные правила подключаются по контексту): запомнить правило поведения AI с его назначением — core.ai_instructions.append; запомнить, найти или забыть сведения — core.memory.*; почему назначена задача или поручение — core.assignments.explain; неисправность и ремонт компонентов — core.system.diagnose и инструменты обслуживания; состав установленных возможностей, плагинов и навыков — core.application.capabilities; содержимое внешней страницы по URL — инструмент чтения подключения через core.tools.search."
 
 var chatPromptModules = []chatPromptModule{
 	{"Внешние страницы:", func(_ M, text string) bool {
@@ -27,7 +27,7 @@ var chatPromptModules = []chatPromptModule{
 		return chatPromptPresent(input["current_previews"])
 	}},
 	{"Память:", func(input M, text string) bool {
-		return chatPromptUsesTool(input, "core.memory.") || chatPromptMentions(text, "запомн", "забуд", "забыть", "забудь", "памят", "remember", "forget", "memory", "记住", "忘记")
+		return chatPromptUsesTool(input, "core.memory.") || chatPromptUsesTool(input, "core.ai_instructions.") || chatPromptMentions(text, "инструкции ai", "инструкций ai", "ai instructions", "запомн", "забуд", "забыть", "забудь", "памят", "remember", "forget", "memory", "记住", "忘记")
 	}},
 	{"Возможности приложения:", func(input M, text string) bool {
 		return chatPromptUsesTool(input, "core.application.capabilities") || chatPromptMentions(text, "возможност", "умеешь", "можешь", "плагин", "навык", "подключен", "интеграц", "установлен", "capabilit", "plugin", "skill", "integration", "installed", "功能", "插件", "技能")
@@ -38,7 +38,7 @@ var chatPromptModules = []chatPromptModule{
 	{"Диагностика и ремонт:", func(input M, text string) bool {
 		return chatPromptUsesTool(input, "core.system.diagnose") || chatPromptUsesTool(input, "core.local_models.") || chatPromptMentions(text, "не работает", "неисправ", "диагност", "сбой", "почини", "восстанов", "перезапус", "gpu", "видеокарт", "diagnos", "broken", "repair", "restart", "not working", "故障", "修复")
 	}},
-	{"Запись core.chat_context.save хранит", func(input M, _ string) bool {
+	{"Рабочий черновик, сохранённый пользовательский файл", func(input M, _ string) bool {
 		if chatPromptPresent(input["current_previews"]) {
 			return true
 		}

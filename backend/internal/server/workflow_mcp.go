@@ -50,6 +50,25 @@ func (s *Server) dispatchMCPTools(ctx context.Context) bool {
 		executionCtx, stop = s.chatCancellationContext(ctx, str(run, "object_id"))
 		defer stop()
 	}
+	leaseCtx, stopLease := context.WithCancel(executionCtx)
+	leaseDone := make(chan struct{})
+	go func() {
+		defer close(leaseDone)
+		tick := time.NewTicker(time.Minute)
+		defer tick.Stop()
+		for {
+			select {
+			case <-leaseCtx.Done():
+				return
+			case <-tick.C:
+				_, _ = s.job(leaseCtx, func(q *request) bool {
+					q.wfExec(`UPDATE wf_steps SET lease_until=now()+interval '10 minutes'
+WHERE id=$1 AND lease_token=$2 AND state='WAITING_PLUGIN'`, step["id"], token)
+					return true
+				})
+			}
+		}
+	}()
 	_, err = s.job(executionCtx, func(q *request) bool {
 		rows := q.wfRows(`SELECT s.*,r.state AS run_state FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE `+workflowQueuePredicate(ctx, "r")+` AND s.id=$1 AND s.lease_token=$2 AND s.state='WAITING_PLUGIN' AND s.operation->>'status'='SENDING' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING')`, step["id"], token)
 		if len(rows) == 0 {
@@ -62,8 +81,12 @@ func (s *Server) dispatchMCPTools(ctx context.Context) bool {
 		if !q.workflowActionFresh(run) || !workflowValidateSchema(obj(component, "parameters_schema"), obj(op, "parameters")) {
 			fail(409, "Изменились объект или аргументы действия MCP")
 		}
-		callCtx, cancel := context.WithTimeout(q.Context, mcpConfig(obj(source, "settings")).Timeout)
-		defer cancel()
+		callCtx := q.Context
+		if timeout := mcpConfig(obj(source, "settings")).Timeout; timeout > 0 {
+			var cancel context.CancelFunc
+			callCtx, cancel = context.WithTimeout(callCtx, timeout)
+			defer cancel()
+		}
 		session, connectErr := q.mcpSession(callCtx, source)
 		if connectErr != nil {
 			panic(&sourceFailure{message: connectErr.Error()})
@@ -101,6 +124,8 @@ func (s *Server) dispatchMCPTools(ctx context.Context) bool {
 		}
 		return true
 	})
+	stopLease()
+	<-leaseDone
 	if !active {
 		return true
 	}

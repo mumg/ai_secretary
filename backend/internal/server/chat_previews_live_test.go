@@ -256,7 +256,7 @@ func TestLiveChatPreviewConversationAndFinalAssembly(t *testing.T) {
 	}
 	var data []byte
 	policyJob(t, s, func(q *request) {
-		op := obj(q.wfOne("SELECT operation FROM wf_steps WHERE operation->>'component'='microsoft_office:create_pptx' ORDER BY id DESC LIMIT 1"), "operation")
+		op := obj(q.wfOne("SELECT operation FROM wf_steps WHERE operation->>'component'='office:create_presentation' ORDER BY id DESC LIMIT 1"), "operation")
 		if str(obj(op, "context_ref"), "id") != str(before, "id") {
 			t.Error("Final assembly did not use the stored context")
 		}

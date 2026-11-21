@@ -80,3 +80,41 @@ func TestTerminologyDoesNotScanDocuments(t *testing.T) {
 		t.Fatal("documents populated dictionary")
 	}
 }
+
+func TestTranscriptPostprocessFeedbackSurvivesDictionaryRevision(t *testing.T) {
+	s := testServer(t)
+	original := "10:01:00 · Участник А\nипи и Cloде."
+	eventID := ""
+	ragJob(t, s, func(q *request) {
+		q.insert("communication_sources", M{"id": "synthetic_asr", "label": "Synthetic ASR", "source_type": "plugin", "settings": M{}})
+		event := q.createEvent(M{"source_id": "synthetic_asr", "source_type": "plugin", "external_id": "synthetic-transcript",
+			"event_type": "meeting_transcript", "body": original, "participants": []any{}, "occurred_at": time.Now().UTC(),
+			"content_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(original)))})
+		eventID = str(event, "id")
+	})
+	path := "/api/v1/terminology/transcripts/" + eventID
+	first := call(t, s, "POST", path+"/correct", nil, 200).(map[string]any)
+	if first["effective_body"] != "10:01:00 · Участник А\nипи и Claude." || len(array(first["replacements"])) != 1 {
+		t.Fatal("bundled rules not connected to the actual correction path", first)
+	}
+	call(t, s, "POST", path+"/feedback", M{"correction_id": first["id"], "replacement_index": 0, "accepted": false}, 200)
+	term := call(t, s, "POST", "/api/v1/terminology/terms", M{"canonical": "EP"}, 201).(map[string]any)
+	call(t, s, "POST", "/api/v1/terminology/terms/"+str(term, "id")+"/variants", M{"value": "ипи", "kind": "asr_error", "policy": "AUTO"}, 200)
+	second := call(t, s, "POST", path+"/correct", nil, 200).(map[string]any)
+	if second["id"] == first["id"] || second["effective_body"] != "10:01:00 · Участник А\nEP и Cloде." {
+		t.Fatal("new dictionary revision reapplied a rejected edit", second)
+	}
+	read := call(t, s, "GET", path, nil, 200).(map[string]any)
+	feedback := workflowRecords(read["feedback"])
+	if len(feedback) != 1 || num(feedback[0], "replacement_index") != 1 || boolean(feedback[0], "accepted") {
+		t.Fatal("inherited rejection did not follow the edit's new index", read)
+	}
+	replay := call(t, s, "POST", path+"/correct", nil, 200).(map[string]any)
+	if replay["id"] != second["id"] || replay["effective_body"] != second["effective_body"] {
+		t.Fatal("correction replay is not stable", replay)
+	}
+	var stored string
+	if err := s.Pool.QueryRow(context.Background(), "SELECT body FROM communication_events WHERE id=$1", eventID).Scan(&stored); err != nil || stored != original {
+		t.Fatal("postprocessing changed the original transcript", stored, err)
+	}
+}

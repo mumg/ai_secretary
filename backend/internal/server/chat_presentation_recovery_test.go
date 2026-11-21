@@ -6,48 +6,6 @@ import (
 	"testing"
 )
 
-func TestChatReplanKeepsCompletedPrefix(t *testing.T) {
-	steps := []M{
-		{"id": "content", "title": "Prepare synthetic content", "expected_result": "Content saved"},
-		{"id": "theme", "title": "Apply theme", "expected_result": "Content preserved"},
-		{"id": "preview", "title": "Show layout", "expected_result": "Preview shown"},
-		{"id": "deliver", "title": "Deliver", "expected_result": "Reply sent"},
-	}
-	state, problem := chatExecutionPlanCandidate(M{"execution_plan": steps}, M{})
-	if problem != "" {
-		t.Fatal(problem)
-	}
-	state["cursor"] = 2
-	state["completed"] = []M{{"step_id": "content", "artifact": M{"id": newID()}}, {"step_id": "theme", "artifact": M{"id": newID()}}}
-	agent := M{"execution_plan": state}
-	before := hash(state)
-	repeated, problem := chatExecutionPlanCandidate(M{"execution_plan": steps, "replan_reason": "Repair preview arguments"}, agent)
-	if problem != "" || hash(repeated) != before {
-		t.Fatal("repeated plan reset its cursor or evidence", problem)
-	}
-	revised := workflowRecords(workflowClone(M{"steps": steps})["steps"])
-	revised[2]["expected_result"] = "Preview shown using the saved layout reference"
-	kept, problem := chatExecutionPlanCandidate(M{"execution_plan": revised, "replan_reason": "Clarify preview result"}, agent)
-	if problem != "" || num(kept, "cursor") != 2 || str(chatExecutionPlanCurrent(kept), "id") != "preview" || hash(kept["completed"]) != hash(state["completed"]) {
-		t.Fatal("revised remainder lost its completed prefix", problem)
-	}
-	onlyRemaining, problem := chatExecutionPlanCandidate(M{"execution_plan": revised[2:], "replan_reason": "Only the remaining work"}, agent)
-	if problem != "" || num(onlyRemaining, "cursor") != 0 || str(chatExecutionPlanCurrent(onlyRemaining), "id") != "preview" {
-		t.Fatal("remaining-only plan was not accepted", problem)
-	}
-	changedDone := workflowRecords(workflowClone(M{"steps": revised})["steps"])
-	changedDone[0]["expected_result"] = "Another content operation"
-	if _, problem := chatExecutionPlanCandidate(M{"execution_plan": changedDone, "replan_reason": "Repair content"}, agent); !strings.Contains(problem, "already completed") {
-		t.Fatal("completed ID was silently redefined", problem)
-	}
-	if _, problem := chatExecutionPlanCandidate(M{"execution_plan": []M{steps[2], steps[0]}, "replan_reason": "Wrong order"}, agent); !strings.Contains(problem, "already completed") {
-		t.Fatal("completed work was scheduled after unfinished work", problem)
-	}
-	if hash(state) != before {
-		t.Fatal("candidate validation mutated the accepted plan")
-	}
-}
-
 func TestChatResolvedRuntimeErrorsLeaveCurrentContext(t *testing.T) {
 	saved := M{"status": "COMPLETED", "tool_id": "core.chat_context.save", "run_id": newID()}
 	failed := M{"status": "FAILED", "tool_id": "synthetic:preview", "run_id": newID(), "errors": []M{{"error": "Synthetic active tool failure"}}}

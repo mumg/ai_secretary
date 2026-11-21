@@ -16,7 +16,7 @@
 | --- | --- |
 | Назначение одной LLM по типу запроса | [llm-model-assignment.md](llm-model-assignment.md) |
 | Headless-стенд, концепции и регрессии с настоящей LLM | [llm-headless-lab.md](llm-headless-lab.md) |
-| Исполнение планов с артефактами, ревизиями и резервным показом | [artifact-execution-pipeline.md](artifact-execution-pipeline.md) |
+| Прежний протокол планирования артефактов | [artifact-execution-pipeline.md](artifact-execution-pipeline.md) |
 | Автозапуск и корректное завершение macOS | [macos-startup.md](macos-startup.md) |
 | Контекстное меню копирования, вставки и редактирования настольного приложения | [desktop-text-editing.md](desktop-text-editing.md) |
 | Актуальные релизы GitHub и удаление предыдущих поставок | [github-release-retention.md](github-release-retention.md) |
@@ -33,8 +33,9 @@
 | Вкладка «Персоны», общий справочник и проверка транскрипций | [person-directory.md](person-directory.md) |
 | Адресная книга Exchange и плагинов | [address-book.md](address-book.md) |
 | Склонение имён и фамилий для заголовков | [person-name-formatting.md](person-name-formatting.md) |
-| Чат объектов и динамические процессы AI | [dynamic-object-chat.md](dynamic-object-chat.md) |
-| Оценка цели, план, донасыщение и исполнение шагов поручений AI-чата моделью | [ai_chat_rework.md](ai_chat_rework.md) |
+| Встраиваемый движок AI-чата, ресурсы и состояние операций | [chat-engine.md](chat-engine.md) |
+| Цикл AI-чата, чат объектов и инструменты | [dynamic-object-chat.md](dynamic-object-chat.md) |
+| Прежний протокол исполнения поручений AI-чата по плану | [ai_chat_rework.md](ai_chat_rework.md) |
 | Автоматизация исходящей почты и правило сохранения в черновики | [outgoing-mail-automation.md](outgoing-mail-automation.md) |
 | Очерёдность цепочек после первичного backfill | [message-processing-order.md](message-processing-order.md) |
 | Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |
@@ -50,10 +51,10 @@
 | Автоматический подбор навыков и обновление памяти из папок | [folder-knowledge-analysis.md](folder-knowledge-analysis.md) |
 | RAG, пространства и память | [RAG.md](RAG.md) |
 | Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
-| Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
+| Сервер MCP для внешнего чата и проект ограниченного API знаний | [MCP.md](MCP.md) |
 | Подключение внешних MCP-серверов и инструменты LLM-чата | [external-mcp.md](external-mcp.md) |
 | Переписки и объединение писем | [EMAIL_THREADS.md](EMAIL_THREADS.md) |
-| Ручной терминологический словарь и коррекция ASR-транскриптов, включая МТС Линк | [terminology-dictionary-service.md](terminology-dictionary-service.md) |
+| Ручной терминологический словарь, постобработка ошибок распознавания и коррекция ASR-транскриптов, включая МТС Линк | [terminology-dictionary-service.md](terminology-dictionary-service.md) |
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
 | Удалённая диагностика Windows без передачи пользовательских данных | [support.md](support.md) |
 | Самодиагностика LLM, инструмент проверки системы и инструкции модели | [llm-self-diagnostics.md](llm-self-diagnostics.md) |

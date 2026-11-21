@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -98,6 +99,65 @@ var chatToolIDProperty = regexp.MustCompile(`"tool_id"\s*:\s*\{[^{}]*\}`)
 // shallow argument boundary; the executor validates the complete selected
 // contract before use. Independent ID/argument unions would mix tool shapes.
 func generationSchema(name string, user any) json.RawMessage {
+	if name == "ChatAgentArguments" {
+		if args := obj(obj(M{"input": user}, "input"), "arguments_schema"); len(args) > 0 {
+			return workflowJSON(toolObject(M{"arguments": args}, "arguments"))
+		}
+	}
+	if name == "ChatArtifactPlan" || name == "ChatLegacyArtifactPlan" {
+		var schema M
+		check(json.Unmarshal(llmWireSchemas[name], &schema))
+		var variants []M
+		for _, variant := range workflowRecords(schema["anyOf"]) {
+			properties := obj(variant, "properties")
+			switch obj(properties, "action")["const"] {
+			case "prepare_context":
+				obj(properties, "calls")["items"] = chatContextPreparationCallSchema()
+			case "prepare_skills":
+				obj(properties, "calls")["items"] = chatSkillPreparationCallSchema()
+			case "use_tools":
+				for _, tool := range workflowRecords(obj(M{"input": user}, "input")["draft_tools"]) {
+					choice := workflowClone(variant)
+					fields := obj(choice, "properties")
+					fields["tool_id"] = M{"type": "string", "const": str(tool, "id")}
+					variants = append(variants, choice)
+				}
+				continue
+			default:
+				variant["required"] = append(stringsArray(variant["required"]), "action")
+			}
+			variants = append(variants, variant)
+		}
+		schema["anyOf"] = variants
+		return workflowJSON(schema)
+	}
+	if name == "ChatSemanticArtifactStep" {
+		var schema M
+		check(json.Unmarshal(llmWireSchemas[name], &schema))
+		input := obj(M{"input": user}, "input")
+		variants := workflowRecords(schema["anyOf"])
+		selected := []M{}
+		for _, variant := range variants {
+			action := obj(obj(variant, "properties"), "action")["const"]
+			editable := boolean(input, "editable_value")
+			hasValue := editable || len(obj(input, "value_schema")) > 0
+			if action == "write_text" && hasValue || action == "write_value" && (!hasValue || editable) || action == "edit_value" && !editable {
+				continue
+			}
+			if boolean(input, "review_required") && action != "continue" && action != "replan" && action != "prepare_skills" {
+				continue
+			}
+			selected = append(selected, variant)
+			if action == "prepare_skills" {
+				obj(obj(variant, "properties"), "calls")["items"] = chatSkillPreparationCallSchema()
+			}
+			if action == "write_value" && len(obj(input, "value_schema")) > 0 {
+				obj(variant, "properties")["value"] = input["value_schema"]
+			}
+		}
+		schema["anyOf"] = selected
+		return workflowJSON(schema)
+	}
 	if name == "ChatArtifactData" {
 		input := obj(M{"input": user}, "input")
 		if schema := obj(input, "value_schema"); len(schema) > 0 {
@@ -304,8 +364,9 @@ type llmFailure struct {
 	terminal          bool
 	unavailable       bool
 	// The model server refused the requested reasoning mode for this model.
-	thinkingUnsupported bool
-	unexpectedToolCall  bool
+	thinkingUnsupported    bool
+	unexpectedToolCall     bool
+	invalidNativeChatRound bool // Rejected before the chat executor received any calls.
 	// Reasoning consumed the generation and no answer text followed.
 	reasoningOnly bool
 	// The model produced nothing before the idle deadline for a chat input
@@ -390,12 +451,22 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 	var chunks []string
 	var draft strings.Builder
 	var collect func(string)
+	publicText := call.hasPublicChatText()
 	if emit != nil || progress != nil {
 		collect = func(s string) {
-			chunks = append(chunks, s)
+			if !publicText && emit != nil {
+				chunks = append(chunks, s)
+			}
 			if progress != nil {
 				draft.WriteString(s)
-				progress(draft.String())
+				text := draft.String()
+				if publicText {
+					text = llmPublicText(text, true)
+				}
+				if call.nativeChatTools && nativeChatToolMarkup(text, true) {
+					text = ""
+				}
+				progress(text)
 			}
 		}
 	}
@@ -406,6 +477,22 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 	chatManaged := chatPurpose(call.Purpose) && q.workflowRun != nil && q.workflowRun["object_type"] == "chat"
 	answer, err := q.attemptLLM(attemptCall, cfg, tokens)
 	var failure *llmFailure
+	if call.chatFinalOnly && err != nil {
+		if q.Context.Err() == nil && errors.As(err, &failure) && failure.invalidNativeChatRound {
+			// A rejected final attempt cannot have executed anything. Give the
+			// provider one chance to answer from the same completed results.
+			chunks = nil
+			draft.Reset()
+			if progress != nil {
+				progress("")
+			}
+			attemptCall.Prompt += "\nСразу напиши итог для пользователя обычным текстом. Опиши завершённые действия и то, что осталось сделать. Не запрашивай функций."
+			answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	for errors.As(err, &failure) && failure.thinkingUnsupported && int(num(cfg, "reasoning_fields")) < 2 {
 		// Remember the refusal for this model and retry with fewer reasoning
 		// fields; the last level sends none and does not request reasoning.
@@ -469,6 +556,8 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		cfg["repetition_template_control"] = llmRecoveryTemplateControl(cfg)
 		if chatStepResponseSchema(call.Schema) {
 			attemptCall.Prompt += "\n" + llmStepRepetitionRecoveryPrompt
+		} else if call.Schema == "ChatSemanticArtifactStep" || call.Schema == "ChatArtifactPlan" {
+			attemptCall.Prompt += "\nПредыдущая генерация зациклилась и ничего не изменила. Верни только JSON одного результата текущего смыслового шага по той же схеме. Для коррекции — минимальные необходимые изменения сохранённого source; сохрани содержание остальных слайдов и полные заметки. Не повторяй план и рассуждения. Сбой генерации не означает успешного выполнения."
 		} else {
 			attemptCall.Prompt += "\nПредыдущая попытка нарушила формат или зациклилась вместо вердикта. Верни только JSON: ровно один объект по той же схеме, начиная сразу с {. Не выводи анализ, вступление или пересказ исходного материала. Проверь только заданные критерии и верни фактический положительный, отрицательный или неизвестный результат; ошибка предыдущей попытки не означает одобрение."
 		}
@@ -517,8 +606,14 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		failure.terminal = true
 	}
 	if err == nil && emit != nil {
-		for _, chunk := range chunks {
-			emit(chunk)
+		if publicText {
+			if text := str(answer, "answer"); text != "" {
+				emit(text)
+			}
+		} else {
+			for _, chunk := range chunks {
+				emit(chunk)
+			}
 		}
 	}
 	return answer, err
@@ -553,7 +648,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	references := q.chatModelReferenceSet(call, user, schemaUser)
 	if references != nil {
 		user = references.project(user)
-		system += "\n" + chatModelReferenceInstruction
+		if !call.chatFinalOnly {
+			system += "\n" + chatModelReferenceInstruction
+		}
 	}
 	if sections != nil {
 		packed := obj(M{"input": user}, "input")
@@ -661,6 +758,16 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if system != "" {
 		messages = append([]M{{"role": "system", "content": system}}, messages...)
 	}
+	openai := openAICompatible(str(cfg, "provider"))
+	var chatTools *llmChatTools
+	if call.nativeChatTools {
+		input := obj(M{"value": user}, "value")
+		chatTools = newLLMChatTools(input, openai)
+		messages, e = chatTools.messages(input, system, call.chatFinalOnly)
+		if e != nil {
+			return nil, e
+		}
+	}
 	var wireSchema json.RawMessage
 	openAIWrapped := false
 	var strictDecoder *openAIStrictDecoder
@@ -706,7 +813,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			strictSchema = wireSchema
 		}
 	}
-	effectiveConfig, budgetErr := q.budgetLLM(ctx, cfg, messages, wireSchema, outputTokens)
+	tokenSchema := wireSchema
+	if chatTools != nil {
+		tokenSchema = workflowJSON(chatTools.tools)
+	}
+	effectiveConfig, budgetErr := q.budgetLLM(ctx, cfg, messages, tokenSchema, outputTokens)
 	if budgetErr != nil {
 		if ctx.Err() != nil {
 			return nil, context.Cause(ctx)
@@ -734,7 +845,6 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	base := strings.TrimRight(str(cfg, "base_url"), "/")
 	endpoint := base + "/api/chat"
-	openai := openAICompatible(str(cfg, "provider"))
 	if openai {
 		base = openAIBaseURL(base)
 		endpoint = base + "/chat/completions"
@@ -775,6 +885,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			payload["response_format"] = M{"type": "json_schema", "json_schema": jsonSchema}
 		}
 	}
+	if chatTools != nil && len(chatTools.tools) > 0 {
+		payload["tools"] = chatTools.tools
+	}
 
 	encoded, e := json.Marshal(payload)
 	if e != nil {
@@ -787,7 +900,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	// Expose the submitted context while the provider is still processing its
 	// prompt. If transport fails, final unknown usage replaces this preview.
 	var submitted llmTokenCount
-	submitted.begin(messages, wireSchema)
+	submitted.begin(messages, tokenSchema)
 	publishTokens, stopTokenProgress := q.server.liveLLMRecentTokens(recentID)
 	defer stopTokenProgress()
 	publishTokens(&submitted)
@@ -795,6 +908,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	slog.Info("LLM request started", "schema", schema, "purpose", purpose, "provider", cfg["provider"], "model", cfg["model"], "stream", true, "request_timeout_seconds", cfg["request_timeout_seconds"], "input_bytes", len(encoded))
 	var response *http.Response
 	httpAttempts := 3
+	if call.chatFinalOnly {
+		httpAttempts = 1
+	}
 	for attempt := 0; attempt < httpAttempts; attempt++ {
 		if attempt > 0 {
 			select {
@@ -897,7 +1013,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		return nil, &llmFailure{message: message, providerError: providerDetail == "generation_backend_failure", contextLimit: providerDetail == "context_limit", unavailable: !permanent, terminal: permanent}
 	}
-	measurement.begin(messages, wireSchema)
+	measurement.begin(messages, tokenSchema)
 	defer func() {
 		if err != nil {
 			capturedOutput = measurement.generated.String()
@@ -939,22 +1055,22 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			if item["error"] != nil {
 				return nil, providerStreamError(item)
 			}
-			q.server.observeLLMTokens(cfg, messages, wireSchema, item)
+			q.server.observeLLMTokens(cfg, messages, tokenSchema, item)
 			measurement.observe(item)
 			if reason := str(item, "done_reason"); reason != "" {
 				capture.finishReason = reason
 			}
 			truncated := !openai && str(item, "done_reason") == "length"
 			finished := !openai && boolean(item, "done")
-			delta := str(obj(item, "message"), "content")
-			thinking := str(obj(item, "message"), "thinking")
-			nativeToolCall = nativeToolCall || hasNativeToolCalls(obj(item, "message"))
+			frame := obj(item, "message")
+			delta := str(frame, "content")
+			thinking := str(frame, "thinking")
 			if openai {
 				if choices, ok := item["choices"].([]any); ok && len(choices) > 0 {
 					if choice, ok := choices[0].(map[string]any); ok {
-						delta = str(obj(choice, "delta"), "content")
-						nativeToolCall = nativeToolCall || hasNativeToolCalls(obj(choice, "delta"))
-						thinking = str(obj(choice, "delta"), "reasoning_content")
+						frame = obj(choice, "delta")
+						delta = str(frame, "content")
+						thinking = str(frame, "reasoning_content")
 						if thinking == "" {
 							thinking = str(obj(choice, "delta"), "reasoning")
 						}
@@ -964,6 +1080,15 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 						truncated = str(choice, "finish_reason") == "length"
 						finished = str(choice, "finish_reason") != ""
 					}
+				}
+			}
+			if hasNativeToolCalls(frame) {
+				nativeToolCall = true
+				if chatTools != nil {
+					if e := chatTools.add(frame); e != nil {
+						return nil, e
+					}
+					measurement.generationChunk(time.Now())
 				}
 			}
 			debug.reasoning(thinking)
@@ -1045,7 +1170,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		if result["error"] != nil {
 			return nil, providerStreamError(result)
 		}
-		q.server.observeLLMTokens(cfg, messages, wireSchema, result)
+		q.server.observeLLMTokens(cfg, messages, tokenSchema, result)
 		measurement.observe(result)
 		capture.finishReason = str(result, "done_reason")
 		message := obj(result, "message")
@@ -1058,6 +1183,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		thinking := str(message, "thinking")
 		nativeToolCall = hasNativeToolCalls(message)
+		if nativeToolCall && chatTools != nil {
+			if e := chatTools.add(message); e != nil {
+				return nil, e
+			}
+		}
 		if openai {
 			thinking = str(message, "reasoning_content")
 			if thinking == "" {
@@ -1091,6 +1221,29 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	capture.generationComplete = true
 	if nativeToolCall && chatPlannerSchema(schema) {
 		return nil, unexpectedPlannerToolCall()
+	}
+	if capture.finishReason == "content_filter" && chatTools != nil {
+		return nil, &llmFailure{message: "Провайдер остановил ответ модели", terminal: true}
+	}
+	if call.hasPublicChatText() {
+		content = llmPublicText(content, false)
+	}
+	if chatTools != nil && nativeChatToolMarkup(content, false) {
+		if len(chatTools.calls) == 0 || call.chatFinalOnly {
+			return nil, &llmFailure{message: "Модель вернула служебную разметку вызова. Вызов не запущен. Используй опубликованную функцию или ответь обычным текстом.", terminal: true, invalidNativeChatRound: true}
+		}
+		content = ""
+	}
+	if chatTools != nil && len(chatTools.calls) > 0 {
+		if call.chatFinalOnly {
+			return nil, &llmFailure{message: "В итоговом раунде модель попыталась вызвать инструмент. Вызов не запущен.", terminal: true, invalidNativeChatRound: true}
+		}
+		reply := chatTools.reply(content, references)
+		debug.append(string(workflowJSON(reply["calls"])))
+		return reply, nil
+	}
+	if chatTools != nil && capture.finishReason == "tool_calls" {
+		return nil, &llmFailure{message: "Провайдер завершил вызов инструментов без аргументов. Вызов не запущен. Передай обязательные аргументы или ответь обычным текстом.", terminal: true, invalidNativeChatRound: true}
 	}
 	if strings.TrimSpace(content) == "" {
 		return nil, &llmFailure{message: "Провайдер завершил запрос без текста ответа", providerError: true, terminal: true, reasoningOnly: reasoningChars > 0}
@@ -1190,6 +1343,8 @@ var llmInputVolatileKeys = []string{
 	"current_step", "phase", "execution_progress", "execution_timeline", "context_window", "automation_rules", "timezone", "now", "current_datetime",
 	// Per-pass fields of a document analysis follow the document itself.
 	"linked_objects", "focus", "validation_feedback", "remaining_read_turns", "resource_read_status",
+	// Keep the current planning question next to the decision, after source material.
+	"planning_question",
 }
 
 // Skill material shared by every document of a scan precedes the document, so
@@ -1208,6 +1363,49 @@ func llmInputKeyRank(key string) int {
 		}
 	}
 	return 0
+}
+
+func (call AnalysisRequest) hasPublicChatText() bool {
+	return call.Schema == "" && !call.chatSections && (chatPurpose(call.Purpose) || call.Purpose == "archive_answer")
+}
+
+// Some compatible providers put thinking delimiters in the text channel.
+// A bare closing marker terminates a reasoning prefix whose opening was omitted.
+func llmPublicText(text string, partial bool) string {
+	const open, close = "<think>", "</think>"
+	var visible strings.Builder
+	for {
+		start, end := strings.Index(text, open), strings.Index(text, close)
+		switch {
+		case end >= 0 && (start < 0 || end < start):
+			visible.Reset()
+			text = strings.TrimLeftFunc(text[end+len(close):], unicode.IsSpace)
+		case start >= 0:
+			visible.WriteString(text[:start])
+			if end < 0 {
+				return visible.String()
+			}
+			text = text[end+len(close):]
+		default:
+			if partial {
+				pending := 0
+				for _, marker := range []string{open, close} {
+					for n := min(len(text), len(marker)-1); n > pending; n-- {
+						if strings.HasSuffix(text, marker[:n]) {
+							pending = n
+							break
+						}
+					}
+				}
+				text = text[:len(text)-pending]
+			}
+			if visible.Len() == 0 {
+				return text
+			}
+			visible.WriteString(text)
+			return visible.String()
+		}
+	}
 }
 
 func parseLLMContent(content, schema string, resolvers ...func(M) (M, error)) (M, error) {
@@ -1346,12 +1544,6 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 		}
 		return receipt
 	}
-	if result, ok := q.rememberChatCommand(m); ok {
-		if emit != nil {
-			emit(str(result, "answer"))
-		}
-		return result
-	}
 	// Route user intent before retrieval: persistent configuration commands must
 	// never depend on archive relevance or wait for a large search context.
 	if q.chatWorkflowAllowed(m) {
@@ -1361,6 +1553,12 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 			}
 			return result
 		}
+	} else if result, ok := q.rememberChatCommand(m); ok {
+		// Legacy query endpoints retain the explicit note-saving command.
+		if emit != nil {
+			emit(str(result, "answer"))
+		}
+		return result
 	}
 	publish(chatUpdate{Stage: "archive", Message: "Проверяю сообщения, задачи и поручения в архиве"})
 	events, tasks := q.retrieveArchive(m)
@@ -1726,42 +1924,6 @@ func (s *Server) llmRoutes() {
 		return out
 	})
 	s.route("GET /api/v1/chat/requests/{id}", false, func(q *request) any { return q.chatRequestRead(q.get("chat_requests", q.id("id"))) })
-	s.route("POST /api/v1/chat/query", false, func(q *request) any { m := q.body(); validateChat(m); return q.archiveAnswer(m, nil) })
-	s.mux.HandleFunc("POST /api/v1/chat/stream", func(w http.ResponseWriter, r *http.Request) {
-		q := &request{Context: r.Context(), db: s.Pool, w: w, r: r, server: s}
-		started := false
-		send := func(m M) {
-			if !started {
-				w.Header().Set("Content-Type", "text/event-stream")
-				w.Header().Set("Cache-Control", "no-cache")
-				w.Header().Set("X-Accel-Buffering", "no")
-				started = true
-			}
-			data := must(json.Marshal(m))
-			_, e := fmt.Fprintf(w, "data: %s\n\n", data)
-			check(e)
-			check(http.NewResponseController(w).Flush())
-		}
-		defer func() {
-			if v := recover(); v != nil {
-				if !started {
-					status, detail := 500, "Internal server error"
-					if e, ok := v.(apiError); ok {
-						status, detail = e.Status, e.Detail
-					}
-					writeJSON(w, status, M{"detail": detail})
-				} else {
-					data, _ := json.Marshal(M{"type": "error", "message": "Не удалось получить ответ от LLM"})
-					fmt.Fprintf(w, "data: %s\n\n", data)
-				}
-			}
-		}()
-		m := q.body()
-		validateChat(m)
-		send(M{"type": "status", "message": "Ищу сообщения, задачи и договорённости"})
-		result := q.archiveAnswer(m, func(delta string) { send(M{"type": "answer_delta", "delta": delta, "references": []any{}}) })
-		send(M{"type": "complete", "references": result["references"]})
-	})
 }
 
 func jsonSize(v any) int { return len(must(json.Marshal(v))) }

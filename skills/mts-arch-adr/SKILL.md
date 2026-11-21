@@ -2,7 +2,12 @@
 name: mts-arch-adr
 description: "Создание, заполнение и доработка Architecture Decision Record (ADR) по шаблону МТС: YAML-метаданные, категории и reason-теги, контекст, сравнение вариантов, решение и последствия. Используй по запросу mts-arch-adr, ADR МТС или заполнения приложенного шаблона МТС. Не применяй к произвольному анализу архитектуры без запроса ADR."
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
+  secretary:
+    required_resources:
+      - assets/adr-template.md
+      - references/classification.md
+      - references/metadata.md
 ---
 
 # mts-arch-adr

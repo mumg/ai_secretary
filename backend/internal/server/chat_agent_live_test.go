@@ -87,3 +87,126 @@ func TestLiveArchiveQuestionUsesSemanticCandidates(t *testing.T) {
 		t.Fatal("archive answer missed the message found by meaning", answer)
 	}
 }
+
+// Exercise the planner at the point where the relevant contracts and inventory
+// are available. The user messages contain no hints about delegation.
+func TestLiveModelPlansScopedAgents(t *testing.T) {
+	s := livePreviewServer(t)
+	liveLLMWireTrace(t, s)
+	for _, tc := range []struct {
+		name, query string
+		tools       []string
+		facts       M
+	}{
+		{"deck", "Оформи материал в презентацию из десяти слайдов и покажи готовую презентацию.", []string{"office:create_presentation", "office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"material": "Этапы учебного проекта: цель, команда, требования, прототип, тестирование, пилот, обучение, запуск, поддержка, итоги."}},
+		{"single", "На первом слайде перенеси подпись в правый нижний угол и покажи результат.", []string{"office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"resource_id": "00000000-0000-4000-8000-000000000001", "slides_count": 10}},
+		{"products", "Собери техстек всех продуктов и укажи источники.", []string{"core.knowledge.list", "core.knowledge.read", "core.knowledge.extract"}, M{"inventory": []M{{"product": "Лазурь", "documents": []string{"Архитектура Лазури", "Эксплуатация Лазури"}}, {"product": "Янтарь", "documents": []string{"Платформа Янтаря", "Сервисы Янтаря"}}, {"product": "Гранит", "documents": []string{"Сервисы Гранита", "Хранилище Гранита"}}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policyJob(t, s, func(q *request) {
+				catalog := q.toolCatalog()
+				var tools []M
+				for _, id := range tc.tools {
+					tool := chatCatalogTool(catalog, id)
+					if tool == nil {
+						t.Fatal("missing contract", id)
+					}
+					tools = append(tools, chatToolSummary(tool))
+				}
+				input := M{"user_request": tc.query, "pipeline_phase": "planning", "planning_question": chatPlanningQuestion, "tools": tools, "context_preparation": []M{tc.facts}}
+				agent, original := M{}, M{"query": tc.query}
+				input["available_skills"] = q.chatSkillCandidates(original, tc.query, 8)
+				var decision M
+				for round := 0; round < 6; round++ {
+					input["active_skills"] = q.chatActiveSkills(agent)
+					input["skill_preparation"] = agent["skill_preparation"]
+					choice, err := q.analysisValue(AnalysisRequest{Purpose: "chat_program_plan", Schema: "ChatStepPlan", Reasoning: true, Prompt: chatPipelinePrompt("planning", input), Input: input})
+					if err != nil {
+						t.Fatal(err)
+					}
+					decision = choice
+					switch choice["action"] {
+					case "prepare_skills":
+						q.chatPrepareSkills(choice, agent, original)
+						continue
+					case "prepare_context":
+						q.chatPrepareContext(choice, agent, original)
+						input["context_preparation"] = append([]M{tc.facts}, workflowRecords(agent["context_preparation"])...)
+						continue
+					}
+					break
+				}
+				steps := workflowRecords(decision["execution_plan"])
+				t.Logf("Model decision: %s", workflowJSON(decision))
+				agents := 0
+				for _, step := range steps {
+					if agent := obj(step, "agent"); len(agent) > 0 {
+						agents++
+						for _, id := range stringsArray(agent["tool_ids"]) {
+							if chatCatalogTool(tools, id) == nil {
+								t.Errorf("unknown delegated tool %s", id)
+							}
+						}
+					}
+				}
+				if len(steps) == 0 || (tc.name == "deck" && agents != 10) || (tc.name == "single" && agents > 1) || (tc.name == "products" && agents == 0) {
+					t.Errorf("unexpected decomposition: %d steps, %d agents", len(steps), agents)
+				}
+			})
+		})
+	}
+}
+
+func TestLiveDelegatedModelUsesEvidence(t *testing.T) {
+	s := livePreviewServer(t)
+	liveLLMWireTrace(t, s)
+	policyJob(t, s, func(q *request) {
+		catalog := q.toolCatalog()
+		const inspect = "office:inspect_presentation_slide"
+		const read = "office:get_presentation_slide"
+		const write = "office:put_presentation_slide"
+		var tools []M
+		for _, id := range []string{inspect, read, write} {
+			tools = append(tools, chatCatalogTool(catalog, id))
+		}
+		resource := "00000000-0000-4000-8000-000000000001"
+		input := M{"goal": "Проверена геометрия элемента 2, замечания устранены или перечислены.", "assignment": "Проверить слайд 2", "briefing": "Только слайд 2 черновика " + resource, "tools": toolCatalogSummary(tools)}
+		evidence := []M{{"status": "COMPLETED", "tool_id": "office:create_presentation", "result": M{"resource_id": resource, "slides_count": 10, "status": "draft"}}}
+		for index, expected := range []string{inspect, read, write, inspect, ""} {
+			input["evidence"] = evidence
+			answer, err := q.analysisValue(AnalysisRequest{scopedAgent: true, Purpose: "chat_agent_plan", Schema: "ChatAgentPlan", Prompt: chatAgentPlanningPrompt, Input: input})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ops := stringsArray(answer["steps"])
+			t.Logf("Evidence checkpoint %d: %s", index, workflowJSON(answer))
+			if expected == "" {
+				if len(ops) != 0 || !boolean(answer, "complete") {
+					t.Fatal("successful verification should finish the assignment")
+				}
+				break
+			}
+			if len(ops) == 0 || ops[0] != expected {
+				t.Fatalf("next operation %v, expected %s", ops, expected)
+			}
+			result := M{"resource_id": resource, "slide_number": 2}
+			switch index {
+			case 0:
+				result["ok"], result["errors"] = false, []M{{"path": "/blocks/0", "message": "Text is outside the canvas"}}
+			case 1:
+				result["slide_revision"], result["slide"] = 1, M{"title": "Пилот", "blocks": []M{{"type": "text", "text": "Пилот", "box": []float64{14, 1, 3, 1}}}}
+			case 2:
+				result["inspection_required"] = true
+			case 3:
+				result["ok"], result["errors"] = true, []M{}
+			}
+			args := M{"resource_id": resource, "slide_number": 2}
+			if expected == write {
+				args["slide_revision"] = 1
+				args["slide"] = M{"title": "Пилот", "blocks": []M{{"type": "text", "text": "Пилот", "box": []float64{1, 1, 3, 1}}}}
+			}
+			evidence = append(evidence, M{"status": "COMPLETED", "tool_id": expected, "arguments": args, "result": result})
+			input["previous_plan"], input["previous_instruction"] = ops, answer["instruction"]
+		}
+	})
+}

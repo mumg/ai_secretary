@@ -171,8 +171,23 @@ func TestMemoryContextIncludesOnlyEffectiveScopedEntries(t *testing.T) {
 }
 func TestMemoryEditsAndForgettingReplaceSavedConversationContext(t *testing.T) {
 	s := testServer(t)
-	probe := memoryCaptureModel(t, s)
 	entry := memoryFixture(t, s, "Synthetic access rule", "CURRENT_ACCESS_COBALT_593", "ACTIVE", nil, nil)
+	var prompt M
+	chatWorkflowModel(t, s, func(input M) any {
+		prompt = input
+		observations := workflowRecords(input["observations"])
+		if len(observations) == 0 {
+			return M{"action": "call", "tool_id": "core.memory.search", "arguments": M{"query": "Synthetic access rule"}}
+		}
+		items := workflowRecords(obj(observations[len(observations)-1], "result")["items"])
+		if len(items) == 1 {
+			return str(items[0], "snippet")
+		}
+		if len(items) > 1 {
+			t.Error("obsolete memory was returned")
+		}
+		return "Правило отсутствует."
+	})
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 	send := func(query string) M {
 		t.Helper()
@@ -180,7 +195,12 @@ func TestMemoryEditsAndForgettingReplaceSavedConversationContext(t *testing.T) {
 		if !s.processChat(context.Background()) {
 			t.Fatal("chat request not processed")
 		}
-		return M(call(t, s, "GET", "/api/v1/chat/requests/"+str(r, "id"), nil, 200).(map[string]any))
+		pumpToolWorkflow(t, s, 20)
+		row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(r, "id"), nil, 200).(map[string]any))
+		if row["status"] != "COMPLETED" {
+			t.Fatal(row["status"], row["error"])
+		}
+		return row
 	}
 	first := send("Какое правило доступа действует?")
 	if !strings.Contains(str(first, "answer"), "CURRENT_ACCESS_COBALT_593") {
@@ -188,17 +208,14 @@ func TestMemoryEditsAndForgettingReplaceSavedConversationContext(t *testing.T) {
 	}
 	call(t, s, "PATCH", "/api/v1/memory/"+str(entry, "id"), M{"revision": 1, "content": "CURRENT_ACCESS_AMBER_827"}, 200)
 	second := send("Уточни действующее правило")
-	current := memoryLastAnswer(t, probe)
-	raw := string(must(json.Marshal(current)))
-	if !strings.Contains(str(second, "answer"), "CURRENT_ACCESS_AMBER_827") || strings.Contains(raw, "CURRENT_ACCESS_COBALT_593") || len(current["history"].([]any)) != 0 {
+	raw := string(workflowJSON(prompt))
+	if !strings.Contains(str(second, "answer"), "CURRENT_ACCESS_AMBER_827") || strings.Contains(raw, "CURRENT_ACCESS_COBALT_593") || len(workflowRecords(prompt["history"])) != 0 {
 		t.Fatal("edited memory reused obsolete conversation context")
 	}
 	call(t, s, "DELETE", "/api/v1/memory/"+str(entry, "id"), nil, 204)
-	send("Какое правило осталось?")
-	rows := probe.snapshot()
-	last := rows[len(rows)-1]
-	raw = string(must(json.Marshal(last)))
-	if strings.Contains(raw, "CURRENT_ACCESS_") || len(last["history"].([]any)) != 0 {
+	last := send("Какое правило осталось?")
+	raw = string(workflowJSON(prompt))
+	if last["answer"] != "Правило отсутствует." || strings.Contains(raw, "CURRENT_ACCESS_") || len(workflowRecords(prompt["history"])) != 0 {
 		t.Fatal("forgotten memory remained in the next model prompt")
 	}
 }

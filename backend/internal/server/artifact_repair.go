@@ -28,6 +28,18 @@ func artifactPipelineRecordFailure(state, failure M) {
 		state["phase"] = "repair"
 	}
 	delete(state, "child")
+	if semanticArtifact(state) {
+		// Earlier reasoning is retained in events, but its failed decisions must
+		// not become constraints on the next attempt.
+		delete(state, "analyses")
+		state["phase"] = "plan"
+		if failure["kind"] != "llm_response" {
+			state["inspection_review_pending"] = false
+		}
+		delete(state, "bound_step")
+		delete(state, "fallback_steps")
+		delete(state, "inspection_items")
+	}
 }
 
 func artifactPipelineFailureSummaries(state M) []M {
@@ -87,6 +99,7 @@ func (q *request) artifactPipelineWorkingUpdate(original, state, result M) {
 func (q *request) artifactPipelineRepair(original, state M) string {
 	doc := obj(state, "document")
 	input := M{"user_request": original["query"], "failure": state["failure"], "failures": artifactPipelineFailureSummaries(state), "previous_attempts": state["repair_attempts"], "repair_strategy": state["repair_strategy"], "current_step": artifactPipelineCurrent(state), "document": doc, "rendered": state["rendered"], "skills": q.chatActiveSkills(state), "resources": q.chatSkillResourceContext(state["skill_resource_refs"], q.chatActiveSkills(state))}
+	q.artifactPipelineEvidence(original, state, input)
 	if validUUID(str(doc, "id")) {
 		input["source"] = q.artifactLoad(original, doc)
 	}

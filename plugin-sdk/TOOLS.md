@@ -118,7 +118,9 @@ These processors have no source configuration. New processors declare
 installation, copies selected inputs into a call directory, and supplies their
 paths through `execution.workspace`. The plugin may read and write its own
 workspace and cache, including with streams. It cannot access other plugin
-directories or core storage. Sources, not processors, scan external folders.
+directories or core storage. The host-provided `execution.workspace.scopeDirectory`
+is shared by calls in the same chat session, MCP workspace, or root workflow.
+Sources, not processors, scan external folders.
 
 The host resolves explicit `file_id` arguments (including image blocks).
 `execution.workspace.input(id)` supplies metadata and a path to a private copy;

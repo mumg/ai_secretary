@@ -51,7 +51,7 @@ function unpackOffice(bytes,skipPresentationObjects=false) {
     total+=length;
     limit(!(flags&1)&&[0,8].includes(method)&&length<=16<<20&&total<=64<<20,'Unsafe ZIP expansion or encryption');
     limit(!name.startsWith('/')&&!name.includes('\\')&&!name.split('/').includes('..')&&!name.includes('\0')&&!names.has(name),'Unsafe ZIP path');
-    // Text extraction does not need PowerPoint's opaque OLE payloads. Check
+    // Text extraction does not need opaque OLE payloads. Check
     // their directory metadata, but never inflate or pass them to a parser.
     const ignore=skipPresentationObjects&&/^ppt\/embeddings\/[^/]+\.bin$/i.test(name);
     limit(!/vbaProject|activeX/i.test(name)&&(ignore||!/embeddings\//i.test(name)||/\.xlsx$/i.test(name)||name.endsWith('/')),'Embedded executable objects are unsupported');
@@ -102,7 +102,7 @@ function page(items,offset=0,limitCount=40) {
 }
 function docxBlocks(files) {
   const document=xml(files,'word/document.xml',true);
-  const body=document.find(n=>n['w:document'])?.['w:document'].find(n=>n['w:body'])?.['w:body'];limit(body,'Invalid Word document');
+  const body=document.find(n=>n['w:document'])?.['w:document'].find(n=>n['w:body'])?.['w:body'];limit(body,'Invalid DOCX document');
   const blocks=[];
   for(const node of body) {
     if(node['w:p']) {const p=node['w:p'];const properties=p.find(n=>n['w:pPr'])?.['w:pPr']||[];
@@ -198,7 +198,7 @@ export async function createDocx(spec,loadAsset) {
     } else if(b.type==='image') {
       const image=await imageData(b.file_id,loadAsset);
       children.push(new Paragraph({children:[new ImageRun({data:image.bytes,type:image.type,transformation:{width:number(b.width,400,10,1200),height:number(b.height,240,10,1200)},altText:{title:b.alt||'',description:b.alt||'',name:'Image'}})]}));
-    } else throw new ToolInputError('Unsupported Word block');
+    } else throw new ToolInputError('Unsupported DOCX block');
   }
   const doc=new Document({creator:'AI Secretary',title:spec.title||'',background:{color:t.background},styles:{default:{document:{run:{font:t.font,size:22,color:t.foreground},paragraph:{spacing:{after:160}}},heading1:{run:{font:t.font,color:t.accent,size:36,bold:true}},heading2:{run:{font:t.font,color:t.accent,size:28,bold:true}}}},sections:[{children}]});
   return Buffer.from(await Packer.toBuffer(doc));

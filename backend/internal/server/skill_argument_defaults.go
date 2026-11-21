@@ -22,6 +22,7 @@ func (q *request) chatSkillArgumentDefaults(pins []M, schema M, target M) bool {
 		}
 		codes := q.skillAssetIndex(str(pin, "id"))[str(pin, "id")]
 		resolved := skillResolveAssetCodes(workflowClone(defaults), codes).(M)
+		skillFilterDefaultsForSchema(resolved, schema)
 		candidate := workflowClone(target)
 		if !skillMergeDefaults(candidate, resolved, true) {
 			continue
@@ -38,6 +39,25 @@ func (q *request) chatSkillArgumentDefaults(pins []M, schema M, target M) bool {
 		changed = true
 	}
 	return changed
+}
+
+// A newer skill may declare optional settings an older tool does not know.
+// Retain supported defaults (for example fonts) instead of rejecting the whole
+// set. The merged candidate still goes through full schema validation below.
+func skillFilterDefaultsForSchema(defaults, schema M) {
+	properties := obj(schema, "properties")
+	for key, value := range defaults {
+		property, known := properties[key]
+		if !known && schema["additionalProperties"] == false && len(obj(schema, "patternProperties")) == 0 {
+			delete(defaults, key)
+			continue
+		}
+		if nested, ok := openAIStrictMap(value); ok && known {
+			child, _ := openAIStrictMap(property)
+			skillFilterDefaultsForSchema(nested, child)
+			defaults[key] = nested
+		}
+	}
 }
 
 // skillMergeDefaults fills missing fields; present values always win. At the

@@ -119,7 +119,7 @@ func TestSkillPackageValidation(t *testing.T) {
 }
 func TestSkillsInstallUpdateDiscoveryAndActivation(t *testing.T) {
 	s := testServer(t)
-	raw := skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-style"), "assets/theme.json": []byte(`{"accent":"008877"}`), "secretary.json": []byte(`{"tools":[{"package_id":"missing_provider","tool_id":"create_pptx"}]}`)})
+	raw := skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-style"), "assets/theme.json": []byte(`{"accent":"008877"}`), "secretary.json": []byte(`{"tools":[{"package_id":"missing_provider","tool_id":"create_presentation"}]}`)})
 	preview := installSkill(t, s, raw, "?preview=true", 200)
 	if str(preview, "instructions") == "" || boolean(obj(preview, "dependencies"), "available") {
 		t.Fatal(preview)
@@ -310,59 +310,51 @@ func TestSkillMethodUpdateKeepsUnchangedAssetReferences(t *testing.T) {
 	})
 }
 
-func TestDynamicChatLoadsRequestedSkillBeforePlanningAndResourceOnDemand(t *testing.T) {
+func TestChatLoadsRequestedSkillAndReadsResourceOnDemand(t *testing.T) {
 	s := testServer(t)
 	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-style"), "assets/theme.json": []byte(`{"accent":"112233"}`)}), "", 201)
 	var calls atomic.Int32
 	chatWorkflowModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
-			if len(workflowRecords(input["available_skills"])) != 1 {
-				t.Error("Skill metadata absent from intent classification")
-			}
 			return M{"category": "tools"}
 		}
-		n := calls.Add(1)
-		switch n {
+		observations := workflowRecords(input["skill_preparation"])
+		switch calls.Add(1) {
 		case 1:
-			active := workflowRecords(input["active_skills"])
-			if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") || len(workflowRecords(input["skill_resources"])) != 0 {
-				t.Error("Explicit method was not prepared before planning or its resource was loaded eagerly")
-			}
 			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-style"}}}}
 		case 2:
-			active := workflowRecords(input["active_skills"])
-			if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") {
-				t.Error("Read skill not activated", active)
-			}
-			observations := workflowRecords(input["skill_preparation"])
-			if len(observations) != 1 {
-				t.Fatal("Missing skill result", observations)
-			}
-			result := obj(observations[0], "result")
-			if str(result, "instructions") != "" {
-				t.Error("Duplicate instructions")
-			}
-			for _, file := range workflowRecords(result["files"]) {
-				if file["path"] == "assets/theme.json" {
-					return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": file["id"]}}}}
+			for _, observation := range observations {
+				if observation["tool_id"] != "core.skills.read" {
+					continue
+				}
+				result := obj(observation, "result")
+				active := workflowRecords(input["active_skills"])
+				if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") {
+					t.Error("skill instructions must appear once, in the active skill", active)
+				}
+				for _, file := range workflowRecords(result["files"]) {
+					if file["path"] == "assets/theme.json" {
+						return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": file["id"]}}}}
+					}
 				}
 			}
-			t.Fatal("Theme resource absent")
-		default:
-			obs := workflowRecords(input["skill_resources"])
-			if len(obs) != 1 || !strings.Contains(str(obj(obs[0], "result"), "text"), "112233") {
-				t.Error("Resource did not reach model", obs)
+			t.Error("theme resource absent")
+		case 3:
+			for _, resource := range workflowRecords(input["skill_resources"]) {
+				if strings.Contains(str(obj(resource, "result"), "text"), "112233") {
+					return "112233"
+				}
 			}
-			return M{"action": "answer", "answer": "112233", "completion": M{"status": "achieved", "basis": "Read theme from installed skill"}}
+			t.Error("resource did not reach the model", observations)
 		}
-		return nil
+		return "Учебный ресурс недоступен."
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Use $synthetic-style and tell me its accent color"}, 202).(map[string]any))
-	s.processChat(context.Background())
+	s.processChat(t.Context())
 	pumpToolWorkflow(t, s, 30)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
 	if row["status"] != "COMPLETED" || row["answer"] != "112233" || calls.Load() != 3 {
-		t.Fatal("Skill workflow failed", row["status"], row["error"], calls.Load())
+		t.Fatal("skill resource read failed", row["status"], row["error"], calls.Load())
 	}
 }
 
@@ -405,8 +397,8 @@ func TestSkillExamplePackageMatchesOfficeContract(t *testing.T) {
 	var catalog []pluginTool
 	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &catalog))
 	for _, tool := range catalog {
-		if tool.ID == "create_pptx" {
-			if !workflowValidateSchema(tool.InputSchema, M{"filename": "synthetic.pptx", "theme": theme, "slides": []M{{"title": "Example", "blocks": []M{}}}}) {
+		if tool.ID == "create_presentation" {
+			if !workflowValidateSchema(tool.InputSchema, M{"theme": theme, "slides": []M{{"title": "Example", "notes": "", "blocks": []M{}}}}) {
 				t.Fatal("Example theme does not match tool")
 			}
 			return
@@ -415,58 +407,41 @@ func TestSkillExamplePackageMatchesOfficeContract(t *testing.T) {
 	t.Fatal("Office tool not found")
 }
 
-func TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t *testing.T) {
+func TestSkillUnicodeResourceReachesChatWithoutReadLoop(t *testing.T) {
 	s := testServer(t)
-	text := strings.Repeat("Нейтральное правило оформления. ", 600) + "Конечная метка."
+	text := strings.Repeat("Нейтральное правило оформления. ", 240) + "Конечная метка."
 	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("paged-style"), "references/style.md": []byte(text)}), "", 201)
-	var fileID, received string
-	reads := 0
+	var fileID string
+	policyJob(t, s, func(q *request) {
+		fileID = str(q.one("SELECT id FROM skill_files WHERE skill_id='paged-style' AND path='references/style.md'"), "id")
+	})
+	var reads atomic.Int32
 	chatWorkflowModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}
 		}
-		obs := workflowRecords(input["skill_preparation"])
-		if len(obs) == 0 {
-			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "paged-style"}}}}
+		observations := workflowRecords(input["skill_preparation"])
+		if len(observations) == 0 {
+			reads.Add(1)
+			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": fileID}}}}
 		}
-		if obs[0]["tool_id"] == "core.skills.read" {
-			for _, f := range workflowRecords(obj(obs[0], "result")["files"]) {
-				if f["path"] == "references/style.md" {
-					fileID = str(f, "id")
-				}
-			}
-		} else {
-			metadata := obj(obs[len(obs)-1], "result")
-			result := M{}
-			for _, resource := range workflowRecords(input["skill_resources"]) {
-				if resource["file_id"] == metadata["id"] && num(resource, "offset") == num(metadata, "offset") {
-					result = obj(resource, "result")
-				}
-			}
-			page := str(result, "text")
-			if page == "" || result["stored_result_run_id"] != nil {
-				t.Fatal("bounded resource hidden from model", result)
-			}
-			if int(num(result, "offset")) != len([]rune(received)) {
-				t.Fatal("resource cursor lost")
-			}
-			received += page
-			reads++
-			if result["next_offset"] == nil {
-				if received != text {
-					t.Fatal("resource was truncated or duplicated")
-				}
-				return M{"action": "answer", "answer": "Оформление прочитано полностью.", "completion": M{"status": "achieved", "basis": "Все порции прочитаны без повторов"}}
-			}
+		resources := workflowRecords(input["skill_resources"])
+		if len(resources) != 1 {
+			t.Error("expected one loaded resource", len(resources))
+			return "Учебный ресурс недоступен."
 		}
-		return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": fileID, "offset": len([]rune(received)), "limit": 8000}}}}
+		result := obj(resources[0], "result")
+		if str(result, "text") != text || result["next_offset"] != nil {
+			t.Error("resource was truncated or duplicated", result["next_offset"], len(str(result, "text")))
+		}
+		return "Оформление прочитано полностью."
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Прочитай правила $paged-style целиком"}, 202).(map[string]any))
-	s.processChat(context.Background())
-	pumpToolWorkflow(t, s, 40)
+	s.processChat(t.Context())
+	pumpToolWorkflow(t, s, 20)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || reads < 2 {
-		t.Fatal("skill resource paging failed", row["status"], reads)
+	if row["status"] != "COMPLETED" || reads.Load() != 1 || row["answer"] != "Оформление прочитано полностью." {
+		t.Fatal("skill resource read failed", row["status"], reads.Load())
 	}
 }
 

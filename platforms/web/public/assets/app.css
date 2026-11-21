@@ -491,6 +491,25 @@ html[data-theme="light"] .toolbar select {
   display: flex;
   flex-direction: column;
 }
+.card-findbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.card-findbar[hidden] { display: none; }
+.card-findbar input { flex: 1; width: 0; min-width: 70px; }
+.card-findbar input[aria-invalid="true"] { border-color: var(--danger, #cf3333); }
+.card-find-count { flex: none; font-size: 12px; color: var(--muted); }
+.card-findbar button { flex: none; padding: 4px 8px; min-width: 30px; }
+::highlight(card-find) { background-color: #fff08a; color: #161616; }
+::highlight(card-find-active) { background-color: #ffb454; color: #161616; }
+.card-find-marks { position: fixed; inset: 0; pointer-events: none; z-index: 40; }
+.card-find-mark { position: fixed; background: #ffd83d70; }
+.card-find-mark.active { background: #ff9d3280; outline: 1px solid #b96c16; }
 .result-editor {
   display: flex;
   flex: 1;
@@ -881,6 +900,8 @@ td button {
 }
 .chat-plan-track {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 3px;
   align-items: center;
   flex: 0 1 auto;
   min-width: 0;
@@ -923,6 +944,9 @@ td button {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.chat-plan-step[data-kind="agent"] svg {
+  border-radius: 3px;
+}
 .chat-plan-step[data-state="done"] svg {
   --plan-color: var(--positive);
   background: var(--positive);
@@ -954,12 +978,45 @@ td button {
 }
 .chat-plan-compact {
   display: inline-flex;
+  max-width: 100%;
   flex: none;
   margin: 0;
 }
-.chat-plan-compact .chat-plan-step + .chat-plan-step::before {
-  flex-basis: 12px;
-  width: 12px;
+.chat-plan-rails {
+  --node-size: 16px;
+  --link-size: 12px;
+  --lane-height: 26px;
+  grid-area: tracks;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.chat-plan-lanes {
+  display: grid;
+  justify-items: start;
+  align-items: center;
+  grid-auto-rows: var(--lane-height);
+  width: max-content;
+  padding-inline: 4px;
+}
+.chat-plan-lanes .chat-plan-track { flex-wrap: nowrap; }
+.chat-plan-lanes .chat-plan-step + .chat-plan-step::before {
+  flex: none;
+  width: var(--link-size);
+}
+.chat-agent-plan {
+  position: relative;
+  display: flex;
+  margin-inline-start: calc(var(--agent-index) * (var(--node-size) + var(--link-size)));
+}
+.chat-agent-plan::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--node-size) / 2 - 1px);
+  bottom: 100%;
+  height: calc(var(--lane-height) - var(--node-size));
+  width: 2px;
+  background: var(--positive);
 }
 .chat-plan-count {
   flex: none;
@@ -1405,6 +1462,38 @@ dialog select {
 .chat-status-line > [role="status"] { display:flex;align-items:center;gap:12px;flex:1;min-width:0; }
 .chat-status-line .chat-work-state { margin:0;flex-wrap:nowrap;flex:none; }
 .chat-current-operation { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400; }
+.chat-status-line { container-type: inline-size; }
+.chat-status-line > .chat-tracking-status {
+  display: grid;
+  grid-template-columns: auto fit-content(65%) minmax(0, 1fr);
+  grid-template-areas: "state tracks operation";
+  gap: 0 8px;
+}
+.chat-status-line > .chat-tracking-status:has(.chat-agent-plan) {
+  grid-template-areas: "state tracks operation" ". tracks assignment";
+}
+.chat-tracking-status .chat-work-state { grid-area: state; }
+.chat-tracking-status .chat-current-operation { grid-area: operation; }
+.chat-agent-assignment {
+  grid-area: assignment;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-status-line:has(.chat-agent-plan) .chat-progress-details { align-self: start; }
+@container (max-width: 640px) {
+  .chat-status-line > .chat-tracking-status,
+  .chat-status-line > .chat-tracking-status:has(.chat-agent-plan) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "state" "tracks" "operation" "assignment";
+  }
+  .chat-status-line > .chat-tracking-status { flex-basis: 100%; }
+  .chat-agent-assignment, .chat-tracking-status .chat-current-operation {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .chat-status-icon { flex:none; }
 .chat-status-line .chat-elapsed { color:var(--muted); }
 .chat-status-line [data-chat-work-state="complete"] { color:var(--positive-text); }

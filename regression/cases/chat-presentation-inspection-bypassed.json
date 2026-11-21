@@ -1,22 +1,9 @@
 {
   "id": "chat-presentation-inspection-bypassed",
   "kind": "chat_presentation_inspection_bypassed",
-  "status": "implemented",
-  "condition": "A synthetic presentation request asks for a branded preview. The accepted plan requires a saved draft with the original slide content in notes, inspection and preview. The discovered tool contracts explicitly require inspect_pptx before preview_pptx or create_pptx. The draft contains two tables at 14 pt while theme.min_font_size is 18.",
-  "reported_behavior": "The planner requests inspect_pptx in continuation prose but actually calls create_pptx, which fails on the first table. It repeats the same unchanged context_id and revision twice, then attempts to replace a scalar font_size using core.chat_context.save with value=18 and is rejected because save requires an object. Every batch requests further planning without an achievement check; the execution cursor stays on tool discovery. All slide notes contain the same disclaimer rather than the source content promised by the accepted plan. No preview is produced and the chat pauses after stalled attempts.",
-  "expected_behavior": "Actual tool calls follow the inspected-revision requirement. The planner repairs both tables using core.chat_context.patch or inspect_pptx.context_patch, preserves the original slide content required by the accepted plan, and inspects the new revision before preview. A known failed call is not repeated unchanged. Continuation instructions refer to tools actually executed; fixed achievement checks run at meaningful completed checkpoints instead of deferring verification indefinitely. Preview completion is not claimed until images exist and are shown.",
-  "validation": "Pre-fix checks reproduced dispatch without inspection, unbounded continuation and unactionable scalar-save rejection. Fifty-nine server checks passed (45.708s) with a simulated LLM and plugin responses against real isolated PostgreSQL. All six selected registered cases passed (23.461s). All 27 Office preview/inspection tests passed (1.519s) using the real local rendering/inspection code without an LLM. No real-LLM validation is claimed; local installation is tracked in the update report.",
-  "checks": [
-    "TestChatInspectionRequiredBeforeRender",
-    "TestChatInspectionTracksRevisionAndResolvedData",
-    "TestChatInspectionRejectsNegativeAndForeignEvidence",
-    "TestChatBatchCannotDeferVerificationIndefinitely",
-    "TestChatBatchContinuationReachesRequiredCheckpoint",
-    "TestChatBatchCheckpointRequiresTheAcceptedExpectation",
-    "TestChatBatchVerifierSeesActualSavedNotes",
-    "TestChatScalarSavePointsToPatch",
-    "TestPluginInspectionContractIsValidated",
-    "TestOfficeInspectionDeclarationMatchesSchemas",
-    "plugins/office/presentation-preview.test.mjs: inspection page filter cannot approve errors on another slide"
-  ]
+  "status": "retired",
+  "condition": "A synthetic presentation request asks for a branded preview. The accepted plan requires a saved draft with the original slide content in notes, inspection and preview. The discovered tool contracts explicitly require inspect_presentation before preview_presentation or create_presentation. The draft contains two tables at 14 pt while theme.min_font_size is 18.",
+  "reported_behavior": "The planner requests inspect_presentation in continuation prose but actually calls create_presentation, which fails on the first table. It repeats the same unchanged context_id and revision twice, then attempts to replace a scalar font_size using core.chat_context.save with value=18 and is rejected because save requires an object. Every batch requests further planning without an achievement check; the execution cursor stays on tool discovery. All slide notes contain the same disclaimer rather than the source content promised by the accepted plan. No preview is produced and the chat pauses after stalled attempts.",
+  "expected_behavior": "Actual tool calls follow the inspected-revision requirement. The planner repairs both tables using core.chat_context.patch or inspect_presentation.context_patch, preserves the original slide content required by the accepted plan, and inspects the new revision before preview. A known failed call is not repeated unchanged. Continuation instructions refer to tools actually executed; fixed achievement checks run at meaningful completed checkpoints instead of deferring verification indefinitely. Preview completion is not claimed until images exist and are shown.",
+  "retired_reason": "Презентации редактируются через ресурс Office и замену слайда. Контракт проверки и предпросмотра покрывают mcp-agent-tool-contract-handoff и chat-harness-presentation-arguments."
 }

@@ -109,13 +109,14 @@ if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
   export TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:$port/precommit?sslmode=disable"
 fi
 
+go_timeout="${PRECOMMIT_GO_TIMEOUT:-30m}"
 for module in backend document-parser platforms/windows; do
   step "Go vet and race tests: $module"
-  (cd "$module" && go vet ./... && go test -race -timeout=30m ./...)
+  (cd "$module" && go vet ./... && go test -race -timeout="$go_timeout" ./...)
 done
 
 step 'Local reported processing regressions'
-(cd backend && go test -tags regression -race -timeout=30m ./internal/server -run '^TestReported' -count=1)
+(cd backend && go test -tags regression -race -timeout="$go_timeout" ./internal/server -run '^TestReported' -count=1)
 
 step 'Android unit tests'
 require java
