@@ -1,0 +1,18 @@
+services:
+  embedding:
+    image: improver-backend:${APP_VERSION:?Use platforms/docker/compose.sh}-embedding-rocm
+    build:
+      target: rocm
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${GPU_RENDER_GID:-107}"
+      - "${GPU_VIDEO_GID:-44}"
+    volumes:
+      - type: bind
+        source: ${ROCM_PATH:-/opt/rocm}
+        target: /opt/rocm
+        read_only: true
+        bind:
+          create_host_path: false

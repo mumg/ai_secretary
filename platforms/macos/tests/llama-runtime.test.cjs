@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { Engine, devices, variants, AccelerationMonitor, GPU_CHECK_INTERVAL } = require('../../../embedding-service/llama-runtime.cjs');
+const { Engine, devices, variants, available, AccelerationMonitor, GPU_CHECK_INTERVAL } = require('../../../embedding-service/llama-runtime.cjs');
 
 // The fixture is a real subprocess and can start slowly on a busy test host.
 const fixtureStartupTimeout = 20_000;
@@ -45,6 +45,24 @@ test('GPU discovery rejects software rendering and engine manifests cannot escap
   await fs.writeFile(path.join(root, 'engines.json'), JSON.stringify([{ backend: 'cpu', binary: '../outside' }]));
   await assert.rejects(variants(binary), /manifest/);
 });
+
+test('ROCm manifest probes the HIP executable and selects only its hardware devices',
+  { skip: process.platform === 'win32' }, async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'rocm-probe-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    await fs.copyFile(path.join(__dirname, '../../../embedding-service/engines-linux-rocm.json'), path.join(root, 'engines.json'));
+    const candidates = await variants(path.join(root, 'llama-server'));
+    assert.deepEqual(candidates.map(item => item.backend), ['rocm', 'vulkan', 'cpu']);
+    const [rocm] = candidates;
+    await fs.mkdir(path.dirname(rocm.binary));
+    await fs.writeFile(rocm.binary, `#!/bin/sh
+[ "$1" = "--list-devices" ] || exit 1
+echo 'Available devices:
+  ROCm0: Synthetic AMD GPU (4096 MiB, 3000 MiB free)
+  Vulkan0: Other backend (4096 MiB, 3000 MiB free)'
+`, { mode: 0o755 });
+    assert.deepEqual((await available(rocm)).map(device => device.id), ['ROCm0']);
+  });
 
 for (const mode of ['success', 'startup-failure', 'inference-failure', 'no-gpu']) {
   test(`engine placement and CPU fallback: ${mode}`, async t => {

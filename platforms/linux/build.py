@@ -104,6 +104,14 @@ def payload(version: str) -> Path:
         '--backend-web', target / 'web')
     shutil.copy2(ROOT / 'platforms/macos/ca.cnf', target / 'ca.cnf')
 
+    # Keep the CPU fallback compatible with the oldest supported desktop glibc.
+    embedding_image = f'ai-secretary-desktop-embedding:{version}'
+    run('docker', 'build', '--target', 'rocm', '--build-arg',
+        'CPU_BUILD_IMAGE=ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401',
+        '--build-arg', f'APP_VERSION={version}', '-f', ROOT / 'platforms/docker/embedding.Dockerfile',
+        '-t', embedding_image, ROOT)
+    copy_container(embedding_image, '/service', target / 'embedding')
+
     files = {}
     for file in sorted(target.rglob('*')):
         relative = str(file.relative_to(target))

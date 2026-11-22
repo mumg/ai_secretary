@@ -26,12 +26,16 @@ def bundle(root, out, payload, vendors, download, include_model=False):
     extract(vendors['embedding_engine'], engine)
     extract(vendors['embedding_cuda'], engine / 'cuda')
     extract(vendors['embedding_cuda_runtime'], engine / 'cuda')
+    extract(vendors['embedding_rocm'], engine / 'rocm')
+    if not (engine / 'rocm/ggml-hip.dll').is_file():
+        raise ValueError('Windows ROCm backend missing')
     extract(vendors['embedding_vulkan'], engine / 'vulkan')
-    for directory in [engine, engine / 'cuda', engine / 'vulkan']:
+    for directory in [engine, engine / 'cuda', engine / 'rocm', engine / 'vulkan']:
         if not (directory / 'llama-server.exe').exists():
             raise ValueError('Windows model engine missing')
     (engine / 'engines.json').write_text(json.dumps([
         {'backend': 'cuda', 'binary': 'cuda/llama-server.exe'},
+        {'backend': 'rocm', 'binary': 'rocm/llama-server.exe'},
         {'backend': 'vulkan', 'binary': 'vulkan/llama-server.exe'},
         {'backend': 'cpu', 'binary': 'llama-server.exe'},
     ]))
