@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { LinuxServices, unitQuote } = require('../linux-services.cjs');
 
 const connection = {
-  apiPort: 18000, parserPort: 18080, databasePort: 15432,
+  apiPort: 18000, parserPort: 18080, databasePort: 15432, embeddingPort: 18090,
   httpsPort: 18443, httpPort: 18081, publicHost: '',
 };
 
@@ -13,7 +13,7 @@ test('Linux user units run bundled components without secrets or elevated privil
     data: '/tmp/AI Secretary test', label: 'net.muratov.secretary.test' });
   services.runtime = '/tmp/AI Secretary test/runtime/0.1.0';
   services.libraryPath = `${services.runtime}/postgres/lib`;
-  for (const name of ['database', 'parser', 'api', 'worker', 'proxy']) {
+  for (const name of ['database', 'embedding', 'parser', 'api', 'worker', 'proxy']) {
     const unit = services.unit(name, connection);
     assert.match(unit, /WantedBy=default\.target/);
     assert.match(unit, /NoNewPrivileges=true/);

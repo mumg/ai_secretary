@@ -19,7 +19,7 @@ function project(event, fields = {}) {
   const safe = { event };
   for (const key of numbers) if (Number.isSafeInteger(fields[key])) safe[key] = fields[key];
   if (['embedding', 'generation'].includes(fields.task)) safe.task = fields.task;
-  if (['cpu', 'metal', 'cuda', 'vulkan'].includes(fields.backend)) safe.backend = fields.backend;
+  if (['cpu', 'metal', 'cuda', 'rocm', 'vulkan'].includes(fields.backend)) safe.backend = fields.backend;
   if (categories.has(fields.category)) safe.category = fields.category;
   if (['stdout', 'stderr'].includes(fields.stream)) safe.stream = fields.stream;
   if (['ENOENT', 'EACCES', 'EPERM', 'ENOMEM', 'ETIMEDOUT', 'EIO'].includes(fields.error_code)) safe.error_code = fields.error_code;
@@ -89,7 +89,7 @@ class LlamaLog {
         ['batch_limit', /(?:batch|ubatch|non.causal).{0,60}(?:exceed|small|large|must|fail|assert)/i],
         ['model_load_failed', /failed to (load|open).{0,40}(model|gguf)|invalid (model|gguf)/i],
         ['runtime_dependency_missing', /library not loaded|cannot open shared object file|error while loading shared libraries|DLL.{0,40}not found/i],
-        ['device_error', /(?:CUDA|Vulkan|Metal|ggml_backend).{0,80}(?:error|fail)/i],
+        ['device_error', /(?:CUDA|ROCm|HIP|Vulkan|Metal|ggml_backend).{0,80}(?:error|fail)/i],
         ['engine_error', /\berror\b|\bfatal\b|\bassert(?:ion)?\b/i],
         ['engine_warning', /\bwarn(?:ing)?\b/i],
       ]) if (pattern.test(text)) return this.record(event, source, event === 'engine_warning' ? 'WARN' : 'ERROR');

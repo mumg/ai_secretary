@@ -8,7 +8,7 @@ const { promisify } = require('node:util');
 const { once } = require('node:events');
 const execute = promisify(execFile);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const backends = new Set(['cpu', 'metal', 'cuda', 'vulkan']);
+const backends = new Set(['cpu', 'metal', 'cuda', 'rocm', 'vulkan']);
 const GPU_CHECK_INTERVAL = 30000;
 
 function failureCategory(status, message = '') {
@@ -67,15 +67,18 @@ async function variants(binary) {
     return { backend: item.backend, binary: path.join(directory, item.binary) };
   });
 }
-function environment(binary) {
-  const directory = path.dirname(binary);
+function environment(candidate) {
+  const directory = path.dirname(candidate.binary);
+  const libraries = [directory];
+  if (candidate.backend === 'rocm' && process.platform === 'linux') libraries.push('/opt/rocm/lib', '/opt/rocm/lib64');
+  if (process.env.LD_LIBRARY_PATH) libraries.push(process.env.LD_LIBRARY_PATH);
   return { ...process.env, PATH: directory + path.delimiter + (process.env.PATH || ''),
-    ...(process.platform === 'linux' ? { LD_LIBRARY_PATH: directory + (process.env.LD_LIBRARY_PATH ? ':' + process.env.LD_LIBRARY_PATH : '') } : {}) };
+    ...(process.platform === 'linux' ? { LD_LIBRARY_PATH: libraries.join(':') } : {}) };
 }
 async function available(candidate) {
   try {
     const { stdout } = await execute(candidate.binary, ['--list-devices'], {
-      env: environment(candidate.binary), timeout: 30000, maxBuffer: 512 * 1024, windowsHide: true,
+      env: environment(candidate), timeout: 30000, maxBuffer: 512 * 1024, windowsHide: true,
     });
     const prefix = candidate.backend === 'metal' ? 'mtl' : candidate.backend;
     return devices(stdout).filter(device => device.id.toLowerCase().startsWith(prefix));
@@ -180,7 +183,7 @@ class Engine {
     if (embedding) args.push('--embedding', '--pooling', 'mean', '--batch-size', '8192', '--ubatch-size', '8192');
     else args.push('--jinja', '--alias', settings.model, '--batch-size', '512', '--ubatch-size', '256');
     this.logEvent('process_starting', { pid: null, context_length: settings.context || (embedding ? 8192 : 16384), parallel: settings.parallel || 1 });
-    this.child = (this.options.spawn || spawn)(candidate.binary, args, { stdio: ['ignore', 'pipe', 'pipe'], env: environment(candidate.binary), windowsHide: true });
+    this.child = (this.options.spawn || spawn)(candidate.binary, args, { stdio: ['ignore', 'pipe', 'pipe'], env: environment(candidate), windowsHide: true });
     const child = this.child;
     for (const stream of ['stdout', 'stderr']) {
       const output = child[stream]; if (!output) continue;

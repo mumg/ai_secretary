@@ -39,6 +39,11 @@
     "url": "https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.1.tar.gz",
     "sha256": "a9094dfb85ccdde3cbb295f1086d4c71a20db1d26bf1d6c39f07a7d164033eb4"
   },
+  "embedding_rocm": {
+    "filename": "llama-b11609-bin-win-rocm-10.0-x64.zip",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11609/llama-b11609-bin-win-rocm-10.0-x64.zip",
+    "sha256": "f64ea8653a473a188ee2048c1de20b5231bf370ad08868d82bc863a0d0eb4243"
+  },
   "embedding_vulkan": {
     "filename": "llama-b11609-bin-win-vulkan-x64.zip",
     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11609/llama-b11609-bin-win-vulkan-x64.zip",

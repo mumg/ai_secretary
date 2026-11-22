@@ -1,4 +1,5 @@
-FROM debian:bookworm-slim AS engine-build
+ARG CPU_BUILD_IMAGE=debian:bookworm-slim
+FROM ${CPU_BUILD_IMAGE} AS engine-build
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake g++ make && rm -rf /var/lib/apt/lists/*
 ADD --checksum=sha256:d07ca001968d167743b97841298845bdabf86cc5a4e555f39e522e57b7ea0207 https://github.com/ggml-org/llama.cpp/archive/refs/tags/b11609.tar.gz /tmp/llama.tar.gz
 RUN mkdir /src && tar -xzf /tmp/llama.tar.gz -C /src --strip-components=1 \
@@ -44,5 +45,14 @@ RUN mkdir /cuda && tar -xzf /tmp/cuda.tar.gz -C /cuda --strip-components=1 \
 FROM runtime AS cuda
 COPY --from=cuda-build /cuda /service/engine/cuda/
 COPY embedding-service/engines-linux-cuda.json /service/engine/engines.json
+
+FROM debian:bookworm-slim AS rocm-build
+ADD --checksum=sha256:9808ad5256fea26c1fdc6222c066ca741582c471997a5fd16eca5aead1e97d25 https://github.com/ggml-org/llama.cpp/releases/download/b11609/llama-b11609-bin-ubuntu-rocm-10.0-x64.tar.gz /tmp/rocm.tar.gz
+RUN mkdir /rocm && tar -xzf /tmp/rocm.tar.gz -C /rocm --strip-components=1 \
+    && test -x /rocm/llama-server && test -s /rocm/libggml-hip.so
+
+FROM runtime AS rocm
+COPY --from=rocm-build /rocm /service/engine/rocm/
+COPY embedding-service/engines-linux-rocm.json /service/engine/engines.json
 
 FROM runtime AS final

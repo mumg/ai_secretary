@@ -19,7 +19,6 @@ class LinuxServices extends Services {
   constructor({ payload, configurationFile = '/etc/ai-secretary/secretary-config.json',
     data = path.join(dataHome(), 'ai-secretary'), label = 'net.muratov.secretary', progress = () => {} }) {
     super({ payload, configurationFile, data, label, progress });
-    this.bundledEmbedding = false;
     this.fastDatabaseShutdown = false;
     this.agents = path.join(configHome(), 'systemd/user');
   }
@@ -37,13 +36,14 @@ class LinuxServices extends Services {
     if (name === 'database') job.EnvironmentVariables = {
       LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', LD_LIBRARY_PATH: this.libraryPath,
     };
+    else if (name === 'embedding') delete job.EnvironmentVariables.LD_LIBRARY_PATH;
     else job.EnvironmentVariables.LD_LIBRARY_PATH = this.libraryPath;
     return job;
   }
   unit(name, c) {
     const job = this.definition(name, c);
     const dependencies = {
-      database: [], parser: [], api: ['database', 'parser'],
+      database: [], embedding: [], parser: [], api: ['database', 'parser'],
       worker: ['database', 'api'], proxy: ['api'],
     }[name].map(part => this.target(part));
     const environment = Object.entries(job.EnvironmentVariables)
