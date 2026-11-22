@@ -1,0 +1,5 @@
+[
+  {"backend": "rocm", "binary": "rocm/llama-server"},
+  {"backend": "vulkan", "binary": "vulkan/llama-server"},
+  {"backend": "cpu", "binary": "llama-server"}
+]

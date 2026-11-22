@@ -11,7 +11,7 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
 
 cleanup() {
-  for part in proxy worker api parser database; do
+  for part in proxy worker api parser embedding database; do
     systemctl --user disable --now "$label.$part.service" >/dev/null 2>&1 || true
     rm -f "$HOME/.config/systemd/user/$label.$part.service"
   done
@@ -46,7 +46,10 @@ state = json.loads((data / 'electron-smoke.json').read_text(encoding='utf8'))
 assert state['tabs'] == 9 and state['settings'] > 0 and state['pluginAuth']
 assert state['node'] == 'undefined' and state['require'] == 'undefined'
 assert (data / 'electron-app.png').stat().st_size > 1000
-port = json.loads((data / 'connection.json').read_text(encoding='utf8'))['apiPort']
+connection = json.loads((data / 'connection.json').read_text(encoding='utf8'))
+port = connection['apiPort']
+with urlopen(f"http://127.0.0.1:{connection['embeddingPort']}/live", timeout=10) as response:
+    assert response.status == 200
 for endpoint, expected in [('/health/live', {'status': 'ok', 'version': version}),
                            ('/health/ready', {'status': 'ready'})]:
     with urlopen(f'http://127.0.0.1:{port}{endpoint}', timeout=10) as response:
