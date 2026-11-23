@@ -104,7 +104,7 @@ func generationSchema(name string, user any) json.RawMessage {
 			return workflowJSON(toolObject(M{"arguments": args}, "arguments"))
 		}
 	}
-	if name == "ChatArtifactPlan" || name == "ChatLegacyArtifactPlan" {
+	if name == "ChatArtifactPlan" || name == "ChatFileArtifactPlan" {
 		var schema M
 		check(json.Unmarshal(llmWireSchemas[name], &schema))
 		var variants []M

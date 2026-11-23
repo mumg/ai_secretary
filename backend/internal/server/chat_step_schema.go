@@ -391,6 +391,11 @@ func chatStepGenerationSchema(base json.RawMessage, ids []string, input M, name 
 				status["enum"] = []string{"blocked"}
 			}
 		case "plan":
+			step := obj(obj(properties, "execution_plan"), "items")
+			required := stringsArray(step["required"])
+			if !slices.Contains(required, "agent") {
+				step["required"] = append(required, "agent")
+			}
 			if hasPlan {
 				required := stringsArray(branch["required"])
 				if !slices.Contains(required, "replan_reason") {

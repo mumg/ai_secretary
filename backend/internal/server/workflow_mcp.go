@@ -2,8 +2,16 @@ package server
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/mumg/ai_secretary/backend/internal/mcpclient"
 )
+
+func mcpSourceNotReachable(err error) bool {
+	var failure *mcpclient.Failure
+	return errors.As(err, &failure) && failure.NotReachable
+}
 
 func (q *request) mcpOperationComponent(op M) M {
 	for _, component := range q.mcpToolComponents() {
@@ -42,7 +50,7 @@ func (s *Server) dispatchMCPTools(ctx context.Context) bool {
 	if err != nil || !worked || step == nil {
 		return worked && err == nil
 	}
-	active, attempted := false, false
+	active, attempted, notReachable := false, false, false
 	var result map[string]any
 	executionCtx := ctx
 	if run["object_type"] == "chat" {
@@ -89,11 +97,13 @@ WHERE id=$1 AND lease_token=$2 AND state='WAITING_PLUGIN'`, step["id"], token)
 		}
 		session, connectErr := q.mcpSession(callCtx, source)
 		if connectErr != nil {
+			notReachable = mcpSourceNotReachable(connectErr)
 			panic(&sourceFailure{message: connectErr.Error()})
 		}
 		defer session.Close()
 		tools, listErr := session.Tools(callCtx)
 		if listErr != nil {
+			notReachable = mcpSourceNotReachable(listErr)
 			panic(&sourceFailure{message: listErr.Error()})
 		}
 		matched := false
@@ -151,9 +161,12 @@ WHERE id=$1 AND lease_token=$2 AND state='WAITING_PLUGIN'`, step["id"], token)
 			if cancelled {
 				state = "CANCELLED"
 			}
+			if notReachable && !attempted && !cancelled {
+				op["error_code"] = toolNotReachable
+			}
 			op["status"] = status
 			q.wfExec(`UPDATE wf_steps SET state=$2,operation=$3,error=$4,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1`, current["id"], state, workflowJSON(op), message)
-			q.wfHistory(run["id"], current["id"], str(current, "node_id"), "mcp_failed", M{"message": message, "outcome_unknown": attempted})
+			q.wfHistory(run["id"], current["id"], str(current, "node_id"), "mcp_failed", M{"message": message, "outcome_unknown": attempted, "error_code": op["error_code"]})
 		} else {
 			output := workflowClone(obj(current, "output"))
 			obj(output, "context")["tool_result"] = result

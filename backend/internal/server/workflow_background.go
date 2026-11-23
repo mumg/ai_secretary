@@ -104,6 +104,7 @@ func (q *request) workflowBackgroundNode(n workflowNode, env M) bool {
 	switch n.Type {
 	case "builtin.chat.save":
 		result := obj(c, "chat_answer")
+		q.chatSaveExecutionContext(original, c)
 		q.updateChatRequest(original["id"], M{"status": "COMPLETED", "answer": result["answer"], "references": result["references"], "error": nil, "next_attempt_at": nil, "completed_at": time.Now(), "context_valid": true})
 		live := &chatLiveWriter{server: q.server, ctx: q.Context, id: original["id"]}
 		live.publish(chatUpdate{Stage: "complete", Message: "Ответ готов", Answer: str(result, "answer")})

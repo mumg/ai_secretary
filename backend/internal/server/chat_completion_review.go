@@ -79,6 +79,9 @@ func (q *request) chatCompletionReview(original, current, agent, decision M, obs
 	if mode == "achieved" && chatHasFacetEvidence(observations) {
 		prompt += "\n" + chatFacetValueSetInstruction
 	}
+	if len(obj(agent, "source_availability")) > 0 {
+		prompt += "\nВ source_availability учтён фактический выбор пользователя. При without_fresh_data оцени результат по подтверждённым сохранённым данным и тому, ясно ли отмечена непроверенная актуальность недоступного источника."
+	}
 	prompt += "\n" + chatCompletionVerdictFormatInstruction
 	purpose := AnalysisPurpose("chat_tools")
 	if len(obj(agent, "execution_plan")) > 0 {
@@ -106,6 +109,7 @@ func (q *request) chatCompletionReview(original, current, agent, decision M, obs
 		"active_skills":          q.chatActiveSkills(agent),
 		"skill_resource_refs":    agent["skill_resource_refs"],
 		"context_preparation":    agent["context_preparation"],
+		"source_availability":    agent["source_availability"],
 		"user_review_answers":    chatUserReviewAnswers(agent),
 		"observations":           q.chatCompletionEvidence(observations),
 		"tool_catalog":           toolCatalogSummary(catalog),

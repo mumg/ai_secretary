@@ -144,3 +144,42 @@ func TestKnowledgeFindersBringResearchTool(t *testing.T) {
 		t.Fatal("Companion duplicated", again)
 	}
 }
+
+func TestChatPlanningToolsIncludesActiveSkillDependencies(t *testing.T) {
+	catalog := []M{
+		{"id": "core.skills.read"},
+		{"id": "drawio:inspect_drawio", "description": "Прочитать исходник"},
+		{"id": "drawio:export_png", "side_effects": true, "description": "Экспортировать изображение"},
+		{"id": "synthetic:unrelated"},
+		{"id": "synthetic:old"},
+	}
+	skills := []M{
+		{"status": "active", "tool_ids": []string{"drawio:inspect_drawio", "drawio:export_png", "drawio:inspect_drawio", "synthetic:missing"}},
+		{"status": "changed", "tool_ids": []string{"synthetic:old"}},
+	}
+	first := chatSessionTools(catalog, nil)
+	offered := chatPlanningTools(catalog, first, nil, skills)
+	if len(offered) != len(first)+2 {
+		t.Fatalf("expected exactly two available skill contracts in addition to the initial tools: %v", offered)
+	}
+	for _, id := range []string{"drawio:inspect_drawio", "drawio:export_png"} {
+		tool := chatCatalogTool(offered, id)
+		if tool == nil || chatToolSummary(tool)["description"] == "" {
+			t.Errorf("missing usable planning contract for %s", id)
+		}
+	}
+	if withoutSkill := chatPlanningTools(catalog, first, nil, nil); len(withoutSkill) != len(first) {
+		t.Fatal("the initial tool list must stay small without an active skill")
+	}
+}
+
+func TestChatFileInputsIncludesCurrentPreviewSource(t *testing.T) {
+	const current = "00000000-0000-4000-8000-000000000021"
+	const historical = "00000000-0000-4000-8000-000000000022"
+	preview := M{"current_source_file": M{"id": current, "filename": "exercise.drawio"},
+		"context_ref": M{"file_id": historical}}
+	files := chatFileInputs(nil, nil, preview, preview)
+	if len(files) != 1 || !slicesContainsFile(files, current) {
+		t.Fatalf("expected only the current editable source once, got %v", files)
+	}
+}

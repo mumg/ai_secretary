@@ -3631,6 +3631,10 @@
                   "outcome_unknown": {
                     "type": "boolean"
                   },
+                  "error_code": {
+                    "type": "string",
+                    "enum": ["not_reachable"]
+                  },
                   "result": {
                     "type": "object"
                   },

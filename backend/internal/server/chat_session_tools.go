@@ -171,9 +171,16 @@ SELECT state,error FROM wf_steps WHERE run_id IN (SELECT id FROM tree) AND state
 			result = public
 		}
 		result = q.toolTimeOutput(result)
+		notReachable := q.chatSourceFailure(runID, status, result)
+		if notReachable {
+			status = "FAILED"
+		}
 		observation := M{"run_id": runID, "tool_id": frame["tool_id"], "call_id": frame["call_id"],
 			"native_call": frame["native_call"], "name": frame["name"], "arguments": frame["arguments"], "status": status, "result": result,
 			"attempt_key": frame["attempt_key"]}
+		if notReachable {
+			observation["error_code"], observation["source_id"], observation["source_label"] = toolNotReachable, frame["source_id"], frame["source_label"]
+		}
 		observation["refreshes_reads"] = boolean(frame, "refreshes_reads") && chatSessionMadeProgress(observation)
 		if status == "UNKNOWN" {
 			observation["error"] = "Исход внешнего действия неизвестен. Проверь состояние чтением; не повторяй вызов."
@@ -189,7 +196,7 @@ SELECT state,error FROM wf_steps WHERE run_id IN (SELECT id FROM tree) AND state
 		observations = append(observations, observation)
 		q.chatStoreObservation(original, observation)
 		q.server.llmDebug.toolResult(original, observation)
-		q.chatActivity(original["id"], runID+":done", "result", str(frame, "name"), M{"state": status, "tool_id": frame["tool_id"], "result": result, "errors": issues})
+		q.chatActivity(original["id"], runID+":done", "result", str(frame, "name"), M{"state": status, "tool_id": frame["tool_id"], "result": result, "errors": issues, "error_code": observation["error_code"]})
 		live.publish(chatUpdate{Stage: "tool_result", Message: q.chatResultProgress(frame, result, status)})
 	}
 	if rejected {

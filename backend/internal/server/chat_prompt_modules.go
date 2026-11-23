@@ -145,5 +145,5 @@ func chatPlannerRules(input M) string {
 	if input != nil {
 		tool += "\n" + chatPromptRouting
 	}
-	return tool + "\n" + chatSkillPreparationPrompt + "\n" + chatContextPreparationPrompt + "\n" + chatSelectPromptLines(chatStepPrompt, input)
+	return tool + "\n" + chatSkillPreparationPrompt + "\n" + chatContextPreparationPrompt
 }

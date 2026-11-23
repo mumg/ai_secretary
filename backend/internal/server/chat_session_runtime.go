@@ -62,6 +62,12 @@ func (q *request) workflowSessionChat(env, step, run M) (string, []int) {
 		c["chat_answer"] = chatWorkflowReply(q.contactText("Выполнение остановлено. Завершённые действия сохранены.", "Execution stopped. Completed actions are retained.", "执行已停止，已完成的操作已保留。"))
 		return "COMPLETED", []int{0}
 	}
+	if waiting, stopped := q.chatAwaitSourceChoice(env, step, run, state, current, live); waiting {
+		return q.waitSessionChat(env, step, true)
+	} else if stopped {
+		c["chat_answer"] = chatWorkflowReply(q.contactText("Выполнение остановлено. Полученные материалы сохранены.", "Execution stopped. Retrieved materials are retained.", "执行已停止，已获取的资料已保留。"))
+		return "COMPLETED", []int{0}
+	}
 	revision := hash(current["user_updates"])
 	if previous := str(state, "updates_revision"); previous != "" && previous != revision {
 		state["retry_start_round"] = state["round"]
@@ -78,7 +84,7 @@ func (q *request) workflowSessionChat(env, step, run M) (string, []int) {
 	names, addresses := q.identity()
 	original["user_identity"] = M{"names": names, "addresses": addresses}
 	catalog := q.toolCatalog()
-	catalog = slices.DeleteFunc(catalog, func(tool M) bool { return tool["id"] == "core.workflow.save" })
+	catalog = slices.DeleteFunc(catalog, func(tool M) bool { return tool["id"] == "core.workflow.save" || chatSourceSkipped(state, tool) })
 	observations := workflowRecords(state["observations"])
 	draft := chatSessionUnshownDraft(catalog, observations)
 	resources := q.chatPriorToolResources(current)
@@ -173,6 +179,10 @@ func (q *request) workflowSessionChat(env, step, run M) (string, []int) {
 					prompt += "\nПользователь запросил графический показ. Закончи инспекцию и доступные правки текущего черновика, затем вызови его preview_tool_id из tool_resources. Текстовое описание не подтверждает показ."
 				}
 				live.publish(chatUpdate{Stage: "generating", Message: "Модель обрабатывает запрос"})
+			}
+			if len(obj(state, "source_availability")) > 0 {
+				input["source_availability"] = state["source_availability"]
+				prompt += "\n" + chatSourceAvailabilityPrompt
 			}
 			reply, err := q.analysisValue(AnalysisRequest{
 				Purpose: "chat_tools", Prompt: prompt, nativeChatTools: true, chatFinalOnly: final, Input: q.chatTimeInput(input),

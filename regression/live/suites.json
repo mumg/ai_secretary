@@ -7,6 +7,10 @@
     "tags": "live_llm",
     "run": "^TestLive(ModelPlansScopedAgents|DelegatedModelUsesEvidence)$"
   },
+  "planning-modes": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatPlanningModes$"
+  },
   "regressions": {
     "tags": "regression",
     "run": "^TestReportedProcessingRegressions$"

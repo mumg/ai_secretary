@@ -75,6 +75,39 @@ func chatExecutionPlanCurrent(state M) M {
 	return steps[i]
 }
 
+// Revisions may omit completed steps. Keep their receipts as evidence even
+// when those steps no longer appear in the active plan.
+func chatConfirmedSteps(agent M) []M {
+	plans := append([]M{}, workflowRecords(agent["execution_plan_history"])...)
+	plans = append(plans, obj(agent, "execution_plan"))
+	var confirmed []M
+	seen := stringSet{}
+	for _, plan := range plans {
+		titles := map[string]string{}
+		for _, step := range workflowRecords(plan["steps"]) {
+			titles[str(step, "id")] = str(step, "title")
+		}
+		for _, result := range workflowRecords(plan["completed"]) {
+			if result["verified"] == false {
+				continue
+			}
+			key := hash(result)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			receipt := pick(result, "step_id", "agent_runs")
+			receipt["title"] = titles[str(result, "step_id")]
+			receipt["result"] = bounded(str(result, "result"), 800)
+			if ref := obj(result, "artifact"); len(ref) > 0 {
+				receipt["artifact"] = pick(ref, "id", "revision", "file_id", "source_run_id")
+			}
+			confirmed = append(confirmed, receipt)
+		}
+	}
+	return confirmed
+}
+
 func chatExecutionPlanStepProblem(decision, state M) string {
 	step := chatExecutionPlanCurrent(state)
 	if step == nil {

@@ -28,7 +28,7 @@ func llmRecoveryTemplateControl(cfg M) bool {
 // thinking preference must not silently turn a bounded verdict into a new plan.
 func chatVerificationSchema(schema string) bool {
 	switch schema {
-	case "ChatGoalReview", "ChatBatchAchievementReview", "ChatCompletionReview", "ChatStepFinal":
+	case "ChatGoalReview", "ChatBatchAchievementReview", "ChatCompletionReview":
 		return true
 	}
 	return false

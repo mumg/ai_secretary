@@ -41,6 +41,32 @@ func chatSessionTools(catalog, observations []M, drafts ...M) []M {
 	return available
 }
 
+// Planning uses short contracts and may identify tools for future results.
+// Resolve discovered tools and active skill dependencies against today's catalog.
+func chatPlanningTools(catalog, available, discovered, skills []M) []M {
+	seen := stringSet{}
+	for _, tool := range available {
+		seen[str(tool, "id")] = true
+	}
+	add := func(id string) {
+		if tool := chatCatalogTool(catalog, id); tool != nil && !seen[id] {
+			available = append(available, tool)
+			seen[id] = true
+		}
+	}
+	for _, tool := range discovered {
+		add(str(tool, "id"))
+	}
+	for _, skill := range skills {
+		if skill["status"] == "active" {
+			for _, id := range stringsArray(skill["tool_ids"]) {
+				add(id)
+			}
+		}
+	}
+	return available
+}
+
 func chatSearchForTools(catalog []M, query string) M {
 	query = strings.TrimSpace(query)
 	var items []M
