@@ -455,6 +455,18 @@
     }
   },
   "communication_events": {
+    "manual_important": {
+      "nullable": true,
+      "type": "BOOLEAN",
+      "primary": false,
+      "server_default": false
+    },
+    "ai_important": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "server_default": true
+    },
     "id": {
       "nullable": false,
       "type": "CHAR(32)",
@@ -1021,6 +1033,18 @@
     }
   },
   "tasks": {
+    "manual_important": {
+      "nullable": true,
+      "type": "BOOLEAN",
+      "primary": false,
+      "server_default": false
+    },
+    "ai_important": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "server_default": true
+    },
     "id": {
       "nullable": false,
       "type": "CHAR(32)",
@@ -1261,6 +1285,18 @@
     }
   },
   "meeting_results": {
+    "manual_important": {
+      "nullable": true,
+      "type": "BOOLEAN",
+      "primary": false,
+      "server_default": false
+    },
+    "ai_important": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "server_default": true
+    },
     "id": {
       "nullable": false,
       "type": "CHAR(32)",
@@ -1447,6 +1483,18 @@
     }
   },
   "delegations": {
+    "manual_important": {
+      "nullable": true,
+      "type": "BOOLEAN",
+      "primary": false,
+      "server_default": false
+    },
+    "ai_important": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "server_default": true
+    },
     "id": {
       "nullable": false,
       "type": "CHAR(32)",

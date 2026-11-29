@@ -169,3 +169,105 @@ func TestThreadTopicsRebuildOnlyForRulesAndMessages(t *testing.T) {
 		t.Fatal("topic reanalysis created tasks", got)
 	}
 }
+
+func TestThreadTopicsSupersedesRunningMailSnapshot(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "synthetic_topics", "label": "Synthetic mail", "source_type": "imap", "enabled": false}, 201)
+	firstCall, release := make(chan struct{}), make(chan struct{})
+	var requests atomic.Int32
+	var lastMessageSeen atomic.Bool
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload M
+		check(json.NewDecoder(r.Body).Decode(&payload))
+		if requests.Add(1) == 1 {
+			close(firstCall)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if strings.Contains(string(workflowJSON(payload)), "Последнее учебное письмо.") {
+			lastMessageSeen.Store(true)
+		}
+		result := M{"overview": "Учебная сводка переписки", "topics": []M{}, "changes": []M{}}
+		writeJSON(w, 200, M{"message": M{"content": string(workflowJSON(result))}})
+	}))
+	defer model.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": model.URL, "model": "synthetic-mail-topics"}}}, 200)
+	start := time.Now().UTC().Add(-time.Hour)
+	add := func(id, text string, minute int) {
+		policyJob(t, s, func(q *request) {
+			event := q.createEvent(M{"source_id": "synthetic_topics", "source_type": "imap", "external_id": id,
+				"thread_external_id": "synthetic-thread", "event_type": "email", "direction": "INCOMING",
+				"subject": "Учебная переписка", "author": "synthetic@example.test", "body": text,
+				"content_hash": id, "occurred_at": start.Add(time.Duration(minute) * time.Minute), "analysis_state": "COMPLETED"})
+			q.rebuildThread(event, M{})
+		})
+	}
+	add("message-one", "Первое учебное письмо.", 1)
+	add("message-two", "Второе учебное письмо.", 2)
+	add("message-three", "Третье учебное письмо.", 3)
+	finished := make(chan bool, 1)
+	go func() { finished <- s.processThreadTopics(ctx) }()
+	select {
+	case <-firstCall:
+	case <-ctx.Done():
+		t.Fatal("first snapshot did not reach the model")
+	}
+	add("message-four", "Последнее учебное письмо.", 4)
+	// A long model call has exceeded the old reclaim threshold on the thread.
+	policyJob(t, s, func(q *request) {
+		q.exec("UPDATE conversation_threads SET updated_at=now()-interval '31 minutes' WHERE thread_external_id='synthetic-thread'")
+	})
+	var duplicate bool
+	policyJob(t, s, func(q *request) {
+		duplicate = len(q.rows(threadTopicsClaimSQL)) != 0
+	})
+	close(release)
+	select {
+	case <-finished:
+	case <-ctx.Done():
+		t.Fatal("first snapshot did not settle")
+	}
+	if duplicate {
+		t.Fatal("second snapshot was claimed while the previous workflow was still computing")
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("obsolete snapshot analyzed additional batches: %d requests", requests.Load())
+	}
+	if !s.processThreadTopics(ctx) {
+		t.Fatal("new snapshot was not scheduled after retiring the old workflow")
+	}
+	policyJob(t, s, func(q *request) {
+		rows := q.wfRows("SELECT state FROM wf_runs WHERE object_type='thread_topics' ORDER BY created_at,id")
+		if len(rows) != 2 || rows[0]["state"] != "CANCELLED" || rows[1]["state"] != "COMPLETED" {
+			t.Fatalf("expected obsolete and current workflows, got %v", rows)
+		}
+		thread := q.one("SELECT topic_summary_status,topic_summary_event_count FROM conversation_threads WHERE thread_external_id='synthetic-thread'")
+		if thread["topic_summary_status"] != "READY" || num(thread, "topic_summary_event_count") != 4 || !lastMessageSeen.Load() {
+			t.Fatal("latest thread summary was not saved", thread)
+		}
+	})
+	// A workflow left over from an earlier version can become runnable after
+	// the new summary is already saved. It must not change that summary.
+	var obsolete string
+	policyJob(t, s, func(q *request) {
+		thread := q.one("SELECT * FROM conversation_threads WHERE thread_external_id='synthetic-thread'")
+		thread["topic_summary_target_count"] = 3
+		obsolete = q.workflowStartBackground("thread_topics.requested", "thread_topics", str(thread, "id"), thread)
+	})
+	priorRequests := requests.Load()
+	s.drainWorkflow(ctx, obsolete)
+	policyJob(t, s, func(q *request) {
+		if q.wfOne("SELECT state FROM wf_runs WHERE id=$1", obsolete)["state"] != "CANCELLED" || requests.Load() != priorRequests {
+			t.Fatal("persisted obsolete workflow reached the model")
+		}
+		thread := q.one("SELECT topic_summary_status,topic_summary_event_count FROM conversation_threads WHERE thread_external_id='synthetic-thread'")
+		if thread["topic_summary_status"] != "READY" || num(thread, "topic_summary_event_count") != 4 {
+			t.Fatal("obsolete workflow invalidated the current summary", thread)
+		}
+	})
+}

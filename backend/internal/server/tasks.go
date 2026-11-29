@@ -37,6 +37,7 @@ func (q *request) normalizeDue(v any) any {
 	return must(domain.NormalizeDue(*due, loc, str(cal, "country"), stringsArray(cal["working_dates"]), stringsArray(cal["non_working_dates"])))
 }
 func (q *request) taskRead(task M) M {
+	task["important"] = objectImportant(task)
 	task["source_messages"] = q.conversationActionSources("task", task["id"])
 	task["reminders"] = []M{}
 	for _, r := range q.rows("SELECT * FROM reminders WHERE task_id=$1 ORDER BY remind_at,id", task["id"]) {
@@ -296,6 +297,9 @@ func (s *Server) taskRoutes() {
 	s.route("GET /api/v1/events/{id}", false, func(q *request) any {
 		event := q.get("communication_events", q.id("id"))
 		read := project("EventRead", event)
+		if event["event_type"] == "email" {
+			read["important"] = objectImportant(event)
+		}
 		read["external_context"] = q.externalContextRead(event["id"])
 		read["context_summary"] = str(obj(event, "analysis_result"), "summary")
 		return read

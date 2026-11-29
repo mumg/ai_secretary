@@ -489,7 +489,7 @@ func (q *request) chatContextIndex(original M) []M {
 	out := []M{}
 	size := 0
 	for _, item := range workflowRecords(q.chatContextList(str(row, "session_id"), "", 0)["items"]) {
-		if item["kind"] == chatDecisionMemoryKind || item["kind"] == chatArtifactKind {
+		if item["kind"] == chatDecisionMemoryKind || item["kind"] == chatArtifactKind || item["kind"] == chatExecutionContextKind {
 			continue
 		}
 		overview := obj(item, "overview")

@@ -34,6 +34,8 @@ func (q *request) artifactPipelineEvidence(original, state, input M) {
 	input["context_preparation"] = q.toolModelObservations(workflowRecords(state["context_preparation"]))
 	input["user_updates"] = original["user_updates"]
 	input["history"] = chatHistoryContext(original["history"])
+	input["conversation_execution"] = q.chatExecutionContext(original)
+	input["files"] = q.chatSessionSavedFiles(original)
 }
 
 func artifactTextMedia(doc M) bool {

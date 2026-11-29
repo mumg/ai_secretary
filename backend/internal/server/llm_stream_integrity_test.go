@@ -40,7 +40,7 @@ func TestLLMLongSingleResponseCycle(t *testing.T) {
 
 func TestLLMVerificationDisablesThinking(t *testing.T) {
 	q := &request{server: &Server{}}
-	for _, schema := range []string{"ChatGoalReview", "ChatBatchAchievementReview", "ChatCompletionReview", "ChatStepFinal"} {
+	for _, schema := range []string{"ChatGoalReview", "ChatBatchAchievementReview", "ChatCompletionReview"} {
 		t.Run(schema, func(t *testing.T) {
 			original := M{"thinking": 1, "provider": "openai_compatible", "model": "synthetic-model"}
 			effective := q.llmThinkingConfig(AnalysisRequest{Schema: schema, Reasoning: true}, original)

@@ -1,0 +1,10 @@
+{
+  "id": "chat-vllm-agent-plan-continuation",
+  "kind": "chat_vllm_agent_plan_continuation",
+  "status": "implemented",
+  "initial_condition": "Пользователь просит оформить учебную презентацию из десяти слайдов. Активная методика загружена. Инструменты позволяют проверять и исправлять каждый слайд независимо. Разбор выполняет Qwen через vLLM с отключёнными рассуждениями.",
+  "reported_behavior": "Предметный план содержит десять проверок без делегирования. После подтверждения черновика стадия оценки предписывает новый план, хотя оставшиеся шаги уже приняты. Новый план дублирует их.",
+  "expected_behavior": "Модель самостоятельно назначает ограниченные задания для независимых циклов проверки и правки. После подтверждения черновика модель может продолжить принятый план. Новый план нужен, только если факты требуют изменить оставшуюся работу.",
+  "automated_checks": ["TestChatContinuationActionRequiresVerifiedBatchAndNextStep", "TestChatAgentUsesBoundArgumentsFromConfirmedStep"],
+  "automated_live_check": "TestLiveChatContinuesTenSlidePlanWithBoundInputs"
+}

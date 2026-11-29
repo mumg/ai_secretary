@@ -58,6 +58,9 @@ func chatWalkReferences(value any, key string, replace func(string, string) (str
 			if k == "value" && str(x, "path") != "" {
 				field = str(x, "path")[strings.LastIndex(str(x, "path"), "/")+1:]
 			}
+			if k == "value" && key == "argument_bindings" {
+				field = str(x, "argument")
+			}
 			item, err := chatWalkReferences(v, field, replace)
 			if err != nil {
 				return nil, err

@@ -1,7 +1,7 @@
 # Repository tools, version 1
 
-Behavior: [repository access](../requirements/repository-tools.md),
-[skill catalogs](../requirements/skill-catalogs.md).
+Behavior: [repository access](../requirements/integrations/repository-tools.md),
+[skill catalogs](../requirements/skills/skill-catalogs.md).
 
 Providers declare two ordinary read-only, idempotent tools with the existing
 `workflow.execute` permission. Their input schemas carry this annotation:

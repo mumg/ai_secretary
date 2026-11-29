@@ -14,7 +14,12 @@ import (
 )
 
 func openAICompatible(provider string) bool {
-	return provider == "openai" || provider == "lmstudio" || provider == "openai_compatible" || builtinLLMProvider(provider)
+	switch provider {
+	case "vllm", "llama_cpp_external", "openai", "lmstudio", "openai_compatible":
+		return true
+	default:
+		return builtinLLMProvider(provider)
+	}
 }
 
 // Preserve an explicitly versioned API prefix (for example /api/paas/v4).
@@ -43,10 +48,10 @@ func modelListURL(provider, base string) (string, error) {
 	}
 	u.Path = strings.TrimRight(u.Path, "/")
 	u.RawPath = ""
-	switch provider {
-	case "ollama":
-		u.Path += "/api/tags"
-	case "openai", "lmstudio", "openai_compatible", "llama_cpp", "fastflowlm":
+	switch {
+	case provider == "ollama":
+		u.Path = ollamaBaseURL(u.Path) + "/api/tags"
+	case openAICompatible(provider):
 		u.Path = openAIBaseURL(u.Path)
 		u.Path += "/models"
 	default:

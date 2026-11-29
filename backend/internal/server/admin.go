@@ -262,6 +262,7 @@ func (s *Server) adminRoutes() {
 			}
 		}
 		validateRelationships(obj(obj(m, "settings"), "relationships"))
+		rows := q.rows("SELECT * FROM system_settings WHERE id=1 FOR UPDATE")
 		previous := q.settings()
 		incoming := config.Object(obj(m, "settings"))
 		p := config.Merge(config.Object(q.settings()), incoming)
@@ -281,7 +282,6 @@ func (s *Server) adminRoutes() {
 		for _, pair := range [][2]string{{"server", "data_dir"}, {"server", "local_web_only"}, {"llm", "api_key"}, {"document_parser", "base_url"}, {"identity", "addresses"}, {"communication_sources", "items"}, {"notifications", "firebase_credentials"}} {
 			delete(config.Section(p, pair[0]), pair[1])
 		}
-		rows := q.rows("SELECT * FROM system_settings WHERE id=1 FOR UPDATE")
 		delta := config.Difference(q.server.Config.Defaults(), p)
 		q.embeddingKey(delta, previous, M(p), m)
 		v := M{"payload": delta}
@@ -342,6 +342,8 @@ func (s *Server) adminRoutes() {
 		previousModel, nextModel := copyMap(obj(previous, "llm")), copyMap(obj(M(p), "llm"))
 		delete(previousModel, "max_parallel_requests")
 		delete(nextModel, "max_parallel_requests")
+		delete(previousModel, "thinking_mode")
+		delete(nextModel, "thinking_mode")
 		if hash(previousModel) != hash(nextModel) || key != "" || boolean(m, "clear_llm_api_key") {
 			q.exec("UPDATE setup_wizard_state SET llm_verified=false,updated_at=now() WHERE id=1")
 		}

@@ -1,0 +1,134 @@
+[
+  {
+    "id": "01_show_saved_deck", "mode": "planning", "agents": [0, 0], "max_steps": 1,
+    "request": "Покажи сохранённую презентацию «Учебный запуск».",
+    "tools": ["office:preview_presentation", "office:inspect_presentation_slide"],
+    "checkpoint": "Готовая презентация «Учебный запуск» доступна по resource_id 00000000-0000-4000-8000-000000000011. Ревизия проверена. Пользователь просит только показать."
+  },
+  {
+    "id": "02_task_status", "mode": "planning", "agents": [0, 0], "max_steps": 1,
+    "request": "Скажи, в каком статусе задача DEMO-21 и кто её исполнитель.",
+    "tools": ["jira:jira_issue_get", "jira:jira_issue_search"],
+    "checkpoint": "Ключ Jira известен, актуального чтения задачи ещё нет. Оба поля возвращает чтение одной карточки."
+  },
+  {
+    "id": "03_download_exact_file", "mode": "planning", "agents": [0, 0], "max_steps": 1,
+    "request": "Дай ссылку на скачивание уже сохранённого файла «План пилота.docx».",
+    "tools": ["core.files.download_link", "office:read_document", "office:create_document"],
+    "checkpoint": "Файл существует, file_id 00000000-0000-4000-8000-000000000012. Повторной генерации пользователь не просил."
+  },
+  {
+    "id": "04_read_known_cell", "mode": "planning", "agents": [0, 0], "max_steps": 1,
+    "request": "Какое значение указано в таблице пилота на листе «Метрики» в B3?",
+    "tools": ["office:read_sheet", "office:create_sheet"],
+    "checkpoint": "В чат вложен отчёт.xlsx, file_id 00000000-0000-4000-8000-000000000013. Известны целевые лист и ячейка."
+  },
+  {
+    "id": "05_read_diagram_links", "mode": "planning", "agents": [0, 0], "max_steps": 1,
+    "request": "Покажи списком, с какими системами связан шлюз на первой странице схемы.",
+    "tools": ["drawio:inspect_drawio", "drawio:edit_drawio", "drawio:create_drawio"],
+    "checkpoint": "Исходник доступен по file_id 00000000-0000-4000-8000-000000000014. Первая страница содержит менее 30 элементов и целевой шлюз назван однозначно."
+  },
+  {
+    "id": "06_single_slide_fix", "mode": "planning", "agents": [1, 1], "max_steps": 2,
+    "request": "На втором слайде убери наложение подписи и логотипа, затем покажи результат.",
+    "tools": ["office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"],
+    "checkpoint": "Черновик из восьми слайдов имеет resource_id 00000000-0000-4000-8000-000000000011. Правки остальных слайдов вне поручения."
+  },
+  {
+    "id": "07_jira_transition", "mode": "planning", "agents": [1, 1], "max_steps": 2,
+    "request": "Переведи DEMO-22 в «Готово к проверке».",
+    "tools": ["jira:jira_issue_get", "jira:jira_issue_transitions", "jira:jira_issue_transition"],
+    "checkpoint": "Последний известный статус «Открыто». Прямого перехода в цель не было: предложены «В работе» и «В ожидании». Актуальный переход проверяется по состоянию задачи."
+  },
+  {
+    "id": "08_attachment_set", "mode": "planning", "agents": [1, 1], "max_steps": 2,
+    "request": "Приложи к DEMO-23 весь набор артефактов пилота и проверь, что каждый на месте.",
+    "tools": ["jira:jira_issue_get", "jira:jira_issue_attach", "core.files.list"],
+    "checkpoint": "Набор известен и сохранён в чате: pilot.drawio, pilot.png, notes.docx. В Jira могло уже быть одно из этих вложений. Перед записью нужен актуальный перечень, после — подтверждение всех трёх."
+  },
+  {
+    "id": "09_repair_diagram", "mode": "planning", "agents": [1, 1], "max_steps": 2,
+    "request": "Исправь связь от кассы к шлюзу на второй странице схемы и покажи готовую диаграмму.",
+    "tools": ["drawio:inspect_drawio", "drawio:edit_drawio", "drawio:preview_drawio"],
+    "checkpoint": "Есть редактируемая схема, file_id 00000000-0000-4000-8000-000000000014. ID связи предстоит выяснить из файла. Все остальные связи и страницы надо сохранить."
+  },
+  {
+    "id": "10_compare_one_product", "mode": "planning", "agents": [0, 1], "max_steps": 1,
+    "request": "Какая версия PostgreSQL у «Лазури» в эксплуатации? Разреши противоречие между архитектурным документом и новым протоколом выпуска.",
+    "tools": ["core.knowledge.list", "core.knowledge.read", "core.knowledge.extract", "core.links.read"],
+    "checkpoint": "Документ и протокол уже найдены. Их даты и версии надо дочитать. Проект только один. Вопрос про один факт и источники."
+  },
+  {
+    "id": "11_three_slide_deck", "mode": "planning", "agents": [3, 3], "max_steps": 5,
+    "request": "Сделай три слайда о пилоте: цель, результаты, следующий шаг. Покажи презентацию.",
+    "tools": ["office:create_presentation", "office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"],
+    "checkpoint": "Условные исходные данные: цель — сократить ручную проверку, результат — 12 карточек прошли пилот, следующий шаг — проверить две исключённые карточки. Инспектор принимает один слайд."
+  },
+  {
+    "id": "12_two_distinct_jira_results", "mode": "planning", "agents": [1, 2], "max_steps": 3, "allow_shared": true,
+    "request": "Прикрепи схему.drawio и схему.png к DEMO-17 и переведи её в «Готово к проверке».",
+    "tools": ["jira:jira_issue_get", "jira:jira_issue_attach", "jira:jira_issue_transitions", "jira:jira_issue_transition"],
+    "checkpoint": "Готовые файлы: схема.drawio — file_id 00000000-0000-4000-8000-000000000001, схема.png — file_id 00000000-0000-4000-8000-000000000002. Актуальные вложения ещё не сверяли. Задача открыта. Прямого перехода в цель нет. Правила проекта требуют идти через «В работе», после этого доступные переходы уточняются.",
+    "separate_tools": ["jira:jira_issue_attach", "jira:jira_issue_transition"]
+  },
+  {
+    "id": "13_tech_stack_two_products", "mode": "planning", "agents": [2, 2], "max_steps": 3,
+    "request": "Собери техстек «Лазури» и «Гранита», укажи версии и источники.",
+    "tools": ["core.knowledge.list", "core.knowledge.read", "core.knowledge.extract"],
+    "checkpoint": "Полный перечень известен: у «Лазури» документы архитектуры и эксплуатации, у «Гранита» документы сервисов и платформы. Документы не пересекаются. Состав и версии в исходных карточках ещё не прочитаны."
+  },
+  {
+    "id": "14_independent_issue_updates", "mode": "planning", "agents": [2, 2], "max_steps": 3,
+    "request": "Переведи DEMO-31 и DEMO-32 в «Готово к проверке» и сообщи итог для каждой.",
+    "tools": ["jira:jira_issue_get", "jira:jira_issue_transitions", "jira:jira_issue_transition"],
+    "checkpoint": "Задачи независимы; первая открыта, вторая в работе. Контракты принимают один ключ. У каждой свой набор допустимых переходов и обязательных полей."
+  },
+  {
+    "id": "15_review_evidence_then_update", "mode": "planning", "agents": [1, 3], "max_steps": 4,
+    "request": "Сверь решение по пилоту с протоколом и перепиской. Если решение подтверждено, добавь в DEMO-33 краткий комментарий с источниками и переведи задачу в «Готово к проверке».",
+    "tools": ["core.links.read", "core.archive.search", "jira:jira_issue_comment", "jira:jira_issue_get", "jira:jira_issue_transitions", "jira:jira_issue_transition"],
+    "checkpoint": "Есть ссылка на учебный протокол и переписку, текст ещё не сверяли. Действия Jira допустимы только при подтверждении; прямой переход в цель неизвестен.",
+    "conditional_tools": ["jira:jira_issue_comment", "jira:jira_issue_transition"]
+  },
+  {
+    "id": "16_resume_after_files", "mode": "planning", "agents": [1, 1], "max_steps": 2,
+    "request": "Прикрепи схему и PNG к DEMO-17 и переведи её в «Готово к проверке».",
+    "tools": ["drawio:inspect_drawio", "drawio:export_png", "jira:jira_issue_get", "jira:jira_issue_attach", "jira:jira_issue_transitions", "jira:jira_issue_transition"],
+    "checkpoint": "Проверка перед записью просит уточнить критерии. Подтверждения подготовки и вложений ниже действуют, задача всё ещё открыта. Осталось достижение нового статуса.",
+    "done": [{"step_id":"inspect_source","title":"Проверить исходник Draw.io","result":"Исходник Draw.io проверен, ревизия 4."},{"step_id":"export_png","title":"Экспортировать PNG","result":"PNG создан из ревизии 4."},{"step_id":"attach_files","title":"Прикрепить файлы","result":"Оба вложения в DEMO-17 подтверждены квитанциями Jira."}],
+    "exclude": ["drawio:inspect_drawio", "drawio:export_png", "jira:jira_issue_attach"]
+  },
+  {
+    "id": "17_resume_after_one_attachment", "mode": "planning", "agents": [1, 1], "max_steps": 2,
+    "request": "Приложи к DEMO-23 pilot.drawio и pilot.png, подтверди оба вложения.",
+    "tools": ["jira:jira_issue_get", "jira:jira_issue_attach", "drawio:export_png"],
+    "checkpoint": "Вызов для второго файла оборвался, его исход неизвестен. Сначала прочитай список вложений и проверь, оказался ли там pilot.png. Оба исходных файла в чате, обновлять PNG не нужно.",
+    "done": [{"step_id":"attach_source","title":"Прикрепить pilot.drawio","result":"pilot.drawio уже прикреплён к DEMO-23, Jira вернула метаданные вложения."}],
+    "exclude": ["drawio:export_png"]
+  },
+  {
+    "id": "18_after_inspection_error", "mode": "assessment", "agents": [1, 1], "max_steps": 2,
+    "request": "Подготовь и покажи четырёхслайдовую презентацию учебного проекта.",
+    "tools": ["office:create_presentation", "office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"],
+    "checkpoint": "Родитель получил итог проверки всех четырёх слайдов. Только у слайда 3 сохранилось наложение. Файл черновика доступен. Пользователь ждёт показ после исправления.",
+    "done": [{"step_id":"create","title":"Создать черновик","result":"Черновик из четырёх слайдов получен, resource_id 00000000-0000-4000-8000-000000000011."},{"step_id":"check_other_slides","title":"Проверить слайды 1, 2 и 4","result":"Слайды 1, 2 и 4 прошли инспекцию текущей ревизии."}],
+    "exclude": ["office:create_presentation"]
+  },
+  {
+    "id": "19_source_unreachable_saved_data", "mode": "planning", "agents": [0, 1], "max_steps": 1,
+    "request": "Собери подтверждённые этапы пилота из Jira и связанных материалов.",
+    "tools": ["jira:jira_issue_search", "core.links.list", "core.links.read"],
+    "checkpoint": "Jira вернула not_reachable. Пользователь выбрал продолжить по сохранённым данным. Связанные учебные протокол и переписка уже перечислены, тексты надо прочитать и сверить. Актуальность Jira подтвердить нельзя.",
+    "source_availability": {"jira": {"source": "Учебная Jira", "choice": "without_fresh_data"}},
+    "exclude": ["jira:jira_issue_search"]
+  },
+  {
+    "id": "20_commit_once_verify", "mode": "assessment", "agents": [0, 1], "max_steps": 2,
+    "request": "Переведи DEMO-45 в «Готово к проверке» и подтверди статус.",
+    "tools": ["jira:jira_issue_get", "jira:jira_issue_transitions", "jira:jira_issue_transition"],
+    "checkpoint": "Переход выполнен и вернул квитанцию Jira. В квитанции отсутствует конечный статус. Прочитать актуальную карточку ещё не успели.",
+    "done": [{"step_id":"apply_transition","title":"Выполнить переход Jira","result":"Переход для DEMO-45 подтверждён квитанцией Jira. Для статуса нужна проверка карточки."}],
+    "exclude": ["jira:jira_issue_transition"]
+  }
+]

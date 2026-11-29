@@ -49,7 +49,11 @@ func TestChatSchemaDiagnosticSelectsActualBlockType(t *testing.T) {
 
 func TestPresentationDeclaresMandatoryStyleReading(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "skills", "mts-presentation")
-	markdown := must(os.ReadFile(filepath.Join(root, "SKILL.md")))
+	markdown, err := os.ReadFile(filepath.Join(root, "SKILL.md"))
+	if os.IsNotExist(err) {
+		t.Skip("requires the external mts-presentation skill in the local skills directory")
+	}
+	check(err)
 	guide := must(os.ReadFile(filepath.Join(root, "references", "quick-start.md")))
 	p, err := inspectSkillPackage(skillArchive(t, map[string][]byte{"SKILL.md": markdown, "references/quick-start.md": guide}))
 	if err != nil {

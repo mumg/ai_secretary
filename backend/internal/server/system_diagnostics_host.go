@@ -258,9 +258,12 @@ func (h *systemDiagnosticHost) Check(ctx context.Context, d selfdiag.Definition)
 			if err := q.db.QueryRow(ctx, "SELECT CASE WHEN count(*)=1 THEN min(version_num) END FROM alembic_version").Scan(&raw); err != nil {
 				return errSystemDiagnostic
 			}
-			revision, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil {
+			revision, err := strconv.ParseInt(raw, 10, 32)
+			if err != nil || revision < 0 || revision > 9999 {
 				return errSystemDiagnostic
+			}
+			if d.ID == "database" {
+				o.Metrics = map[string]int64{"connected": 1, "schema_revision": revision}
 			}
 			low, high := support.SchemaRange()
 			if revision < low || revision > high {
@@ -268,10 +271,8 @@ func (h *systemDiagnosticHost) Check(ctx context.Context, d selfdiag.Definition)
 				o.Reason = "schema_unsupported"
 				return nil
 			}
-			o.Metrics = map[string]int64{}
-			if d.ID == "database" {
-				o.Metrics["connected"] = 1
-				o.Metrics["schema_revision"] = revision
+			if o.Metrics == nil {
+				o.Metrics = map[string]int64{}
 			}
 			for metric, sql := range queries {
 				// Metrics on relations younger than the installed revision

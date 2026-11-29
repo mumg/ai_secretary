@@ -12,7 +12,7 @@ module.exports = {
     'ollama-release.json', 'preload.cjs', 'splash.html', 'package.json'],
   extraResources: [
     { from: '../../dist/linux/payload', to: 'server' },
-    { from: '../../dist/linux/plugins', to: 'plugins' },
+    { from: '../../dist/linux/plugins', to: 'plugins', filter: ['plugins.json', '*.secretary-plugin'] },
     { from: 'assets/locales', to: '.' },
   ],
   asar: true,

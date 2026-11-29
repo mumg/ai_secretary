@@ -52,7 +52,7 @@ The build manifest maps DOCX/XLSX/PPTX extensions and MIME types to their
 it without starting a process and calls it on demand when scanning connected
 folders. Interactive `read_*` tools keep their pagination; `extract_text` covers
 all document blocks, workbook sheets, slides and notes up to 200,000 characters.
-See [RAG file tools](../../requirements/rag-file-tools.md) for scope and retries.
+See [RAG file tools](../../requirements/knowledge/rag-file-tools.md) for scope and retries.
 
 ## Dependency inspection
 

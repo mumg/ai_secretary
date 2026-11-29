@@ -12,7 +12,7 @@ export async function jiraRequest(provider, path, {signal, method='GET', body, m
     combined.throwIfAborted();sent=true;
     const response=await provider.fetch(url,{method,headers,body:body===undefined?undefined:multipart?body:JSON.stringify(body),redirect:'manual',signal:combined});
     const code=response.status;
-    const status=code===401||code>=300&&code<400?'auth_required':code===403?'forbidden':code===404?'not_found':code===429?'rate_limited':code===409?'conflict':code>=400&&code<500?'invalid_request':response.ok?'available':'unavailable';
+    const status=!write&&[502,503,504].includes(code)?'not_reachable':code===401||code>=300&&code<400?'auth_required':code===403?'forbidden':code===404?'not_found':code===429?'rate_limited':code===409?'conflict':code>=400&&code<500?'invalid_request':response.ok?'available':'unavailable';
     const base={status,http_status:code,...(write&&code>=500?{outcome_unknown:true}:{})};
     if(code===204)return {...base,data:{}};
     if(Number(response.headers.get('content-length')||0)>MAX_RESPONSE){await response.body?.cancel();return {...base,status:'unavailable',outcome_unknown:write,detail:'Ответ Jira превышает 2 МиБ'};}
@@ -26,5 +26,9 @@ export async function jiraRequest(provider, path, {signal, method='GET', body, m
       return {...base,detail:messages.slice(0,10).map(redact).join('; ').slice(0,4000),retry_after:response.headers.get('retry-after')||undefined};
     }
     return {...base,data};
-  }catch(error){return {status:signal?.aborted?'cancelled':'unavailable',outcome_unknown:write&&sent,detail:error?.name==='TimeoutError'?'Истекло время ожидания Jira':'Не удалось получить ответ Jira'};}
+  }catch(error){
+    const timeout=error?.name==='TimeoutError';
+    const unreachable=timeout||['ENOTFOUND','EAI_AGAIN','ECONNREFUSED','EHOSTUNREACH','ENETUNREACH','UND_ERR_CONNECT_TIMEOUT'].includes(error?.cause?.code);
+    return {status:signal?.aborted?'cancelled':!write&&unreachable?'not_reachable':'unavailable',outcome_unknown:write&&sent,detail:timeout?'Истекло время ожидания Jira':'Не удалось получить ответ Jira'};
+  }
 }

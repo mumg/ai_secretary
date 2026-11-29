@@ -98,6 +98,9 @@
         },
         "ExtractedTask": {
           "properties": {
+            "important": {
+              "type": "boolean"
+            },
             "title": {
               "type": "string"
             },
@@ -197,6 +200,9 @@
         },
         "MeetingResultSignal": {
           "properties": {
+            "important": {
+              "type": "boolean"
+            },
             "detected": {
               "type": "boolean"
             },
@@ -241,6 +247,9 @@
         }
       },
       "properties": {
+        "important": {
+          "type": "boolean"
+        },
         "summary": {
           "type": "string"
         },
@@ -335,6 +344,9 @@
         }
       },
       "properties": {
+        "important": {
+          "type": "boolean"
+        },
         "title": {
           "type": "string"
         },
@@ -538,6 +550,9 @@
       "$defs": {
         "ExtractedTask": {
           "properties": {
+            "important": {
+              "type": "boolean"
+            },
             "title": {
               "type": "string"
             },
@@ -739,6 +754,9 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "important": {
+                "type": "boolean"
+              },
               "delegation_id": {
                 "type": "string"
               },
@@ -820,6 +838,9 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "important": {
+                "type": "boolean"
+              },
               "delegation_id": {
                 "type": "string"
               },
@@ -1443,6 +1464,18 @@
       ],
       "additionalProperties": false
     },
+    "DocumentDigest": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
     "ChatThreadSummary": {
       "type": "object",
       "additionalProperties": false,
@@ -1571,6 +1604,9 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                  "important": {
+                    "type": "boolean"
+                  },
                   "delegation_id": {
                     "type": "string"
                   },
@@ -1641,6 +1677,9 @@
       "$defs": {
         "ExtractedTask": {
           "properties": {
+            "important": {
+              "type": "boolean"
+            },
             "title": {
               "type": "string",
               "minLength": 1
@@ -3015,6 +3054,14 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["action"],
+          "properties": {
+            "action": {"const": "continue_plan"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": [
             "action",
             "answer",
@@ -3360,14 +3407,36 @@
                     "minLength": 1,
                     "maxLength": 2000
                   },
+                  "tool_id": {
+                    "description": "For agent=null: the id of the single tool call this step consists of. Omit it for an agent step.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
                   "agent": {
-                    "description": "Choose the executor. null means the parent performs this step. An object delegates one independent investigation or correction loop to another model context.",
+                    "description": "Choose the executor. null means the parent performs this step. An object delegates one bounded subtask with a verifiable result, including dependent reads, writes and verification when applicable, to a separate model context.",
                     "type": ["object", "null"],
                     "additionalProperties": false,
-                    "required": ["tool_ids"],
+                    "required": ["tool_ids", "briefing", "source_step_ids", "source_run_ids"],
                     "properties": {
                       "tool_ids": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": {"type": "string"}},
-                      "briefing": {"type": "string", "maxLength": 3000},
+                      "briefing": {"type": "string", "minLength": 1, "maxLength": 3000},
+                      "argument_bindings": {
+                        "description": "Stable parameters of the assignment. Use a known scalar or a field from a declared source step.",
+                        "type": "array", "maxItems": 8,
+                        "items": {"anyOf": [
+                          {"type": "object", "additionalProperties": false, "required": ["argument", "value"], "properties": {
+                            "argument": {"type": "string", "minLength": 1, "maxLength": 80},
+                            "value": {"type": ["string", "integer", "boolean"]}
+                          }},
+                          {"type": "object", "additionalProperties": false, "required": ["argument", "source_step_id", "result_field"], "properties": {
+                            "argument": {"type": "string", "minLength": 1, "maxLength": 80},
+                            "source_step_id": {"type": "string", "minLength": 1, "maxLength": 64},
+                            "result_field": {"type": "string", "minLength": 1, "maxLength": 80}
+                          }}
+                        ]}
+                      },
+                      "fan_out": {"description": "A numbered range of objects, one assignment per object. The core expands it into separate steps with the number of each object bound to the argument. Omit it and bind the number in argument_bindings for one object.", "type": "object", "additionalProperties": false, "required": ["argument", "from", "to"], "properties": {"argument": {"type": "string", "minLength": 1, "maxLength": 80}, "from": {"type": "integer", "minimum": 1, "maximum": 1000}, "to": {"type": "integer", "minimum": 1, "maximum": 1000}}},
                       "source_step_ids": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string"}},
                       "source_run_ids": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}
                     }
@@ -3454,6 +3523,14 @@
     },
     "ChatStepFinal": {
       "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action"],
+          "properties": {
+            "action": {"const": "continue_plan"}
+          }
+        },
         {
           "type": "object",
           "additionalProperties": false,
@@ -3641,14 +3718,36 @@
                     "minLength": 1,
                     "maxLength": 2000
                   },
+                  "tool_id": {
+                    "description": "For agent=null: the id of the single tool call this step consists of. Omit it for an agent step.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
                   "agent": {
-                    "description": "Choose the executor. null means the parent performs this step. An object delegates one independent investigation or correction loop to another model context.",
+                    "description": "Choose the executor. null means the parent performs this step. An object delegates one bounded subtask with a verifiable result, including dependent reads, writes and verification when applicable, to a separate model context.",
                     "type": ["object", "null"],
                     "additionalProperties": false,
-                    "required": ["tool_ids"],
+                    "required": ["tool_ids", "briefing", "source_step_ids", "source_run_ids"],
                     "properties": {
                       "tool_ids": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": {"type": "string"}},
-                      "briefing": {"type": "string", "maxLength": 3000},
+                      "briefing": {"type": "string", "minLength": 1, "maxLength": 3000},
+                      "argument_bindings": {
+                        "description": "Stable parameters of the assignment. Use a known scalar or a field from a declared source step.",
+                        "type": "array", "maxItems": 8,
+                        "items": {"anyOf": [
+                          {"type": "object", "additionalProperties": false, "required": ["argument", "value"], "properties": {
+                            "argument": {"type": "string", "minLength": 1, "maxLength": 80},
+                            "value": {"type": ["string", "integer", "boolean"]}
+                          }},
+                          {"type": "object", "additionalProperties": false, "required": ["argument", "source_step_id", "result_field"], "properties": {
+                            "argument": {"type": "string", "minLength": 1, "maxLength": 80},
+                            "source_step_id": {"type": "string", "minLength": 1, "maxLength": 64},
+                            "result_field": {"type": "string", "minLength": 1, "maxLength": 80}
+                          }}
+                        ]}
+                      },
+                      "fan_out": {"description": "A numbered range of objects, one assignment per object. The core expands it into separate steps with the number of each object bound to the argument. Omit it and bind the number in argument_bindings for one object.", "type": "object", "additionalProperties": false, "required": ["argument", "from", "to"], "properties": {"argument": {"type": "string", "minLength": 1, "maxLength": 80}, "from": {"type": "integer", "minimum": 1, "maximum": 1000}, "to": {"type": "integer", "minimum": 1, "maximum": 1000}}},
                       "source_step_ids": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string"}},
                       "source_run_ids": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}
                     }
@@ -4106,6 +4205,9 @@
       "$defs": {
         "ExtractedTask": {
           "properties": {
+            "important": {
+              "type": "boolean"
+            },
             "title": {
               "type": "string"
             },
@@ -4231,14 +4333,14 @@
     "ChatAgentPlan": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["steps", "instruction", "complete"],
+      "required": ["complete", "steps", "instruction"],
       "properties": {
+        "complete": {"type": "boolean"},
         "steps": {"type": "array", "items": {"type": "string"}},
-        "instruction": {"type": "string", "minLength": 1},
-        "complete": {"type": "boolean"}
+        "instruction": {"type": "string", "minLength": 1}
       }
     },
-    "ChatLegacyArtifactPlan": {
+    "ChatFileArtifactPlan": {
       "anyOf": [
         {
           "type": "object",
@@ -4394,7 +4496,6 @@
                       "input": {
                         "type": "string",
                         "enum": [
-                          "none",
                           "document",
                           "value",
                           "rendered"

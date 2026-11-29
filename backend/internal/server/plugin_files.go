@@ -144,6 +144,24 @@ func (q *request) saveToolFile(plugin M, body M, data []byte, operation any, hos
 	return q.saveToolFileMedia(plugin, body, data, operation, host, mediaType)
 }
 
+// pluginFileNameProblem names what is wrong with a tool file name. An empty
+// answer means the name itself is acceptable.
+func pluginFileNameProblem(filename string) string {
+	switch {
+	case filename == "":
+		return "имя файла не указано"
+	case len([]byte(filename)) > 200:
+		return "имя файла длиннее 200 байт"
+	case strings.ContainsAny(filename, "/\\:\x00\r\n<>\"|?*"):
+		return `в имени файла есть путь или символы из набора / \ : < > " | ? *`
+	case strings.IndexFunc(filename, unicode.IsControl) >= 0:
+		return "имя файла содержит управляющие символы"
+	case strings.Trim(filename, " .") != filename:
+		return "имя файла начинается или заканчивается точкой либо пробелом; укажите имя до расширения"
+	}
+	return ""
+}
+
 // Explicit media types are reserved for core-owned file transformations.
 func (q *request) saveToolFileMedia(plugin M, body M, data []byte, operation any, host bool, mediaType string) M {
 	return q.saveToolFileStream(plugin, body, bytes.NewReader(data), int64(len(data)), operation, host, mediaType)
@@ -151,8 +169,18 @@ func (q *request) saveToolFileMedia(plugin M, body M, data []byte, operation any
 
 func (q *request) saveToolFileStream(plugin M, body M, input io.Reader, size int64, operation any, host bool, mediaType string) M {
 	filename := str(body, "filename")
-	if len(filename) == 0 || len([]byte(filename)) > 200 || strings.ContainsAny(filename, "/\\:\x00\r\n<>\"|?*") || strings.Trim(filename, " .") != filename || strings.IndexFunc(filename, unicode.IsControl) >= 0 || mediaType == "" || size == 0 || size > maxPluginFileBytes {
-		fail(422, "Укажите простое имя файла поддерживаемого формата, без пути, размером до 2 ГБ")
+	if reason := pluginFileNameProblem(filename); reason != "" || mediaType == "" || size == 0 || size > maxPluginFileBytes {
+		if reason == "" {
+			if mediaType == "" {
+				reason = "расширение не относится к поддерживаемым форматам"
+			} else {
+				reason = "размер файла должен быть от 1 байта до 2 ГБ"
+			}
+		}
+		// The reason returns to the model that chose the name: a name that is
+		// only an extension passes the plugin contract and reads as a format
+		// problem without it.
+		fail(422, "Укажите простое имя файла поддерживаемого формата, без пути, размером до 2 ГБ: "+reason)
 	}
 	stem := strings.ToUpper(strings.TrimRight(strings.SplitN(filename, ".", 2)[0], " ."))
 	if slices.Contains([]string{"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}, stem) {

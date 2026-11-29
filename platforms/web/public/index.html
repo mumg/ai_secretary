@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <head>
-    <script src="/admin/assets/translations.js?v=0.7.130-source-wizard" defer></script>
+    <script src="/admin/assets/translations.js?v=llm-thinking-mode" defer></script>
     <script src="/admin/assets/i18n.js" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -69,7 +69,17 @@
       <ul id="mcp-agent-clients"></ul>
     </section>
     <section id="skills" class="panel"></section>
-    <section id="aiInstructions" class="panel"><h2>Инструкции AI</h2><p>Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.</p><form id="ai-instructions-form"><label>Дополнительные правила<textarea name="text" rows="18" maxlength="32000" placeholder="Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события."></textarea></label><button>Сохранить</button></form><p id="ai-instructions-message" role="status"></p></section>
+    <section id="aiInstructions" class="panel">
+      <h2>Инструкции AI</h2>
+      <p>Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.</p>
+      <label class="toggle"><input id="markImportant" type="checkbox" aria-describedby="markImportantHint" disabled><span>Отмечать важное при анализе</span></label>
+      <p id="markImportantHint" class="hint">Важные задачи, письма, итоги встреч и поручения появляются во вкладке «Важное». Условия отметки можно задать в «Инструкциях AI».</p>
+      <form id="ai-instructions-form">
+        <label>Дополнительные правила<textarea name="text" rows="18" maxlength="32000" placeholder="Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события."></textarea></label>
+        <button type="submit" disabled>Сохранить</button>
+      </form>
+      <p id="ai-instructions-message" role="status"></p>
+    </section>
     <section id="persons" class="panel" data-person-directory><h2>Персоны</h2>
 
 <p>Имена, логины и почта из разных источников. Адрес подставляется по имени или логину только при однозначном совпадении. Исходные сообщения и транскрипции сохраняются.</p>
@@ -279,7 +289,7 @@
         <form id="llmConnectionForm" class="settings-grid" hidden>
           <h3 class="wide">Подключение модели</h3>
           <label>Название<input id="llmConnectionLabel" required maxlength="255"></label>
-          <label>Тип API<select id="llmConnectionProvider"><option value="llama_cpp">Встроенная LLM</option><option value="fastflowlm">AMD Ryzen AI NPU</option><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
+          <label>Тип API<select id="llmConnectionProvider"><option value="llama_cpp">Встроенная LLM</option><option value="fastflowlm">AMD Ryzen AI NPU</option><option value="ollama">Ollama (локальная или серверная)</option><option value="vllm">vLLM</option><option value="llama_cpp_external">llama.cpp</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
           <label>URL API<input id="llmConnectionUrl" type="url" required></label>
           <label>API-ключ<input id="llmConnectionKey" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
           <label>Доступные модели<select id="llmConnectionModels" required><option value="">Загрузите список моделей</option></select></label>
@@ -324,6 +334,14 @@
         <div id="ryzenAIModels" class="source-list"></div>
       </section>
       <form id="analysisConfigForm" class="settings-grid">
+        <label class="wide">Режим рассуждений модели
+          <select id="llmThinkingMode" aria-describedby="llmThinkingModeHint">
+            <option value="auto">По типу запроса</option>
+            <option value="on">Включено</option>
+            <option value="off">Выключено</option>
+          </select>
+          <small id="llmThinkingModeHint">Общий режим для поддерживаемых моделей. Настройки отдельных подключений и типов запросов имеют приоритет.</small>
+        </label>
           <section id="temporaryCorrections" class="llm-corrections" hidden>
             <h3>Временные коррекции поддержки</h3>
             <p class="hint">Коррекция отключается, когда манифест установленного серверного релиза подтверждает исправление для этой модели и шаблона запроса.</p>
@@ -501,7 +519,7 @@
   <script src="/admin/assets/markdown-it.min.js" defer></script>
   <script src="/admin/assets/skills.js" defer></script>
   <script src="/admin/assets/plugin-files.js" defer></script>
-  <script src="/admin/assets/admin.js?v=0.8.57-model-editor" defer></script>
+  <script src="/admin/assets/admin.js?v=llm-thinking-mode" defer></script>
   <script src="/admin/assets/llm-routing.js?v=4-table" defer></script>
   <script src="/admin/assets/plugin-source-wizard.js?v=0.7.168" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=0.8.57-model-editor" defer></script>

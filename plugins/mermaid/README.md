@@ -60,5 +60,5 @@ bundle with reads allowed only for the entrypoint. Package checks verify
 versions, icons and hashes.
 
 Transport references: [SDK tools](../../plugin-sdk/TOOLS.md),
-[chat previews](../../requirements/chat-previews.md),
+[chat previews](../../requirements/chat/chat-previews.md),
 [tool packages](../../requirements/plugins/tool-packages.md).

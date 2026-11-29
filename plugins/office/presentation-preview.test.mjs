@@ -158,7 +158,7 @@ test('worker keeps PNG bytes outside ordinary model output',async t=>{
   if(url.endsWith('component-claim'))return {status:200,json:async()=>({step:{id:'step',lease_token:'lease',operation_id:'operation',component:'synthetic_preview:preview_presentation',mode:'live',file_transport:'binary',parameters:{resource_id,slide_number:2},workspace}})};
   completion=JSON.parse(options.body);controller.abort();return {status:200,json:async()=>({accepted:true})};
  }},onError:error=>{throw error;}});
- assert.equal(completion.preview_output.format,'pages');assert.equal(completion.preview_output.pages.length,1);assert.deepEqual(completion.result,{});assert.equal(completion.binary_output,undefined);
+ assert.equal(completion.preview_output.format,'pages');assert.equal(completion.preview_output.pages.length,1);assert.deepEqual(completion.result,{resource_id,draft_revision:1});assert.equal(completion.binary_output,undefined);
 });
 
 test('configured font minimum rejects undersized content and never shrinks below the floor',async()=>{
@@ -302,7 +302,7 @@ test('a PowerPoint draft can be repaired slide by slide and saved once checked',
  ]};
  const second={id:'unchanged',title:'Учебный заголовок',notes:'',blocks:[]};
  const draft=await api.create_presentation({slides:[first,second]},execution);
- assert.deepEqual(draft,{resource_id:execution.stepId,status:'draft',slides_count:2});
+ assert.deepEqual(draft,{resource_id:execution.stepId,status:'draft',slides_count:2,draft_revision:1});
  const {resource_id}=draft,args={resource_id,slide_number:1};
  const get=await api.get_presentation_slide(args,context);
  assert.deepEqual(get.slide,first);
@@ -363,12 +363,14 @@ test('parallel draft writes keep distinct slides and reject a stale edit of the 
  const latest=await Promise.all([1,2].map(number=>api.get_presentation_slide(args(number),context)));
  assert.deepEqual(latest.map(row=>row.slide.notes),['Учебная правка 1','Учебная правка 2']);
  assert.deepEqual(latest.map(row=>row.slide_revision),[2,2]);
+ assert.deepEqual(latest.map(row=>row.draft_revision),[3,3]);
  const results=await Promise.allSettled(['Учебная версия A','Учебная версия B'].map(notes=>api.put_presentation_slide({
   ...args(1),slide_revision:latest[0].slide_revision,slide:{notes,blocks:[]},
  },execution(context.workspace))));
  assert.equal(results.filter(row=>row.status==='fulfilled').length,1);
  assert.match(results.find(row=>row.status==='rejected').reason.message,/\/slide_revision: слайд изменён/);
  assert.equal((await api.get_presentation_slide(args(1),context)).slide_revision,3);
+ assert.equal((await api.get_presentation_slide(args(2),context)).draft_revision,4);
 });
 test('inspection page filter cannot approve errors on another slide',async()=>{
  const result=await inspectPresentation({page:1,theme:{min_font_size:18},slides:[
@@ -453,4 +455,38 @@ test('preview keeps a 32pt cover as drafted and inspection enforces the 48pt min
  assert.equal(accepted.ok,true);
  assert.equal(accepted.presentation.slides[0].blocks[0].font_size,48);
  assert.equal(accepted.presentation.slides[1].blocks[0].font_size,32);
+});
+
+test('repeat save and preview use the corrected draft revision under the same name',async t=>{
+ const api=handlers(),scopeDirectory=await mkdtemp(path.join(tmpdir(),'office-revision-'));
+ t.after(()=>rm(scopeDirectory,{recursive:true,force:true}));
+ const operation=()=>({stepId:randomUUID(),workspace:{scopeDirectory}});
+ const slide=text=>({notes:'',blocks:[{type:'text',text,box:[1,2,5,1]}]});
+ const initial=await api.create_presentation({slides:[slide('Before'),slide('Other')]},operation());
+ const {resource_id}=initial;
+ for(const slide_number of [1,2])
+  assert.equal((await api.inspect_presentation_slide({resource_id,slide_number},operation())).ok,true);
+ const oldArgs={resource_id,draft_revision:initial.draft_revision,filename:'same.pptx'};
+ const before=await api.save_presentation(oldArgs,operation());
+ const oldPreview=await api.preview_presentation({resource_id,draft_revision:initial.draft_revision},operation());
+ const operationToReplay=operation();
+ const edited=await api.put_presentation_slide({resource_id,slide_number:1,slide_revision:1,slide:slide('After')},operationToReplay);
+ assert.equal(edited.draft_revision,initial.draft_revision+1);
+ await assert.rejects(api.save_presentation(oldArgs,operation()),/draft_revision/);
+ await assert.rejects(api.preview_presentation({resource_id,draft_revision:initial.draft_revision},operation()),/draft_revision/);
+ const args={...oldArgs,draft_revision:edited.draft_revision};
+ await assert.rejects(api.save_presentation(args,operation()),/inspect_presentation_slide/);
+ const check=await api.inspect_presentation_slide({resource_id,slide_number:1},operation());
+ assert.equal(check.ok,true);
+ assert.equal(check.draft_revision,edited.draft_revision);
+ const after=await api.save_presentation(args,operation());
+ const preview=await api.preview_presentation({resource_id,draft_revision:check.draft_revision},operation());
+ assert.equal(preview.draft_revision,after.draft_revision);
+ assert.notDeepEqual(before.binary_output.bytes,after.binary_output.bytes);
+ const render=preview.preview_output.pages;
+ assert.notEqual(render[0].data_base64,oldPreview.preview_output.pages[0].data_base64);
+ assert.equal(render[1].data_base64,oldPreview.preview_output.pages[1].data_base64);
+ const content=await api.extract_text({file_id:'saved'},{binaryInputs:{saved:{data_base64:after.binary_output.bytes.toString('base64')}}});
+ assert.match(content.text,/After/);
+ assert.doesNotMatch(content.text,/Before/);
 });

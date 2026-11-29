@@ -353,6 +353,7 @@ function populateSettings(data) {
   renderSignature(s.mail_signature?.text || "");
   setValue("autoConfidence", s.llm.auto_create_confidence);
   setValue("completionConfidence", s.llm.possible_completion_confidence);
+  setValue("llmThinkingMode", s.llm.thinking_mode ?? "auto");
 
   setValue("batchSize", s.worker.batch_size);
   setValue("attachmentMb", Math.round(s.document_parser.max_bytes / 1048576));
@@ -415,12 +416,16 @@ async function saveSettings(event) {
     // Global analysis saves must not resubmit a stale model, URL, key or
     // generation parameters belonging to an independently edited connection.
     delete s.llm;
-    const thresholds = {};
+    const analysisSettings = {};
     for (const [id,key] of [["autoConfidence","auto_create_confidence"],["completionConfidence","possible_completion_confidence"]]) {
       const value=Number($(id).value);
-      if ($(id).value!=="" && value!==settingsState.llm[key]) thresholds[key]=value;
+      if ($(id).value!=="" && value!==settingsState.llm[key]) analysisSettings[key]=value;
     }
-    if (Object.keys(thresholds).length) s.llm=thresholds;
+    const thinkingMode = $("llmThinkingMode").value;
+    if (thinkingMode !== (settingsState.llm.thinking_mode ?? "auto")) analysisSettings.thinking_mode = thinkingMode;
+    if (Object.keys(analysisSettings).length) s.llm = analysisSettings;
+    delete s.analysis_importance;
+    delete s.ai_instructions;
     s.worker.batch_size = Number($("batchSize").value);
     s.document_parser.max_bytes = Number($("attachmentMb").value) * 1048576;
     s.document_parser.max_characters = Number($("attachmentCharacters").value);

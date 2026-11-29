@@ -35,6 +35,27 @@ func (q *request) chatFileContext(row M) []M {
 	return files
 }
 
+// Saved outputs belong to the session independently of the text history.
+// Expose editable documents at their current revision and keep display rasters
+// in preview context, where their source relation is visible.
+func (q *request) chatSessionSavedFiles(row M) []M {
+	if !validUUID(str(row, "session_id")) {
+		return nil
+	}
+	files := []M{}
+	for _, file := range q.rows(`SELECT f.* FROM chat_session_files sf
+ JOIN plugin_files f ON f.id=sf.file_id
+ WHERE sf.session_id=$1 AND f.deleted_at IS NULL AND f.created_at<=$2
+   AND NOT EXISTS (SELECT FROM chat_preview_pages p WHERE p.image_file_id=f.id)
+   AND NOT EXISTS (SELECT FROM plugin_editor_previews p WHERE p.image_file_id=f.id)
+   AND NOT EXISTS (SELECT FROM plugin_editor_versions v JOIN plugin_editor_documents d ON d.id=v.document_id
+       WHERE v.file_id=f.id AND d.current_file_id<>f.id)
+ ORDER BY f.created_at DESC,f.id LIMIT 20`, row["session_id"], row["created_at"]) {
+		files = append(files, q.pluginFileMetadata(file))
+	}
+	return files
+}
+
 func (q *request) chatFileMetadata(file M) M {
 	result := q.pluginFileMetadata(file)
 	readers := []string{}

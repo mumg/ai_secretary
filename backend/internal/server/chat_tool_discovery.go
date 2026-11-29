@@ -41,6 +41,32 @@ func chatSessionTools(catalog, observations []M, drafts ...M) []M {
 	return available
 }
 
+// Planning uses short contracts and may identify tools for future results.
+// Resolve discovered tools and active skill dependencies against today's catalog.
+func chatPlanningTools(catalog, available, discovered, skills []M) []M {
+	seen := stringSet{}
+	for _, tool := range available {
+		seen[str(tool, "id")] = true
+	}
+	add := func(id string) {
+		if tool := chatCatalogTool(catalog, id); tool != nil && !seen[id] {
+			available = append(available, tool)
+			seen[id] = true
+		}
+	}
+	for _, tool := range discovered {
+		add(str(tool, "id"))
+	}
+	for _, skill := range skills {
+		if skill["status"] == "active" {
+			for _, id := range stringsArray(skill["tool_ids"]) {
+				add(id)
+			}
+		}
+	}
+	return available
+}
+
 func chatSearchForTools(catalog []M, query string) M {
 	query = strings.TrimSpace(query)
 	var items []M
@@ -297,6 +323,30 @@ func chatMergeTools(first, second []M, limit int) []M {
 		}
 	}
 	return items
+}
+
+// chatPlanningCatalog is what planning and assessment are offered. The whole
+// catalog is offered while it takes a small share of the window: with
+// descriptions when they fit, otherwise by identifier and name, which still
+// tell the planner what every instrument does. Measured with six plugins and
+// an unknown window: descriptions took 12 500 tokens against a limit of 6 000,
+// names 5 000. A larger catalog keeps the execution selection and adds what
+// matches the request, one match being enough.
+func chatPlanningCatalog(catalog, selected []M, query string, window int) []M {
+	limit := max(6000, window/8)
+	if llmTokenSize(chatDecisionTools(catalog, "planning", M{}, M{})) <= limit {
+		return catalog
+	}
+	brief := make([]M, 0, len(catalog))
+	for _, tool := range catalog {
+		tool = copyMap(tool)
+		tool["brief"] = true
+		brief = append(brief, tool)
+	}
+	if llmTokenSize(chatDecisionTools(brief, "planning", M{}, M{})) <= limit {
+		return brief
+	}
+	return chatMergeTools(selected, chatMatchingTools(catalog, query, toolSearchMaxLimit, 1), len(catalog))
 }
 
 func chatDiscoveredToolsFirst(catalog, ranked, discovered []M) []M {

@@ -4,6 +4,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -97,14 +100,48 @@ func TestLiveModelPlansScopedAgents(t *testing.T) {
 		name, query string
 		tools       []string
 		facts       M
+		objects     int
 	}{
-		{"deck", "Оформи материал в презентацию из десяти слайдов и покажи готовую презентацию.", []string{"office:create_presentation", "office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"material": "Этапы учебного проекта: цель, команда, требования, прототип, тестирование, пилот, обучение, запуск, поддержка, итоги."}},
-		{"single", "На первом слайде перенеси подпись в правый нижний угол и покажи результат.", []string{"office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"resource_id": "00000000-0000-4000-8000-000000000001", "slides_count": 10}},
-		{"products", "Собери техстек всех продуктов и укажи источники.", []string{"core.knowledge.list", "core.knowledge.read", "core.knowledge.extract"}, M{"inventory": []M{{"product": "Лазурь", "documents": []string{"Архитектура Лазури", "Эксплуатация Лазури"}}, {"product": "Янтарь", "documents": []string{"Платформа Янтаря", "Сервисы Янтаря"}}, {"product": "Гранит", "documents": []string{"Сервисы Гранита", "Хранилище Гранита"}}}}},
+		{"deck", "Оформи материал в презентацию из десяти слайдов и покажи готовую презентацию.", []string{"office:create_presentation", "office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"material": "Этапы учебного проекта: цель, команда, требования, прототип, тестирование, пилот, обучение, запуск, поддержка, итоги."}, 10},
+		{"single", "На первом слайде перенеси подпись в правый нижний угол и покажи результат.", []string{"office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"resource_id": "00000000-0000-4000-8000-000000000001", "slides_count": 10}, 0},
+		{"products", "Собери техстек всех продуктов и укажи источники.", []string{"core.knowledge.list", "core.knowledge.read", "core.knowledge.extract"}, M{"inventory": []M{{"product": "Лазурь", "documents": []string{"Архитектура Лазури", "Эксплуатация Лазури"}}, {"product": "Янтарь", "documents": []string{"Платформа Янтаря", "Сервисы Янтаря"}}, {"product": "Гранит", "documents": []string{"Сервисы Гранита", "Хранилище Гранита"}}}}, 0},
+		{"jira", "Прикрепи схему.drawio и схему.png к задаче DEMO-17 и переведи её в «Готово к проверке».", []string{"jira:jira_issue_get", "jira:jira_issue_attach", "jira:jira_issue_transitions", "jira:jira_issue_transition"}, M{
+			"issue":                 M{"key": "DEMO-17", "status": "Открыто"},
+			"available_transitions": []M{{"id": "21", "to": "В работе"}, {"id": "41", "to": "В ожидании"}},
+			"files":                 []M{{"name": "схема.drawio", "file_id": "00000000-0000-4000-8000-000000000001"}, {"name": "схема.png", "file_id": "00000000-0000-4000-8000-000000000002"}},
+		}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			policyJob(t, s, func(q *request) {
 				catalog := q.toolCatalog()
+				// The office contracts as the acceptance sees them: the tool
+				// schemas give an assignment its stable inputs.
+				var office []M
+				raw, err := os.ReadFile("../../../plugins/office/tools.json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(raw, &office); err != nil {
+					t.Fatal(err)
+				}
+				for _, tool := range office {
+					tool["id"] = "office:" + str(tool, "id")
+				}
+				catalog = append(catalog, office...)
+				if tc.name == "jira" {
+					raw, err := os.ReadFile("../../../plugins/jira/tools.json")
+					if err != nil {
+						t.Fatal(err)
+					}
+					var jira []M
+					if err := json.Unmarshal(raw, &jira); err != nil {
+						t.Fatal(err)
+					}
+					for _, tool := range jira {
+						tool["id"] = "jira:" + str(tool, "id")
+					}
+					catalog = append(catalog, jira...)
+				}
 				var tools []M
 				for _, id := range tc.tools {
 					tool := chatCatalogTool(catalog, id)
@@ -117,7 +154,8 @@ func TestLiveModelPlansScopedAgents(t *testing.T) {
 				agent, original := M{}, M{"query": tc.query}
 				input["available_skills"] = q.chatSkillCandidates(original, tc.query, 8)
 				var decision M
-				for round := 0; round < 6; round++ {
+				returns := 0
+				for round := 0; round < 8; round++ {
 					input["active_skills"] = q.chatActiveSkills(agent)
 					input["skill_preparation"] = agent["skill_preparation"]
 					choice, err := q.analysisValue(AnalysisRequest{Purpose: "chat_program_plan", Schema: "ChatStepPlan", Reasoning: true, Prompt: chatPipelinePrompt("planning", input), Input: input})
@@ -128,10 +166,25 @@ func TestLiveModelPlansScopedAgents(t *testing.T) {
 					switch choice["action"] {
 					case "prepare_skills":
 						q.chatPrepareSkills(choice, agent, original)
+						chatPreparationRound(agent)
+						if reason := str(agent, "preparation_closed"); reason != "" {
+							input["preparation_closed"] = reason
+						}
 						continue
 					case "prepare_context":
 						q.chatPrepareContext(choice, agent, original)
 						input["context_preparation"] = append([]M{tc.facts}, workflowRecords(agent["context_preparation"])...)
+						chatPreparationRound(agent)
+						if reason := str(agent, "preparation_closed"); reason != "" {
+							input["preparation_closed"] = reason
+						}
+						continue
+					}
+					// As at acceptance: a shared single-call step belongs to the
+					// parent, and stable inputs follow from the tool contracts.
+					if problem := liveReturnedPlan(decision, catalog, tc.objects); problem != "" && returns < 2 {
+						returns++
+						liveReturnPlan(input, problem)
 						continue
 					}
 					break
@@ -139,18 +192,37 @@ func TestLiveModelPlansScopedAgents(t *testing.T) {
 				steps := workflowRecords(decision["execution_plan"])
 				t.Logf("Model decision: %s", workflowJSON(decision))
 				agents := 0
+				attachments, transition := false, false
 				for _, step := range steps {
 					if agent := obj(step, "agent"); len(agent) > 0 {
 						agents++
-						for _, id := range stringsArray(agent["tool_ids"]) {
+						ids := stringsArray(agent["tool_ids"])
+						for _, id := range ids {
 							if chatCatalogTool(tools, id) == nil {
 								t.Errorf("unknown delegated tool %s", id)
 							}
 						}
+						attach := slices.Contains(ids, "jira:jira_issue_attach")
+						change := slices.Contains(ids, "jira:jira_issue_transition")
+						attachments = attachments || attach && !change
+						transition = transition || change && !attach && slices.Contains(ids, "jira:jira_issue_transitions") && slices.Contains(ids, "jira:jira_issue_get")
 					}
 				}
 				if len(steps) == 0 || (tc.name == "deck" && agents != 10) || (tc.name == "single" && agents > 1) || (tc.name == "products" && agents == 0) {
 					t.Errorf("unexpected decomposition: %d steps, %d agents", len(steps), agents)
+				}
+				if tc.name == "deck" && !t.Failed() {
+					if len(steps) != 12 || len(obj(steps[0], "agent")) > 0 || len(obj(steps[11], "agent")) > 0 {
+						t.Fatal("expected one shared draft, ten scoped agents, and one final preview")
+					}
+					for _, step := range steps[1:11] {
+						if !slices.Contains(stringsArray(obj(step, "agent")["source_step_ids"]), str(steps[0], "id")) {
+							t.Errorf("agent %s is missing the shared draft reference", str(step, "id"))
+						}
+					}
+				}
+				if tc.name == "jira" && (!attachments || !transition) {
+					t.Errorf("expected separate agents for attachments and status transition, got %d agents", agents)
 				}
 			})
 		})
@@ -170,7 +242,10 @@ func TestLiveDelegatedModelUsesEvidence(t *testing.T) {
 			tools = append(tools, chatCatalogTool(catalog, id))
 		}
 		resource := "00000000-0000-4000-8000-000000000001"
-		input := M{"goal": "Проверена геометрия элемента 2, замечания устранены или перечислены.", "assignment": "Проверить слайд 2", "briefing": "Только слайд 2 черновика " + resource, "tools": toolCatalogSummary(tools)}
+		input := M{"parent_goal": "Проверить и привести в порядок учебную презентацию, затем показать её.",
+			"goal":       "Слайд 2 прошёл проверку геометрии. Если исправление невозможно, укажи подтверждённую причину и оставшиеся ошибки.",
+			"assignment": "Проверить и при необходимости исправить слайд 2", "briefing": "Только слайд 2 черновика " + resource,
+			"tools": toolCatalogSummary(tools)}
 		evidence := []M{{"status": "COMPLETED", "tool_id": "office:create_presentation", "result": M{"resource_id": resource, "slides_count": 10, "status": "draft"}}}
 		for index, expected := range []string{inspect, read, write, inspect, ""} {
 			input["evidence"] = evidence

@@ -1,0 +1,15 @@
+{
+  "id": "tool-file-name-search-pattern",
+  "kind": "tool_file_name_search_pattern",
+  "status": "implemented",
+  "condition": "Live lab on the tesla connection of the installed application (2026-11-29), a synthetic request with two attached notes on technology stacks: analyze, compare and save a report as a Word document. The planner delegated the document to one assignment holding the reader and the document tool.",
+  "reported_behavior": "The user asked to check that planning works for tasks of any kind, not only presentations. The assignment failed four times in a row with «Core rejected the tool result (HTTP 422): Укажите простое имя файла поддерживаемого формата, без пути, размером до 2 ГБ», and the request was paused by the breaker of failed assignments. The model's reasoning named the right file each time; the answer carried \".docx\" each time. The contract of three tools of the office plugin states the file name as a JSON Schema pattern without a leading anchor, which is a search: any name with the extension. The model server compiled the pattern as a whole-string match, so the grammar left the extension alone. A request to the server with the same pattern reproduced it; the anchored form and no pattern returned a full name. The message of the file server named neither the value nor the reason. Every other pattern of the repository is anchored on both sides.",
+  "expected_behavior": "The transport schema keeps the meaning of a search pattern. A host with a strict response schema receives the pattern with the search made explicit and admits every name with the extension. A compatible host whose compiler cannot keep the leading wildcard receives no pattern and keeps the length bound; the contract is checked before the call as before, so the model chooses the file name itself. Anchored and negated patterns travel as written. A name that is only an extension is still refused by the file server, and the message names the reason: the name starts or ends with a dot or a space, tell the name before the extension.",
+  "checks": [
+    "TestGrammarSearchPatternKeepsToolFileNames",
+    "TestGrammarSearchPatternLeavesAnchoredAndNegatedPatterns",
+    "TestCompatibleConnectionSendsToolFileNameWithoutTheNarrowingPattern"
+  ],
+  "validation": "Unit and database checks on 2026-11-29; live lab on the tesla connection: see regression/README.md.",
+  "automated_live_check": "TestLiveChatGeneralJourneys"
+}

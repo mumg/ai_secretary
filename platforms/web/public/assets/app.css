@@ -605,6 +605,11 @@ h3 {
   gap: 8px;
   margin: 20px 0;
 }
+button[data-action="importance"][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 88%, black);
+  border-color: transparent;
+  color: var(--accent-contrast);
+}
 .facts {
   display: grid;
   grid-template-columns: 1fr 1fr;

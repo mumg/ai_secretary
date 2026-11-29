@@ -164,6 +164,15 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 
 	case "save":
 		mailing := obj(analysis, "mailing")
+		if event["event_type"] == "external_task" {
+			previous := obj(originEvent, "analysis_result")
+			for _, key := range []string{"plugin_state", "manual_analysis_requested_at", "manual_analysis_result"} {
+				if value, present := previous[key]; present {
+					analysis[key] = value
+				}
+			}
+			analysis["external_task"] = true
+		}
 		update := M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_model": llm["model"], "analysis_result": analysis, "analyzed_at": now, "semantic_version": currentSemanticVersion, "semantic_summary": bounded(str(analysis, "thread_summary"), 8000)}
 		analysis["assignment_signals"] = assignment
 		analysis["task_extraction_version"] = currentTaskExtractionVersion
@@ -184,13 +193,19 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 			update["mailing_kind"] = mailing["kind"]
 			update["mailing_version"] = currentMailingVersion
 			update["mailing_analyzed_at"] = now
+			q.copyAnalyzedImportance(update, analysis)
 		}
 		if q.workflowRun != nil {
 			update["analysis_state"] = "PROCESSING"
 		}
 		event = q.update("communication_events", event["id"], update)
 		if event["event_type"] == "meeting_transcript" {
+			importance := M{}
+			q.copyAnalyzedImportance(importance, analysis)
 			q.exec("UPDATE meeting_results SET summary=$2,decisions=$3,agreements=$4,analyzed_at=now(),updated_at=now() WHERE source_event_id=$1 AND edited_at IS NULL", event["id"], analysis["summary"], must(json.Marshal(update["semantic_decisions"])), must(json.Marshal(update["semantic_agreements"])))
+			if important, ok := importance["ai_important"]; ok {
+				q.exec("UPDATE meeting_results SET ai_important=$2,updated_at=now() WHERE source_event_id=$1 AND ai_important IS DISTINCT FROM $2", event["id"], important)
+			}
 			for _, result := range q.rows("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"]) {
 				q.linkTranscript(result, event, q.calendarCandidates())
 			}
@@ -199,8 +214,15 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 				q.queueMeetingMail(result, true)
 			}
 		} else {
-			if !isMailing {
+			if event["event_type"] != "external_task" && !isMailing {
 				q.recordEmailResult(event, analysis)
+			}
+			if event["event_type"] == "external_task" {
+				importance := M{}
+				q.copyAnalyzedImportance(importance, analysis)
+				if important, ok := importance["ai_important"]; ok {
+					q.exec("UPDATE tasks SET ai_important=$2,updated_at=now() WHERE source_event_id=$1 AND merged_into_id IS NULL AND ai_important IS DISTINCT FROM $2", event["id"], important)
+				}
 			}
 			q.rebuildThread(event, analysis)
 		}

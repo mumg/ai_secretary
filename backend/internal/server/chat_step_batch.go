@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -79,7 +80,7 @@ func (q *request) chatReusableContextIndex(original, call M, observations []M) M
 // reused: chatToolRepeatProblem still governs them.
 func chatCompletedEffectResult(call, tool M, observations []M) M {
 	args := obj(call, "arguments")
-	if tool == nil || !chatToolHasSideEffects(tool, args) {
+	if tool == nil || !chatToolHasSideEffects(tool, args) || chatDraftRevisionSuperseded(args, observations) {
 		return nil
 	}
 	for i := len(observations) - 1; i >= 0; i-- {
@@ -98,6 +99,18 @@ func chatCompletedEffectResult(call, tool M, observations []M) M {
 	return nil
 }
 
+func chatDraftRevisionSuperseded(args M, observations []M) bool {
+	resource, revision := str(args, "resource_id"), num(args, "draft_revision")
+	if resource == "" || revision <= 0 {
+		return false
+	}
+	return slices.ContainsFunc(observations, func(observation M) bool {
+		result := obj(observation, "result")
+		return observation["status"] == "COMPLETED" && str(result, "resource_id") == resource &&
+			num(result, "draft_revision") > revision
+	})
+}
+
 // chatStepBatchAccept starts the calls of one batch for the current step.
 // A returned problem means the decision was rejected before any call started.
 func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M, catalog []M, live *chatLiveWriter, key string) string {
@@ -110,6 +123,15 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 		return problem
 	}
 	calls := workflowRecords(decision["calls"])
+	// A declared parent step keeps its call. The batch that takes another
+	// changing call, or a tool of the following agents, is rejected once with
+	// the rule: the plan stays, and the step is finished or handed over. A
+	// returned plan let the local model declare a blocker instead (lab).
+	if excess := chatDeclaredCallExcess(chatExecutionPlanCurrent(state), calls, catalog, chatReservedAgentTools(state)); excess != "" && chatFirstDeclaredCallReturn(agent, chatExecutionPlanCurrent(state)) {
+		current := chatExecutionPlanCurrent(state)
+		q.chatActivity(original["id"], newID(), "plan_structure_rejected", "Батч шага родителя возвращён модели", M{"step_id": current["id"], "declared": str(current, "tool_id"), "call": excess})
+		return fmt.Sprintf("Шаг «%s» родителя состоит из вызова %s. Вызов %s — другой изменяющий вызов или инструмент агентов следующих шагов; здесь его выполнять нельзя. Верни батч этого шага без него и заверши шаг finish=verify с ожидаемым результатом шага.", bounded(str(current, "title"), 120), str(current, "tool_id"), excess)
+	}
 	complete := boolean(decision, "step_complete")
 	finish := obj(decision, "finish")
 	finish = workflowClone(finish)

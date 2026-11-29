@@ -10,6 +10,7 @@
     ['max_parallel_requests','Параллельных запросов',1,16,1], ['top_p','Top P',0,1,.05],
     ['top_k','Top K (локальные модели)',0,1000,1], ['repeat_penalty','Штраф повторов (локальные модели)',0,2,.05], ['seed','Seed',-1,2147483647,1],
     ['thinking','Рассуждения модели: 1 — включить, 0 — выключить, пусто — по типу запроса',0,1,1],
+    ['server_context_length','Окно контекста сервера, токенов (если сервер его не сообщает)',4096,4194304,1],
   ];
   let connections = [], types = [], defaults = {}, editingConnection = null, revision = 0, editorContext = null, saving = false;
   const pendingRoutes=new Map();
@@ -97,8 +98,9 @@
   for (const id of ['llmConnectionUrl','llmConnectionProvider','llmConnectionKey','llmConnectionClearKey']) $(id).addEventListener('input',() => {revision++;$('llmConnectionModels').replaceChildren(new Option(t('Загрузите список моделей'),''));});
   $('llmConnectionProvider').addEventListener('change',() => {
     revision++; $('llmConnectionModels').replaceChildren(new Option(t('Загрузите список моделей'),'')); $('llmConnectionKey').value=''; $('llmConnectionClearKey').checked=false;
-    const urls={ollama:'http://127.0.0.1:11434',openai:'https://api.openai.com/v1',lmstudio:'http://127.0.0.1:1234/v1'};
-    $('llmConnectionUrl').value=urls[$('llmConnectionProvider').value] || '';
+    const provider=$('llmConnectionProvider').value;
+    const urls={ollama:'http://127.0.0.1:11434',vllm:'http://127.0.0.1:8000/v1',llama_cpp_external:'http://127.0.0.1:8080/v1',openai:'https://api.openai.com/v1',lmstudio:'http://127.0.0.1:1234/v1'};
+    if (!editingConnection || !['vllm','llama_cpp_external'].includes(provider)) $('llmConnectionUrl').value=urls[provider] || '';
     builtinFields();
   });
   $('llmConnectionDiscover').addEventListener('click',async () => {

@@ -94,6 +94,69 @@ function click(d, selector) {
   assert.ok(d.querySelector(selector), selector);
   d.querySelector(selector).click();
 }
+test("Important tab shows mixed records and opens the original email", async (t) => {
+  const api = createAPI();
+  api.data.importantEnabled = true;
+  const original = api.handle;
+  const requests = [];
+  api.handle = async (address, options) => {
+    const url = new URL(address, "http://localhost");
+    if (url.pathname !== "/api/v1/important") return original(address, options);
+    requests.push(url.searchParams);
+    return { ok: true, status: 200, json: async () => ({ items: [
+      {kind: "task", id: "task1", title: "Учебная задача", occurred_at: "2026-03-02T10:00:00Z", preview: "Проверить результат"},
+      {kind: "event", id: "event1", title: "Учебное письмо", occurred_at: "2026-03-02T09:00:00Z", preview: "Проверка готовности"},
+    ], has_more: false }) };
+  };
+  const { d, w } = setup(t, api);
+  await settle();
+  click(d, '[data-tab="important"]');
+  await settle();
+  assert.equal(d.querySelector("#page-title").textContent, "Важное");
+  assert.match(d.querySelector("#list").textContent, /Учебная задача.*Учебное письмо/);
+  assert.ok(requests.length);
+  click(d, '[data-open-kind="event"][data-open-id="event1"]');
+  await settle();
+  assert.match(w.location.hash, /tab=important.*kind=event.*id=event1/);
+  assert.ok(api.calls.some((call) => call.path === "/events/event1"));
+  assert.match(d.querySelector("#detail").textContent, /Исходное сообщение/);
+});
+test("Important tab follows the flag and redirects an unavailable link", async (t) => {
+  const api = createAPI();
+  const original = api.handle;
+  let importantLoads = 0;
+  api.handle = async (url, options) => {
+    if (url.startsWith("/api/v1/important?")) {
+      importantLoads++;
+      return {ok: true, status: 200, json: async () => ({items: [], has_more: false})};
+    }
+    return original(url, options);
+  };
+  const { d, w, sockets } = setup(t, api, "#tab=important&q=old&kind=event&id=event1");
+  const tab = d.querySelector('[data-tab="important"]');
+  await settle();
+  assert.equal(tab.hidden, true);
+  assert.match(w.location.hash, /^#tab=tasks(?:&|$)/);
+  assert.equal(importantLoads, 0);
+  async function settleFlag() {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle();
+  }
+  api.data.importantEnabled = true;
+  w.dispatchEvent(new w.StorageEvent("storage", {key: "secretary.important.changed", newValue: "1"}));
+  await settleFlag();
+  assert.equal(tab.hidden, false);
+  tab.click();
+  await settle();
+  assert.match(w.location.hash, /^#tab=important(?:&|$)/);
+  assert.equal(importantLoads, 1);
+  api.data.importantEnabled = false;
+  sockets.at(-1).message({type: "changed", topics: ["all"]});
+  await settleFlag();
+  assert.equal(tab.hidden, true);
+  assert.match(w.location.hash, /^#tab=tasks(?:&|$)/);
+  assert.equal(importantLoads, 1);
+});
 test("initial plan, task action, same reading pane and API-confirmed completion", async (t) => {
   const { d, api } = setup(t);
   await settle();

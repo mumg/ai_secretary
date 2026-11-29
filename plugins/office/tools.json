@@ -644,8 +644,8 @@
     "id": "create_presentation",
     "name": "Создать черновик презентации",
     "description": "Создаёт черновик из заранее подготовленных слайдов с видимыми блоками, координатами и заметками. Возвращает resource_id черновика.",
-    "instructions": "До первого вызова преобразуй поручение и исходный текст в полный массив slides по заданным правилам оформления. Для каждого слайда заполни blocks всеми видимыми элементами: абзац → text.text, список → bullets.items, таблица → table.rows, изображение или логотип → image.file_id. Для изображения укажи UUID доступного файла. Для каждого блока задай box=[x, y, ширина, высота] в дюймах. В notes отдельно сохрани полный исходный текст, относящийся к слайду. Перед вызовом сверь по заданию число слайдов, видимые тезисы, показатели и графику. Пустой blocks используй только для слайда, который по заданию содержит один заголовок. Результат status=draft и resource_id подтверждает сохранение переданных данных. Следующий шаг — проверить каждый слайд через inspect_presentation_slide с этим resource_id.",
-    "version": 6,
+    "instructions": "До первого вызова преобразуй поручение и исходный текст в полный массив slides по заданным правилам оформления. Для каждого слайда заполни blocks всеми видимыми элементами: абзац → text.text, список → bullets.items, таблица → table.rows, изображение или логотип → image.file_id. Для изображения укажи UUID доступного файла. Для каждого блока задай box=[x, y, ширина, высота] в дюймах. В notes отдельно сохрани полный исходный текст, относящийся к слайду. Перед вызовом сверь по заданию число слайдов, видимые тезисы, показатели и графику. Пустой blocks используй только для слайда, который по заданию содержит один заголовок. Результат status=draft и resource_id подтверждает сохранение переданных данных. Следующий шаг — проверить каждый слайд через inspect_presentation_slide с этим resource_id. Результат содержит draft_revision всего черновика.",
+    "version": 7,
     "input_schema": {
       "type": "object",
       "properties": {
@@ -796,7 +796,8 @@
                       },
                       "required": [
                         "type",
-                        "text"
+                        "text",
+                        "box"
                       ]
                     },
                     {
@@ -842,7 +843,8 @@
                       },
                       "required": [
                         "type",
-                        "items"
+                        "items",
+                        "box"
                       ]
                     },
                     {
@@ -881,7 +883,8 @@
                       },
                       "required": [
                         "type",
-                        "file_id"
+                        "file_id",
+                        "box"
                       ]
                     },
                     {
@@ -924,7 +927,8 @@
                       },
                       "required": [
                         "type",
-                        "rows"
+                        "rows",
+                        "box"
                       ]
                     },
                     {
@@ -991,7 +995,8 @@
                       "required": [
                         "type",
                         "chart_type",
-                        "series"
+                        "series",
+                        "box"
                       ]
                     }
                   ],
@@ -1062,12 +1067,18 @@
         },
         "status": {
           "const": "draft"
+        },
+        "draft_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
         }
       },
       "required": [
         "resource_id",
         "slides_count",
-        "status"
+        "status",
+        "draft_revision"
       ],
       "additionalProperties": false
     },
@@ -1078,8 +1089,8 @@
     "id": "inspect_presentation_slide",
     "name": "Проверить один слайд черновика презентации",
     "description": "Проверяет геометрию одного слайда черновика по resource_id и slide_number. Возвращает ошибки и предупреждения.",
-    "instructions": "Передай resource_id черновика и номер слайда, начиная с 1. ok=true означает, что инспектор не нашёл ошибок геометрии. Отдельно проверь warnings и сверь видимые блоки с заданием. Для правки прочитай слайд через get_presentation_slide, передай его целиком в put_presentation_slide и повтори инспекцию того же номера.",
-    "version": 2,
+    "instructions": "Передай resource_id черновика и номер слайда, начиная с 1. ok=true означает, что инспектор не нашёл ошибок геометрии. Отдельно проверь warnings и сверь видимые блоки с заданием. Для правки прочитай слайд через get_presentation_slide, передай его целиком в put_presentation_slide и повтори инспекцию того же номера. Результат содержит draft_revision всего черновика.",
+    "version": 3,
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1152,6 +1163,11 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "draft_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
         }
       },
       "required": [
@@ -1160,7 +1176,8 @@
         "ok",
         "errors",
         "warnings",
-        "layout_constraints"
+        "layout_constraints",
+        "draft_revision"
       ],
       "additionalProperties": false
     },
@@ -1171,8 +1188,8 @@
     "id": "get_presentation_slide",
     "name": "Прочитать полный слайд черновика презентации",
     "description": "Читает полный слайд из черновика по resource_id и slide_number.",
-    "instructions": "Передай resource_id черновика и номер слайда, начиная с 1. Поле slide содержит видимые блоки, заметки и параметры слайда. Для исправления измени нужные поля в этом объекте и передай его целиком в put_presentation_slide вместе с полученным slide_revision. box содержит [x, y, ширина, высота] в дюймах.",
-    "version": 2,
+    "instructions": "Передай resource_id черновика и номер слайда, начиная с 1. Поле slide содержит видимые блоки, заметки и параметры слайда. Для исправления измени нужные поля в этом объекте и передай его целиком в put_presentation_slide вместе с полученным slide_revision. box содержит [x, y, ширина, высота] в дюймах. Результат содержит draft_revision всего черновика.",
+    "version": 3,
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1213,13 +1230,19 @@
         },
         "slide": {
           "type": "object"
+        },
+        "draft_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
         }
       },
       "required": [
         "resource_id",
         "slide_number",
         "slide_revision",
-        "slide"
+        "slide",
+        "draft_revision"
       ],
       "additionalProperties": false
     },
@@ -1230,8 +1253,8 @@
     "id": "put_presentation_slide",
     "name": "Заменить слайд черновика презентации",
     "description": "Заменяет один слайд целиком в существующем черновике и сбрасывает результат проверки этого слайда.",
-    "instructions": "Передай тот же resource_id и slide_number, которые использовал в get_presentation_slide, и slide_revision из его результата. При конфликте ревизии снова прочитай слайд и примени правку к актуальной структуре. Объект slide должен содержать все блоки и заметки, включая поля, которых правка не касается. Геометрия блока задаётся в box=[x, y, ширина, высота] в дюймах. При inspection_required=true повтори inspect_presentation_slide для того же слайда.",
-    "version": 5,
+    "instructions": "Передай тот же resource_id и slide_number, которые использовал в get_presentation_slide, и slide_revision из его результата. При конфликте ревизии снова прочитай слайд и примени правку к актуальной структуре. Объект slide должен содержать все блоки и заметки, включая поля, которых правка не касается. Геометрия блока задаётся в box=[x, y, ширина, высота] в дюймах. При inspection_required=true повтори inspect_presentation_slide для того же слайда. Результат содержит draft_revision всего черновика.",
+    "version": 6,
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1313,7 +1336,8 @@
                     },
                     "required": [
                       "type",
-                      "text"
+                      "text",
+                      "box"
                     ]
                   },
                   {
@@ -1359,7 +1383,8 @@
                     },
                     "required": [
                       "type",
-                      "items"
+                      "items",
+                      "box"
                     ]
                   },
                   {
@@ -1397,7 +1422,8 @@
                     },
                     "required": [
                       "type",
-                      "file_id"
+                      "file_id",
+                      "box"
                     ]
                   },
                   {
@@ -1440,7 +1466,8 @@
                     },
                     "required": [
                       "type",
-                      "rows"
+                      "rows",
+                      "box"
                     ]
                   },
                   {
@@ -1507,7 +1534,8 @@
                     "required": [
                       "type",
                       "chart_type",
-                      "series"
+                      "series",
+                      "box"
                     ]
                   }
                 ],
@@ -1580,12 +1608,18 @@
         },
         "inspection_required": {
           "const": true
+        },
+        "draft_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
         }
       },
       "required": [
         "resource_id",
         "slide_number",
-        "inspection_required"
+        "inspection_required",
+        "draft_revision"
       ],
       "additionalProperties": false
     },
@@ -1596,8 +1630,8 @@
     "id": "save_presentation",
     "name": "Сохранить проверенный черновик в файл PPTX",
     "description": "Собирает редактируемый файл .pptx из проверенного черновика.",
-    "instructions": "Передай resource_id черновика и filename с расширением .pptx. Перед сохранением сверь слайды с заданием и получи ok=true от inspect_presentation_slide для каждого слайда после его последнего изменения. Результат status=saved содержит id готового файла и download_url. Для проверки собранного файла вызови read_presentation с file_id, равным полю id из этого результата. Для показа макета используй preview_presentation с resource_id.",
-    "version": 1,
+    "instructions": "Передай resource_id черновика и filename с расширением .pptx. Перед сохранением сверь слайды с заданием и получи ok=true от inspect_presentation_slide для каждого слайда после его последнего изменения. Результат status=saved содержит id готового файла и download_url. Для проверки собранного файла вызови read_presentation с file_id, равным полю id из этого результата. Для показа макета используй preview_presentation с resource_id. Результат содержит draft_revision всего черновика. Передай актуальную draft_revision. После новой правки используй новую ревизию. Для показа сохранённой презентации используй draft_revision из результата сохранения.",
+    "version": 2,
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1624,11 +1658,17 @@
           "type": "string",
           "format": "uuid",
           "x-context-override": true
+        },
+        "draft_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
         }
       },
       "required": [
         "resource_id",
-        "filename"
+        "filename",
+        "draft_revision"
       ],
       "additionalProperties": false
     },
@@ -1654,11 +1694,17 @@
           "items": {
             "type": "object"
           }
+        },
+        "draft_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
         }
       },
       "required": [
         "resource_id",
-        "format"
+        "format",
+        "draft_revision"
       ],
       "additionalProperties": false
     },
@@ -1670,8 +1716,8 @@
     "id": "preview_presentation",
     "name": "Показать черновик презентации",
     "description": "Показывает текущий черновик презентации в PNG с заданным кеглем и расположением блоков, включая видимые дефекты макета.",
-    "instructions": "Передай resource_id текущего черновика. Для одного слайда укажи slide_number, для всех слайдов опусти его. После инспекции и попыток исправить замечания покажи текущую редакцию. Если ошибки остались, покажи её с имеющимися дефектами и перечисли оставшиеся замечания. Для выдачи готового PPTX используй save_presentation.",
-    "version": 4,
+    "instructions": "Передай resource_id текущего черновика. Для одного слайда укажи slide_number, для всех слайдов опусти его. После инспекции и попыток исправить замечания покажи текущую редакцию. Если ошибки остались, покажи её с имеющимися дефектами и перечисли оставшиеся замечания. Для выдачи готового PPTX используй save_presentation. Результат содержит draft_revision всего черновика. Передай актуальную draft_revision. После новой правки используй новую ревизию. Для показа сохранённой презентации используй draft_revision из результата сохранения.",
+    "version": 5,
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1684,15 +1730,37 @@
           "type": "integer",
           "minimum": 1,
           "description": "Порядковый номер слайда, начиная с 1."
+        },
+        "draft_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
         }
       },
       "required": [
-        "resource_id"
+        "resource_id",
+        "draft_revision"
       ],
       "additionalProperties": false
     },
     "output_schema": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "draft_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
+        },
+        "resource_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "draft_revision",
+        "resource_id"
+      ],
+      "additionalProperties": false
     },
     "side_effects": true,
     "idempotent": true,

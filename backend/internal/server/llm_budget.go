@@ -94,6 +94,11 @@ func llmBudgetKey(cfg M) string {
 	return hash([]string{str(cfg, "provider"), str(cfg, "base_url"), str(cfg, "model"), str(cfg, "api_key")})
 }
 
+// Without a reported or configured window the budget still stops here. The
+// installed application once followed one request to 774 thousand estimated
+// tokens before the server refused.
+const llmUnknownWindowCeiling = 131072
+
 // A runner's context is an allocation setting, never a per-prompt budget.
 func sharedLLMContext(cfg M) int {
 	if n := int(num(cfg, "context_length")); n >= 4096 && n <= 131072 {
@@ -109,7 +114,7 @@ func withSharedLLMContext(cfg M, size int) M {
 	return fixed
 }
 func isLLMContextSetting(key string) bool {
-	return key == "context_length" || key == "max_context_length" || key == "context_mode"
+	return key == "context_length" || key == "max_context_length" || key == "context_mode" || key == "server_context_length"
 }
 
 func chooseLLMContext(input, output, current, ceiling int) (int, error) {
@@ -159,7 +164,7 @@ func (q *request) budgetLLM(ctx context.Context, cfg M, messages []M, schema jso
 	return effective, nil
 }
 
-func (s *Server) observeLLMTokens(cfg M, messages []M, schema json.RawMessage, result M) {
+func (s *Server) observeLLMTokens(cfg M, request, decision string, messages []M, schema json.RawMessage, result M) {
 	input, output := int(num(result, "prompt_eval_count")), int(num(result, "eval_count"))
 	if usage := obj(result, "usage"); usage != nil {
 		input, output = int(num(usage, "prompt_tokens")), int(num(usage, "completion_tokens"))
@@ -167,7 +172,9 @@ func (s *Server) observeLLMTokens(cfg M, messages []M, schema json.RawMessage, r
 	if input <= 0 {
 		return
 	}
-	_, size := llmInputEstimate(messages, schema)
+	// The server counts the prompt, not the response schema sent beside it.
+	estimated, size := llmInputEstimate(messages, nil)
+	s.observeLLMPromptTokens(llmBudgetKey(cfg), request, decision, estimated, input, size)
 	if size > 0 && input <= 1<<24 {
 		ratio := float64(input) / float64(size)
 		key := llmBudgetKey(cfg)
@@ -178,5 +185,5 @@ func (s *Server) observeLLMTokens(cfg M, messages []M, schema json.RawMessage, r
 			}
 		}
 	}
-	slog.Info("LLM token usage", "input_tokens", input, "output_tokens", output, "context_tokens", cfg["context_length"])
+	slog.Info("LLM token usage", "input_tokens", input, "output_tokens", output, "context_tokens", cfg["context_length"], "input_tokens_estimated", estimated)
 }

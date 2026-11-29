@@ -66,7 +66,7 @@ python3 scripts/llm_lab.py test --suite protocol-ab --timeout 30m
 Исполняемый стенд:
 [`llm_protocol_ab_live_test.go`](../../backend/internal/server/llm_protocol_ab_live_test.go).
 Нужны уже настроенный приватный профиль, собственная БД лаборатории и
-браузерный runtime, описанные в [инструкции](../llm-headless-lab.md).
+браузерный runtime, описанные в [инструкции](../development/llm-headless-lab.md).
 
 ## Интерпретация
 

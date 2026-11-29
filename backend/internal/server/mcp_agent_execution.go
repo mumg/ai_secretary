@@ -206,9 +206,14 @@ func (s *Server) mcpAgentAwaitExecution(ctx context.Context, client string, init
 func (q *request) mcpAgentReadExecution(client string, args M) M {
 	run := q.mcpAgentOwnedRun(client, str(args, "execution_id"), false)
 	info := mcpAgentExecutionInfo(run)
-	steps := q.wfRows(`SELECT id,node_id,state,nullif(error,'') AS error FROM wf_steps WHERE run_id=$1 AND node_id NOT IN('step-0','step-2') ORDER BY created_at,id`, run["id"])
+	steps := q.wfRows(`SELECT id,node_id,state,nullif(error,'') AS error,operation->>'error_code' AS error_code FROM wf_steps WHERE run_id=$1 AND node_id NOT IN('step-0','step-2') ORDER BY created_at,id`, run["id"])
 	info["steps"] = steps
 	for _, step := range steps {
+		if step["error_code"] == toolNotReachable {
+			info["error_code"] = toolNotReachable
+		} else {
+			delete(step, "error_code")
+		}
 		step["state"] = mcpAgentPublicState(str(step, "state"))
 		if step["state"] == "WAITING_EFFECT" {
 			info["needs_reconciliation"] = true
@@ -220,6 +225,10 @@ func (q *request) mcpAgentReadExecution(client string, args M) M {
 		if result == nil {
 			// Some native components publish to a named context slot instead.
 			result = out
+		}
+		if toolResultNotReachable(obj(M{"result": result}, "result")) {
+			info["error_code"] = toolNotReachable
+			info["state"] = "FAILED"
 		}
 		if args["offset"] == nil && args["limit"] == nil {
 			info["result"] = result

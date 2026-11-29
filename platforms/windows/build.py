@@ -93,8 +93,6 @@ def source_copy(destination, build_version=None):
     shutil.copytree(ROOT / "platforms/web/public", destination / "backend/web", ignore=shutil.ignore_patterns("downloads"))
     subprocess.run([sys.executable, str(ROOT / "scripts/build_builtin_plugins.py"),
                     str(destination / "plugins")], check=True)
-    subprocess.run([sys.executable, str(ROOT / "scripts/build_builtin_skills.py"),
-                    str(destination / "plugins")], check=True)
     version = build_version or (ROOT / "version").read_text(encoding="utf-8").strip()
     env = {**os.environ, "CGO_ENABLED": "0", "GOOS": "windows", "GOARCH": "amd64"}
     (destination / "setup").mkdir()

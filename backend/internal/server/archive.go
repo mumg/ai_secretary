@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -143,6 +144,13 @@ func (q *request) resultRead(m M, detail bool) M {
 	if !detail {
 		return project("MeetingResultRead", m)
 	}
+	if m["parent_result_id"] == nil {
+		important := objectImportant(m)
+		if m["manual_important"] == nil {
+			important = important || slices.ContainsFunc(children, objectImportant)
+		}
+		m["important"] = important
+	}
 	participants := []any{}
 	if m["calendar_meeting_id"] != nil {
 		meeting := q.get("meetings", m["calendar_meeting_id"])
@@ -199,7 +207,11 @@ func (q *request) resultRead(m M, detail bool) M {
 		}
 	}
 	m["participant_summaries"] = summaries
-	return project("MeetingResultDetail", m)
+	read := project("MeetingResultDetail", m)
+	if m["parent_result_id"] != nil {
+		delete(read, "important")
+	}
+	return read
 }
 func (s *Server) archiveRoutes() {
 	s.route("GET /api/v1/threads", false, func(q *request) any {

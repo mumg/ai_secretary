@@ -11,7 +11,7 @@ import (
 	sessionchat "github.com/mumg/ai_secretary/backend/internal/chat"
 )
 
-const chatResourceContinuationRules = `При продолжении разрешай «покажи», «открой» и другие ссылки без названия по последнему относящемуся к просьбе результату текущего чата. Учитывай вид результата из истории и tool_resources, даже когда его тема подходит и другому навыку. Для показа существующего артефакта используй тот же resource_id и preview_tool_id из его записи, если он указан. Если функции ещё нет среди объявленных, найди её через tools_search. Показ использует текущий артефакт и не разрешает менять формат или создавать новый. Если совместимый показ недоступен, дай подтверждённую ссылку на этот же файл или объясни ограничение. Если подходят несколько результатов, а из истории нельзя выбрать один, уточни какой.
+const chatResourceContinuationRules = `При продолжении разрешай «покажи», «открой» и другие ссылки без названия по последнему относящемуся к просьбе результату текущего чата. Учитывай вид результата из истории и tool_resources, даже когда его тема подходит и другому навыку. Для показа черновика используй его resource_id и preview_tool_id. Если у выгрузки есть current_source_file, для показа или правки файла передавай current_source_file.id в file_id. Если функции ещё нет среди объявленных, найди её через tools_search. Показ использует текущий артефакт и не разрешает менять формат или создавать новый. Если совместимый показ недоступен, дай подтверждённую ссылку на этот же файл или объясни ограничение. Если подходят несколько результатов, а из истории нельзя выбрать один, уточни какой.
 При создании результата проверь полноту видимого содержания по заданию и навыку. Успешная проверка геометрии и сохранение файла подтверждают только эти операции.
 После создания черновика презентации следующим шагом вызови инспекцию с resource_id. Черновик читается или изменяется по resource_id, готовый файл читается по file_id из результата экспорта. Попытайся исправить замечания и повторно проверь изменённые слайды. Затем оцени, готов ли макет или оставшиеся ошибки уже не удаётся исправить. Покажи текущую версию в обоих случаях и заверши ответ. Если ошибки остались, назови их. Если нужен готовый файл, после успешной инспекции выполни экспорт и прочитай сохранённый файл до показа. При просьбе только о файле дай ссылку или причину, по которой сохранить его не удалось. Показ подтверждают фактические PNG в результате рендера.`
 
@@ -62,6 +62,12 @@ func (q *request) workflowSessionChat(env, step, run M) (string, []int) {
 		c["chat_answer"] = chatWorkflowReply(q.contactText("Выполнение остановлено. Завершённые действия сохранены.", "Execution stopped. Completed actions are retained.", "执行已停止，已完成的操作已保留。"))
 		return "COMPLETED", []int{0}
 	}
+	if waiting, stopped := q.chatAwaitSourceChoice(env, step, run, state, current, live); waiting {
+		return q.waitSessionChat(env, step, true)
+	} else if stopped {
+		c["chat_answer"] = chatWorkflowReply(q.contactText("Выполнение остановлено. Полученные материалы сохранены.", "Execution stopped. Retrieved materials are retained.", "执行已停止，已获取的资料已保留。"))
+		return "COMPLETED", []int{0}
+	}
 	revision := hash(current["user_updates"])
 	if previous := str(state, "updates_revision"); previous != "" && previous != revision {
 		state["retry_start_round"] = state["round"]
@@ -78,7 +84,7 @@ func (q *request) workflowSessionChat(env, step, run M) (string, []int) {
 	names, addresses := q.identity()
 	original["user_identity"] = M{"names": names, "addresses": addresses}
 	catalog := q.toolCatalog()
-	catalog = slices.DeleteFunc(catalog, func(tool M) bool { return tool["id"] == "core.workflow.save" })
+	catalog = slices.DeleteFunc(catalog, func(tool M) bool { return tool["id"] == "core.workflow.save" || chatSourceSkipped(state, tool) })
 	observations := workflowRecords(state["observations"])
 	draft := chatSessionUnshownDraft(catalog, observations)
 	resources := q.chatPriorToolResources(current)
@@ -173,6 +179,10 @@ func (q *request) workflowSessionChat(env, step, run M) (string, []int) {
 					prompt += "\nПользователь запросил графический показ. Закончи инспекцию и доступные правки текущего черновика, затем вызови его preview_tool_id из tool_resources. Текстовое описание не подтверждает показ."
 				}
 				live.publish(chatUpdate{Stage: "generating", Message: "Модель обрабатывает запрос"})
+			}
+			if len(obj(state, "source_availability")) > 0 {
+				input["source_availability"] = state["source_availability"]
+				prompt += "\n" + chatSourceAvailabilityPrompt
 			}
 			reply, err := q.analysisValue(AnalysisRequest{
 				Purpose: "chat_tools", Prompt: prompt, nativeChatTools: true, chatFinalOnly: final, Input: q.chatTimeInput(input),

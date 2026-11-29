@@ -1,0 +1,28 @@
+{
+  "id": "chat-plan-parent-row-per-object",
+  "kind": "chat_plan_parent_row_per_object",
+  "status": "implemented",
+  "condition": "A synthetic chat request asks for a presentation of ten slides with the presentation method loaded before planning. Measured on the local model: with reasoning the plan carries one agent per slide; without it the plan comes back as parent steps, one per slide, in 20 of 20 repeats, and an explicit prompt rule does not change that. A plan written without reasoning after a lost skill search also turned two general steps into parent work without an agent. On the replaced local model a planning decision repeated context reading (core.context.refresh without an object) until the rounds ran out instead of planning. It also wrote one assignment for slides 1–10 in place of ten.",
+  "reported_behavior": "The same kind of request is planned differently from run to run: one run delegates ten agents, another accepts thirteen parent steps with agent=null (draft, inspect_slide_1 … inspect_slide_10, save, preview). The accepted plan does not follow the delegation rule, and the whole deck is driven by the main plan.",
+  "expected_behavior": "A plan returned by a recovery that had to drop reasoning is not kept and is generated again with reasoning. Skill reads and batches recover without reasoning as before, and a model that refused reasoning fields is not asked again. A new or revised plan with a row of numbered parent steps is not accepted. A plan of several steps that delegates nothing is accepted only when each parent step names its single call, and on execution such a step calls only that tool. Stable arguments of an agent assignment are completed from the tool contracts: the number of a numbered step and the result of the declared source call. A method that states its order for planning is read as that statement by planning decisions and in full by the executing steps. Preparatory reading that repeats without new data or reaches four rounds is closed: the next decision cannot read further and is taken with the data at hand, without pausing the request; a refresh without an object in the request is refused with that explanation. A step that several assignments depend on is the parent's shared step: written as a single-tool agent without bound inputs, it is returned to the parent with that call declared. One assignment serves one object: an assignment whose tools need the number of an object binds that number, or declares fan_out and the core writes one assignment per object of the range. A single assignment that names no object is accepted and, at execution, runs in a fresh context once per object that a completed result counts (slides_count of the draft); several such assignments are returned to the model. On execution a declared parent step may read, use working memory and ask the user before its call; a batch with another changing call of the step, or with a tool reserved for the agents of the following steps, is rejected once with the rule and the plan stays; a repeated batch proceeds.",
+  "checks": [
+    "TestChatPlanRejectsParentRowPerObject",
+    "TestChatPlanKeepsAcknowledgedLegacyPlan",
+    "TestChatPlanWithoutDelegationNamesItsCalls",
+    "TestChatDeclaredCallIsAvailable",
+    "TestChatDeclaredCallExcess",
+    "TestChatCompleteAgentBindings",
+    "TestChatPlanningSkillView",
+    "TestLLMPlanShapingDecision",
+    "TestLLMRegeneratePlanWithReasoning",
+    "TestPlanningReadsMethodBriefInsteadOfFullText",
+    "TestRepeatedPreparationIsClosedInsteadOfPausing",
+    "TestChatSharedStepsAreParents",
+    "TestChatPlanIndexAssignmentProblem",
+    "TestChatDelegatedFanOut",
+    "TestChatReservedAgentTools",
+    "TestChatFirstDeclaredCallReturn"
+  ],
+  "validation": "Unit checks on 2026-11-26. Live lab with the local model: see regression/README.md.",
+  "automated_live_check": "TestLiveChatPlanWithoutReasoningKeepsExecutorRule"
+}

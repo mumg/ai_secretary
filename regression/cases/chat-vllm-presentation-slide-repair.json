@@ -1,0 +1,10 @@
+{
+  "id": "chat-vllm-presentation-slide-repair",
+  "kind": "chat_vllm_presentation_slide_repair",
+  "status": "implemented",
+  "initial_condition": "В чате создают учебную презентацию из десяти слайдов. Агент читает слайд с ошибкой макета и запрашивает у vLLM аргументы полной замены слайда. Движок уже использует xgrammar.",
+  "reported_behavior": "vLLM выбирает guidance из-за сочетания pattern и maxLength для slide.id и возвращает потоковую ошибку до генерации аргументов.",
+  "observed_follow_up": "После отказа агентов родитель попытался сохранить черновик. После отказа сохранения он повторил недопустимые вызовы с полем \".\" внутри slide, и чат приостановился. Проверка грамматики не покрывает этот путь восстановления.",
+  "expected_behavior": "XGrammar принимает структуру полной замены слайда. Валидация аргументов инструмента сохраняет исходные ограничения на идентификатор.",
+  "automated_checks": ["TestCompatibleGrammarForOfficeSlideReplacement"]
+}

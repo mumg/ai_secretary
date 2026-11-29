@@ -25,18 +25,17 @@ func TestDynamicChatDiscoversAddressBookAfterInitialTools(t *testing.T) {
 		}
 		switch calls.Add(1) {
 		case 1:
-			for _, id := range []string{chatToolSearchID, "core.skills.search", "core.skills.read"} {
-				if !fixtureDeclaresChatTool(input, id) {
-					t.Error("initial declaration missing", id)
+			// Planning is offered the whole catalog: the address book is there
+			// from the start, and a search for it still works.
+			for _, toolID := range []string{chatToolSearchID, "core.skills.search", "core.skills.read", "core.address_book.search"} {
+				if !fixtureDeclaresChatTool(input, toolID) {
+					t.Error("initial declaration missing", toolID)
 				}
-			}
-			if fixtureDeclaresChatTool(input, "core.address_book.search") || fixtureDeclaresChatTool(input, "function:"+id) {
-				t.Error("initial catalog exposed a subject or unrelated tool")
 			}
 			return M{"action": "search", "query": "address_book.search"}
 		case 2:
 			tool := chatCatalogTool(workflowRecords(input["tools"]), "core.address_book.search")
-			if str(tool, "name") == "" || fixtureDeclaresChatTool(input, "function:"+id) {
+			if str(tool, "name") == "" {
 				t.Error("discovery did not provide the requested planning contract")
 			}
 			return M{"action": "call", "tool_id": "core.address_book.search", "arguments": M{"query": "Лидия Примерная"}}
@@ -142,5 +141,44 @@ func TestKnowledgeFindersBringResearchTool(t *testing.T) {
 	}
 	if again := chatToolCompanions(catalog, tools); len(again) != 3 {
 		t.Fatal("Companion duplicated", again)
+	}
+}
+
+func TestChatPlanningToolsIncludesActiveSkillDependencies(t *testing.T) {
+	catalog := []M{
+		{"id": "core.skills.read"},
+		{"id": "drawio:inspect_drawio", "description": "Прочитать исходник"},
+		{"id": "drawio:export_png", "side_effects": true, "description": "Экспортировать изображение"},
+		{"id": "synthetic:unrelated"},
+		{"id": "synthetic:old"},
+	}
+	skills := []M{
+		{"status": "active", "tool_ids": []string{"drawio:inspect_drawio", "drawio:export_png", "drawio:inspect_drawio", "synthetic:missing"}},
+		{"status": "changed", "tool_ids": []string{"synthetic:old"}},
+	}
+	first := chatSessionTools(catalog, nil)
+	offered := chatPlanningTools(catalog, first, nil, skills)
+	if len(offered) != len(first)+2 {
+		t.Fatalf("expected exactly two available skill contracts in addition to the initial tools: %v", offered)
+	}
+	for _, id := range []string{"drawio:inspect_drawio", "drawio:export_png"} {
+		tool := chatCatalogTool(offered, id)
+		if tool == nil || chatToolSummary(tool)["description"] == "" {
+			t.Errorf("missing usable planning contract for %s", id)
+		}
+	}
+	if withoutSkill := chatPlanningTools(catalog, first, nil, nil); len(withoutSkill) != len(first) {
+		t.Fatal("the initial tool list must stay small without an active skill")
+	}
+}
+
+func TestChatFileInputsIncludesCurrentPreviewSource(t *testing.T) {
+	const current = "00000000-0000-4000-8000-000000000021"
+	const historical = "00000000-0000-4000-8000-000000000022"
+	preview := M{"current_source_file": M{"id": current, "filename": "exercise.drawio"},
+		"context_ref": M{"file_id": historical}}
+	files := chatFileInputs(nil, nil, preview, preview)
+	if len(files) != 1 || !slicesContainsFile(files, current) {
+		t.Fatalf("expected only the current editable source once, got %v", files)
 	}
 }

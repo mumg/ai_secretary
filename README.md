@@ -21,8 +21,9 @@
 - [`requirements/`](requirements/README.md) — требования, сценарии и спецификации интеграций.
 - [`platforms/`](platforms/README.md) — Android, iOS, macOS, Windows, Linux, удалённый клиент, веб, расширение браузера и Docker-развёртывание.
 - `backend/`, `document-parser/`, `embedding-service/` — общие серверные компоненты.
-- `plugins/` и `plugin-sdk/` — плагины и их SDK; `docs/` — руководства и архитектурные решения.
-- [Архитектура приложения](docs/architecture.md) — компоненты, связи и поток фонового анализа.
+- `plugins/` и `plugin-sdk/` — плагины и их SDK.
+- [`docs/`](docs/README.md) — руководства, архитектура, инструкции по выпуску и отчёты проверок.
+- [Архитектура приложения](docs/architecture/architecture.md) — компоненты, связи и поток фонового анализа.
 - `assets/`, `localization/`, `scripts/`, `tests/`, `regression/` — общие ресурсы и инструменты.
 - `dist/` — локальные результаты сборок; `data/`, `secrets/`, `.env` — локальные данные и настройки, исключённые из Git.
 
@@ -163,7 +164,7 @@ Ollama в нём не запускалась, внешние источники 
 
 В новой версии Android соединение WebSocket существует только пока приложение
 видимо. В фоне уведомления доставляет Firebase; при возвращении все экраны
-получают актуальные данные. Подробнее: [каналы обновления](requirements/REALTIME.md).
+получают актуальные данные. Подробнее: [каналы обновления](requirements/product/REALTIME.md).
 
 ## Один поток — от сообщения до результата
 
@@ -282,8 +283,8 @@ push-уведомления — уже объединены в сквозной 
 
 # Техническая документация
 
-Пошаговое описание возможностей приложения: [руководство пользователя](docs/user-guide.ru.md)
-([English](docs/user-guide.en.md), [中文](docs/user-guide.zh.md)). Оно также доступно
+Пошаговое описание возможностей приложения: [руководство пользователя](docs/guides/user-guide.ru.md)
+([English](docs/guides/user-guide.en.md), [中文](docs/guides/user-guide.zh.md)). Оно также доступно
 через кнопку «Руководство» рядом с «Настройки» в веб-интерфейсе и через
 настройки мобильного приложения.
 
@@ -292,16 +293,16 @@ push-уведомления — уже объединены в сквозной 
 серверные компоненты приложения запускаются Docker Compose.
 
 Полный контекст продукта и зафиксированные ограничения находятся в
-[requirements/REQUIREMENTS.md](requirements/REQUIREMENTS.md).
+[requirements/product/REQUIREMENTS.md](requirements/product/REQUIREMENTS.md).
 
 Для собственных парсеров и интеграций доступен идемпотентный
-[API внешних источников задач](requirements/EXTERNAL_TASK_API.md).
+[API внешних источников задач](requirements/integrations/EXTERNAL_TASK_API.md).
 
 Предварительная конфигурация корпоративной установки описана в
-[requirements/PRECONFIGURATION.md](requirements/PRECONFIGURATION.md).
+[requirements/operations/PRECONFIGURATION.md](requirements/operations/PRECONFIGURATION.md).
 
 Внешние загрузчики могут публиковать heartbeat, ошибки и числовые метрики через
-[API состояния компонентов](requirements/COMPONENT_STATUS_API.md).
+[API состояния компонентов](requirements/integrations/COMPONENT_STATUS_API.md).
 
 ## Быстрый запуск серверного контура
 
@@ -714,7 +715,7 @@ Workflow `Linux Go and Docker Hub images` проверяет Go-компонен
 после отправки этих исходников в GitHub.
 
 Пакет Tabs устанавливается отдельно через раздел «Плагины». Настройка доступа
-и перенос существующего источника описаны в [руководстве плагинов](docs/plugins.md).
+и перенос существующего источника описаны в [руководстве плагинов](docs/integrations/plugins.md).
 
 ## Компоненты
 
@@ -874,8 +875,8 @@ email недоступно, нажмите его значок именно на
 В веб-карточке такой результат помечен «По временным отметкам расшифровки»:
 интервал охватывает первую и последнюю реплики и не считается точным временем
 начала и окончания самой встречи.
-Технические подробности: [requirements/MTS_LINK.md](requirements/MTS_LINK.md) и
-[requirements/mts-link.openapi.yaml](requirements/mts-link.openapi.yaml).
+Технические подробности: [requirements/integrations/MTS_LINK.md](requirements/integrations/MTS_LINK.md) и
+[requirements/integrations/mts-link.openapi.yaml](requirements/integrations/mts-link.openapi.yaml).
 
 ## Android
 
@@ -1064,9 +1065,9 @@ WEB, Android, iOS, macOS, Windows, Linux и браузерное расшире�
 рядом с приложением (Linux: `/etc/ai-secretary/secretary-config.json`). Пользователь
 дополняет и переопределяет их в админке; в БД сохраняются только отличия.
 Поддерживаются Windows, macOS, Linux и Docker.
-[Формат JSON и установка через политики](requirements/PRECONFIGURATION.md).
+[Формат JSON и установка через политики](requirements/operations/PRECONFIGURATION.md).
 
-Ollama можно [установить дополнительно из настроек](requirements/OLLAMA.md) на Windows и macOS:
+Ollama можно [установить дополнительно из настроек](requirements/llm/OLLAMA.md) на Windows и macOS:
 с проверкой компьютера, загрузкой модели и явным переключением рабочего LLM.
 
 ### Политики мобильных уведомлений

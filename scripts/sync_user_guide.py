@@ -18,7 +18,7 @@ def main() -> None:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     for language in LANGUAGES:
-        source = ROOT / "docs" / f"user-guide.{language}.md"
+        source = ROOT / "docs" / "guides" / f"user-guide.{language}.md"
         content = source.read_bytes()
         if not content.startswith(b"# ") or content.count(b"\n## ") < 10:
             raise SystemExit(f"Incomplete user guide: {source}")

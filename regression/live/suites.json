@@ -3,9 +3,25 @@
     "tags": "live_llm",
     "run": "^TestLiveHeadless(VerificationEvidence|Chat)$"
   },
+  "inference-api": {
+    "tags": "live_llm",
+    "run": "^TestLiveInferenceChatAPIs$"
+  },
   "agent-planning": {
     "tags": "live_llm",
-    "run": "^TestLive(ModelPlansScopedAgents|DelegatedModelUsesEvidence)$"
+    "run": "^TestLive(ModelPlansScopedAgents|DelegatedModelUsesEvidence|ChatContinuesTenSlidePlanWithBoundInputs|ChatPlanWithoutReasoningKeepsExecutorRule)$"
+  },
+  "planning-modes": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatPlanningModes$"
+  },
+  "general-planning": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatGeneralPlanning$"
+  },
+  "general-journeys": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatGeneralJourneys$"
   },
   "regressions": {
     "tags": "regression",

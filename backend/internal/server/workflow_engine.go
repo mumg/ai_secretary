@@ -361,6 +361,15 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 			return false
 		}
 		node, _ := workflowDecode(run["graph"]).node(str(step, "node_id"))
+		if run["mode"] == "live" && run["object_type"] == "thread_topics" &&
+			(node.Type == "builtin.thread.analyze" || node.Type == "builtin.thread.save") &&
+			!boolean(q.one("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS acquired", "thread-topics:"+str(run, "object_id")), "acquired") {
+			// Already persisted overlapping workflows must also share the resource.
+			// Waiting for the other snapshot does not consume a model attempt.
+			q.wfExec(`UPDATE wf_steps SET state='RETRY',attempts=greatest(attempts-1,0),lease_token=NULL,lease_until=NULL,
+ next_at=now()+interval '10 seconds',updated_at=now() WHERE id=$1 AND lease_token=$2`, step["id"], token)
+			return false
+		}
 		env := workflowClone(obj(current, "input"))
 		restore := q.workflowExecutionScope(run)
 		defer restore()
@@ -395,10 +404,22 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 				q.workflowCancel(run, true)
 				return false
 			}
+			threadTopics := run["mode"] == "live" && run["object_type"] == "thread_topics"
+			if threadTopics {
+				q.wfExec("SELECT id FROM wf_runs WHERE id=$1 FOR UPDATE", run["id"])
+			}
 			// A delayed former claimant may find that recovery already assigned
 			// another token. It must not fail that execution or its domain object.
 			if len(q.wfRows(`SELECT id FROM wf_steps WHERE id=$1 AND lease_token=$2 AND state='RUNNING' FOR UPDATE`, step["id"], token)) == 0 {
 				return false
+			}
+			if threadTopics {
+				thread := obj(obj(run, "input"), "original")
+				q.exec("SELECT id FROM conversation_threads WHERE id=$1 FOR UPDATE", run["object_id"])
+				if !q.threadTopicsCurrent(thread) {
+					q.retireThreadTopicsWorkflow(run, thread)
+					return true
+				}
 			}
 
 			node, _ := workflowDecode(run["graph"]).node(str(step, "node_id"))

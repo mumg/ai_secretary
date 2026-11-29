@@ -14,10 +14,10 @@ LLM. Она ведёт полный цикл: просит презентаци�
 
 Требования, по которым проверяется поведение:
 
-- [Навык презентаций MWS](../../requirements/mts-presentation-skill.md)
-- [Предпросмотр результатов в AI-чате](../../requirements/chat-previews.md)
-- [Рабочая память сессии](../../requirements/chat-context-memory.md)
-- [Файлы чата](../../requirements/chat-files.md)
+- [Навык презентаций MWS](../../requirements/skills/mts-presentation-skill.md)
+- [Предпросмотр результатов в AI-чате](../../requirements/chat/chat-previews.md)
+- [Рабочая память сессии](../../requirements/chat/chat-context-memory.md)
+- [Файлы чата](../../requirements/chat/chat-files.md)
 
 Методика и ресурсы навыка: `skills/mts-presentation/`.
 Существующая основа живых проверок: `backend/internal/server/chat_previews_live_test.go`

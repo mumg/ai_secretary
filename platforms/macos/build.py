@@ -258,7 +258,6 @@ def build(payload_only=False, development=False):
     (payload / 'bin/node').chmod(0o755)
     shutil.copytree(ROOT / 'platforms/web/public', payload / 'web', ignore=shutil.ignore_patterns('downloads', '.DS_Store'))
     run(sys.executable, ROOT / 'scripts/build_builtin_plugins.py', OUT / 'plugins')
-    run(sys.executable, ROOT / 'scripts/build_builtin_skills.py', OUT / 'plugins')
     run(sys.executable, ROOT / 'platforms/browser-extension/build.py', '--output', OUT / 'ai-secretary-extension.zip', '--backend-web', payload / 'web')
     shutil.copy2(HERE / 'ca.cnf', payload / 'ca.cnf')
     shutil.copy2(HERE / 'postgres-launch.sh', payload / 'postgres-launch.sh')
@@ -382,12 +381,8 @@ def verify_bundled_plugins(directory):
         file = directory / item['file']
         if file.name not in expected_files or digest(file) != item['sha256']:
             raise ValueError(f'Invalid bundled plugin: {item["id"]}')
-    skills = json.loads((directory / 'skills.json').read_text())
-    if {item['id'] for item in skills} != {'mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops', 'skill-creator'} or len(skills) != 6:
-        raise ValueError('DMG must contain presentation, MR review, C4 architecture, ADR skills, TechGov YAML analysis and skill creation')
-    for item in skills:
-        if item['file'] != f"{item['id']}.zip" or digest(directory / item['file']) != item['sha256']:
-            raise ValueError('Invalid bundled skill checksum')
+    if (directory / 'skills.json').exists() or any(directory.glob('*.zip')):
+        raise ValueError('DMG contains bundled skills')
 
 
 

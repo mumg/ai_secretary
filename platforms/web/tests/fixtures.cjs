@@ -382,7 +382,7 @@ function createAPI(data = fixtures()) {
       data.system.components.find(c => c.id === "processing").metrics.paused = body.paused ? 1 : 0;
       return ok({paused:body.paused});
     }
-    if (p === "/ui/config") return ok({ timezone: "Europe/Moscow" });
+    if (p === "/ui/config") return ok({ timezone: "Europe/Moscow", important_enabled: data.importantEnabled === true });
     if (p === "/system/status") return ok(data.system);
     if (p === "/system/processing/force" && method === "POST") return ok({released: 3, queues: {events: 3}});
     if (/^\/system\/llm-requests\/\d+\/retry$/.test(p) && method === "POST") return ok({ queued: true });

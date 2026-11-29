@@ -123,12 +123,13 @@ func (c Config) Defaults() Object {
 		"ai_instructions":       "",
 		"server":                Object{"timezone": "Europe/Moscow", "public_url": c.PublicURL, "log_level": Env("LOG_LEVEL", "INFO"), "response_language": "ru"},
 		"calendar":              Object{"country": "RU", "workday_start": "10:00", "workday_end": "17:00", "daily_plan_time": "08:00", "auto_update": true, "weekend_due_policy": "previous_workday", "working_dates": []any{}, "non_working_dates": []any{}},
-		"llm":                   Object{"provider": provider, "base_url": baseURL, "model": model, "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300), "max_parallel_requests": float64(1)},
+		"llm":                   Object{"provider": provider, "base_url": baseURL, "model": model, "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300), "max_parallel_requests": float64(1), "thinking_mode": "auto"},
 		"embedding":             EmbeddingDefaults(),
 		"worker":                Object{"poll_interval_seconds": float64(60), "batch_size": float64(10), "ranking_interval_seconds": float64(900), "processing_paused": false},
 		"notifications":         Object{"due_soon_minutes": float64(60), "overdue_repeat_hour": float64(10), "mode": "immediate", "quiet_hours_enabled": false, "quiet_start": "22:00", "quiet_end": "08:00", "daily_summary": true},
 		"document_parser":       Object{"timeout_seconds": float64(30), "max_bytes": float64(26214400), "max_characters": float64(100000)},
 		"meeting_results":       Object{"automation": "none"},
+		"analysis_importance":   Object{"enabled": false},
 		"automation":            Object{"outgoing_mail_to_drafts": false},
 		"mail_signature":        Object{"text": "", "images": []any{}},
 		"communication_sources": Object{"initial_sync_days": float64(30)}, "identity": Object{"names": []any{}}, "relationships": Object{"managers": []any{}, "reports": []any{}}, "analysis_filters": Object{"stop_words": []any{}, "excluded_addresses": []any{}},
@@ -251,6 +252,9 @@ func Validate(p Object) error {
 	if _, ok := Section(p, "automation")["outgoing_mail_to_drafts"].(bool); !ok {
 		return errors.New("invalid automation.outgoing_mail_to_drafts")
 	}
+	if _, ok := Section(p, "analysis_importance")["enabled"].(bool); !ok {
+		return errors.New("invalid analysis_importance.enabled")
+	}
 	if mode := Text(meetingResults, "automation"); mode != "none" && mode != "send" && mode != "draft" {
 		return errors.New("meeting_results.automation must be none, send, or draft")
 	}
@@ -312,7 +316,12 @@ func Validate(p Object) error {
 		}
 	}
 	llm := Section(p, "llm")
-	if Text(llm, "provider") != "fastflowlm" && Text(llm, "provider") != "llama_cpp" && Text(llm, "provider") != "ollama" && Text(llm, "provider") != "openai" && Text(llm, "provider") != "lmstudio" && Text(llm, "provider") != "openai_compatible" {
+	if mode, exists := llm["thinking_mode"]; exists && mode != "auto" && mode != "on" && mode != "off" {
+		return errors.New("invalid LLM thinking mode")
+	}
+	switch Text(llm, "provider") {
+	case "fastflowlm", "llama_cpp", "llama_cpp_external", "ollama", "vllm", "openai", "lmstudio", "openai_compatible":
+	default:
 		return errors.New("invalid LLM provider")
 	}
 	u, e := url.Parse(Text(llm, "base_url"))

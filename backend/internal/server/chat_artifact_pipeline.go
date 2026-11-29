@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -20,7 +21,7 @@ media_type каждого tool-шага — формат ВЫХОДА из capab
 generate/text создаёт raw текст файла по навыкам. media_type должен соответствовать входу следующего инструмента. Исходник сохраняется до передачи инструменту. Для XML-диаграммы после generate запланируй доступные transform (автораскладка), render (сохранить PNG), show (показать сохранённый PNG); при отсутствии этих возможностей достаточно show резервного формата из capabilities. input у transform/render=document, у show=rendered.
 generate/json создаёт рабочий JSON-макет. query этого шага описывает требуемую сборку для выбора совместимого контракта генерации. После generate/json запланируй inspect (проверить макет), create (сохранить конечный файл), show (показать все страницы); input=value. Наличие файла не означает показ.
 Формат и оформление определяются поручением и загруженными skills/resources. Сохрани все темы, числа, единицы и условия. Полное исходное содержание каждого слайда должно остаться в notes. Не добавляй вымышленные факты.
-input: none — новый результат; document — сохранённый исходник; value — рабочий JSON-макет; rendered — сохранённый PNG текущей ревизии.
+input=none допустим только для kind=generate, когда модель создаёт новый исходник из запроса и прочитанных материалов. У kind=tool входом служит уже созданный результат: document — сохранённый исходник, value — рабочий JSON-макет, rendered — сохранённый PNG текущей ревизии. Для новой XML-диаграммы начни с {"kind":"generate","operation":"generate","input":"none","format":"text","media_type":"text/plain"} и заполни goal и query. Следующий transform получает этот исходник через input=document; его media_type берётся из выхода инструмента.
 final_media_type — MIME самого конечного файла (например application/vnd.jgraph.mxfile для example.drawio), всегда отдельно от MIME выдачи show. Ссылка на скачивание — способ доставки, её служебный MIME никогда не является final_media_type. Для показа готового файла final_media_type равен его media_type из artifacts; filename — его простое имя с расширением. Шаг generate имеет operation=generate; tool имеет фактическую операцию. Поля всех шагов обязательны; format=text используется для файлового входа, json — для рабочего макета.
 При failure пересмотри только незавершённую часть. При ошибке показа с готовым PNG используй его, не повторяй генерацию и рендер. Сохрани пригодные результаты. Если есть document, продолжай тот же артефакт: source_artifact_id равен document.id. Ошибки технического оформления решай сам, без вопросов пользователю о размерах и компоновке. Если repair_strategy=reflow, точечная правка не решила проблему: запланируй generate/json с исходным value, выбери другую компоновку затронутых частей, сохрани смысл, факты, notes и ресурсы, затем inspect/create/show. Учитывай previous_attempts и failures, не повторяй отвергнутый вариант. Новый план объясняет оставшуюся работу goal. Ни план, ни ответ модели не подтверждают действие.`
 
@@ -31,6 +32,14 @@ func (q *request) artifactPipelineAvailable() bool {
 func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status string, outputs []int) {
 	original, c := obj(env, "original"), obj(env, "context")
 	state := obj(c, "artifact_pipeline")
+	c["tool_agent"] = state
+	live := &chatLiveWriter{server: q.server, ctx: q.Context, id: original["id"]}
+	if waiting, stopped := q.chatAwaitSourceChoice(env, step, run, state, original, live); waiting {
+		return q.waitSessionChat(env, step, true)
+	} else if stopped {
+		c["chat_answer"] = chatWorkflowReply(q.contactText("Выполнение остановлено. Полученные материалы сохранены.", "Execution stopped. Retrieved materials are retained.", "执行已停止，已获取的资料已保留。"))
+		return "COMPLETED", []int{0}
+	}
 	messages := map[string][3]string{
 		"prepare":   {"Загружаю правила оформления и готовлю поиск инструментов для файла", "Loading formatting rules and preparing file tools", "正在加载格式规则并准备文件工具"},
 		"plan":      {"Составляю план подготовки файла", "Planning the file preparation", "正在规划文件制作"},
@@ -55,8 +64,7 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 	}
 	message := q.contactText(words[0], words[1], words[2])
 
-	(&chatLiveWriter{server: q.server, ctx: q.Context, id: original["id"]}).publish(chatUpdate{Stage: "artifact_" + str(state, "phase"), Message: message})
-	c["tool_agent"] = state
+	live.publish(chatUpdate{Stage: "artifact_" + str(state, "phase"), Message: message})
 	wait := func() (string, []int) {
 		q.wfExec("UPDATE wf_steps SET input=$2,next_at=clock_timestamp()+interval '1 second',operation=jsonb_set(operation,'{retry_base}',to_jsonb(attempts)) WHERE id=$1", step["id"], workflowJSON(env))
 		return "WAITING_TIME", []int{}
@@ -141,12 +149,13 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 			return wait()
 		}
 		capabilities := []M{}
-		for _, tool := range q.artifactPipelineCatalog() {
+		pipelineCatalog := slices.DeleteFunc(q.artifactPipelineCatalog(), func(tool M) bool { return chatSourceSkipped(state, tool) })
+		for _, tool := range pipelineCatalog {
 			if len(obj(tool, "artifact_io")) > 0 {
 				capabilities = append(capabilities, pick(tool, "name", "description", "artifact_io"))
 			}
 		}
-		catalog := q.toolCatalog()
+		catalog := slices.DeleteFunc(q.toolCatalog(), func(tool M) bool { return chatSourceSkipped(state, tool) })
 		draftTools := artifactDraftTools(catalog)
 		summaries := toolCatalogSummary(draftTools)
 		input := M{"user_request": original["query"], "artifacts": q.artifactIndex(original), "skills": q.chatActiveSkills(state), "resources": q.chatSkillResourceContext(state["skill_resource_refs"], q.chatActiveSkills(state)), "capabilities": capabilities, "draft_tools": summaries, "previous_plan": state["plan"], "completed": state["completed"], "failure": state["failure"], "document": state["document"], "rendered": state["rendered"]}
@@ -157,7 +166,12 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		if state["repair_strategy"] == "reflow" && validUUID(str(obj(state, "document"), "id")) {
 			input["source"] = q.artifactLoad(original, obj(state, "document"))
 		}
-		plan, err := q.analysisValue(AnalysisRequest{Purpose: "artifact_plan", Schema: "ChatLegacyArtifactPlan", Prompt: artifactPlanPrompt + "\n" + chatContextPreparationPrompt + "\nДо плана прочитай необходимые исходные факты через action=prepare_context. Ресурсы навыка задают форму, а не содержание. Наличие прежнего черновика не означает, что анализ уже выполнен. Если составляешь линейный файловый план для нового анализа, включи generate по фактам. Для работы через инструмент редактируемого ресурса верни action=use_tools с его идентификатором из draft_tools.", Input: input, Reasoning: true})
+		prompt := artifactPlanPrompt + "\n" + chatContextPreparationPrompt + "\nДо плана прочитай необходимые исходные факты через action=prepare_context. Ресурсы навыка задают форму, а не содержание. Наличие прежнего черновика не означает, что анализ уже выполнен. Если составляешь линейный файловый план для нового анализа, включи generate по фактам. Для работы через инструмент редактируемого ресурса верни action=use_tools с его идентификатором из draft_tools."
+		if len(obj(state, "source_availability")) > 0 {
+			input["source_availability"] = state["source_availability"]
+			prompt += "\n" + chatSourceAvailabilityPrompt
+		}
+		plan, err := q.analysisValue(AnalysisRequest{Purpose: "artifact_plan", Schema: "ChatFileArtifactPlan", Prompt: prompt, Input: input, Reasoning: true})
 		if err != nil {
 			failStep(err.Error())
 			return wait()
@@ -212,8 +226,8 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 			delete(state, "document")
 			delete(state, "rendered")
 		}
-		registered := validUUID(str(obj(state, "document"), "file_id")) && obj(state, "document")["media_type"] == plan["final_media_type"] || boolean(artifactFormat(str(plan, "final_media_type"), q.artifactPipelineCatalog()), "source_text")
-		for _, tool := range q.artifactPipelineCatalog() {
+		registered := validUUID(str(obj(state, "document"), "file_id")) && obj(state, "document")["media_type"] == plan["final_media_type"] || boolean(artifactFormat(str(plan, "final_media_type"), pipelineCatalog), "source_text")
+		for _, tool := range pipelineCatalog {
 			a := obj(tool, "artifact_io")
 			if a["output_kind"] == "file" && a["output_media_type"] == plan["final_media_type"] {
 				registered = true
@@ -221,17 +235,17 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 			}
 		}
 		if !registered {
-			q.artifactEvent(original, "pipeline.fallback", M{"reason": "Для конечного формата используется прежний исполнитель инструментов", "media_type": plan["final_media_type"]})
+			q.artifactEvent(original, "pipeline.fallback", M{"reason": "Для конечного формата используется общий планировщик инструментов", "media_type": plan["final_media_type"]})
 			artifactHandoffToTools(c, state)
 			return wait()
 		}
-		if adjusted, problem := artifactPlanDelivery(plan, obj(state, "document"), q.artifactPipelineCatalog(), obj(state, "rendered")); problem == "" {
+		if adjusted, problem := artifactPlanDelivery(plan, obj(state, "document"), pipelineCatalog, obj(state, "rendered")); problem == "" {
 			plan = adjusted
 		} else {
 			failStep(problem)
 			return wait()
 		}
-		if problem := artifactPipelineCapabilityProblem(plan, q.artifactPipelineCatalog()); problem != "" {
+		if problem := artifactPipelineCapabilityProblem(plan, pipelineCatalog); problem != "" {
 			failStep(problem)
 			obj(state, "failure")["proposed_plan"] = plan
 			return wait()
@@ -258,6 +272,15 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 		}
 		if child := obj(state, "child"); len(child) > 0 {
 			result := q.wfOne("SELECT state,output FROM wf_runs WHERE id=$1", child["id"])
+			value := obj(obj(obj(result, "output"), "context"), "tool_result")
+			if q.chatSourceFailure(str(child, "id"), str(result, "state"), value) {
+				observation := pick(child, "tool_id", "name", "source_id", "source_label")
+				observation["run_id"], observation["status"], observation["error_code"], observation["result"] = child["id"], "FAILED", toolNotReachable, value
+				state["observations"] = append(workflowRecords(state["observations"]), observation)
+				delete(state, "child")
+				q.artifactEvent(original, "tool.not_reachable", observation)
+				return wait()
+			}
 			if result["state"] == "FAILED" || result["state"] == "CANCELLED" || result["state"] == "REJECTED" {
 				errors := q.wfRows("SELECT error FROM wf_steps WHERE run_id=$1 AND error<>''", child["id"])
 				failStep(string(workflowJSON(errors)))
@@ -266,8 +289,6 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 			if result["state"] != "COMPLETED" {
 				return wait()
 			}
-			value := obj(obj(result, "output"), "context")
-			value = obj(value, "tool_result")
 			q.artifactEvent(original, "tool.completed", M{"step": state["cursor"], "tool_id": child["tool_id"], "run_id": child["id"], "result": value})
 			if semanticArtifact(state) && obj(child, "artifact_io")["output_kind"] == "inspection" && obj(obj(child, "input_schema"), "properties")["offset"] != nil {
 				combined, next, problem := artifactInspectionPage(value, workflowRecords(state["inspection_items"]), int(num(obj(child, "input_arguments"), "offset")))
@@ -431,6 +452,12 @@ func (q *request) workflowChatArtifact(n workflowNode, env, step, run M) (status
 				summary += "\n\n" + requirement
 			}
 		}
+		for _, decision := range obj(state, "source_availability") {
+			if obj(M{"decision": decision}, "decision")["choice"] == "without_fresh_data" {
+				summary += "\n\n" + q.contactText("Использованы сохранённые материалы. Свежие данные недоступных источников не проверены.", "Saved materials were used. Fresh data from unreachable sources was not verified.", "使用了已保存的资料，未核验无法连接的数据源的最新数据。")
+				break
+			}
+		}
 
 		c["chat_answer"] = chatWorkflowReply(fmt.Sprintf("%s\n\n[%s](%s)", summary, str(file, "filename"), str(file, "download_url")))
 		q.artifactEvent(original, "goal.completed", M{"artifact": pick(doc, "id", "revision", "file_id", "media_type"), "preview_ids": state["preview_ids"]})
@@ -548,6 +575,9 @@ func (q *request) artifactPipelineFind(original, state, current M) (M, string) {
 	}
 	candidates := []M{}
 	for _, tool := range q.artifactPipelineCatalog() {
+		if chatSourceSkipped(state, tool) {
+			continue
+		}
 		io := obj(tool, "artifact_io")
 		if len(io) == 0 || io["operation"] != current["operation"] || str(io, "output_media_type") != str(current, "media_type") {
 			continue
@@ -703,6 +733,10 @@ func (q *request) artifactPipelineGenerate(original, state, current M) string {
 		input["tool_instructions"] = target["instructions"]
 		prompt = "Создай рабочий JSON-макет по поручению и загруженным навыкам. Если передан source.value, измени только запрошенное, сохрани остальные слайды, их ID, содержательные поля и полные notes. Не пересоздавай содержание по памяти. Не добавляй в notes команды о ходе работы, верстке, шрифтах, сохранении или показе. Сохраняй прежние notes дословно, кроме явно запрошенного изменения их содержания. Верни {value: полный макет по value_schema}. Не используй context_id/context_revision: сейчас создаётся содержимое. Соблюдай tool_instructions. Сохрани полное исходное содержание каждого слайда дословно в notes; вводные темы и общий подзаголовок до первого слайда также перенеси в титульный слайд и его notes. Видимые тексты можно сокращать без потери смысла. Используй точные file_id ресурсов из skills. Ничего не исполняй."
 		schema = "ChatArtifactData"
+	}
+	if len(obj(state, "source_availability")) > 0 {
+		input["source_availability"] = state["source_availability"]
+		prompt += "\n" + chatSourceAvailabilityPrompt
 	}
 	answer, err := q.analysisValue(AnalysisRequest{Purpose: "artifact_generate", Schema: schema, Prompt: prompt, Input: input, Reasoning: true})
 	if err != nil {
@@ -941,7 +975,7 @@ func artifactDraftTools(catalog []M) []M {
 
 func artifactHandoffToTools(context, state M) {
 	delete(context, "artifact_pipeline")
-	agent := pick(state, "loaded", "skills", "skill_resource_refs", "context_preparation")
+	agent := pick(state, "loaded", "skills", "skill_resource_refs", "context_preparation", "source_availability", "observations")
 	agent["requires_complete_sources"] = boolean(context, "requires_complete_sources")
 	context["tool_agent"] = agent
 }

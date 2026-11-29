@@ -2,8 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -15,12 +13,12 @@ func TestArtifactPlannerCanSelectInstalledDraftTool(t *testing.T) {
 	update["input_schema"] = M{"properties": M{"resource_id": M{"type": "string"}}}
 	input := M{"draft_tools": toolCatalogSummary(artifactDraftTools([]M{create, update}))}
 	var schema M
-	check(json.Unmarshal(generationSchema("ChatLegacyArtifactPlan", input), &schema))
+	check(json.Unmarshal(generationSchema("ChatFileArtifactPlan", input), &schema))
 	decision := M{"action": "use_tools", "tool_id": create["id"]}
 	if problem := workflowSchemaProblem(schema, decision); problem != "" {
 		t.Fatal("the model must be able to select the installed draft tool", problem)
 	}
-	parsed, err := parseLLMContent(string(workflowJSON(decision)), "ChatLegacyArtifactPlan")
+	parsed, err := parseLLMContent(string(workflowJSON(decision)), "ChatFileArtifactPlan")
 	if err != nil || parsed["tool_id"] != create["id"] {
 		t.Fatal("the selected draft tool must survive response parsing", err)
 	}
@@ -40,11 +38,11 @@ func TestPlanKeepsModelSelectedScope(t *testing.T) {
 
 func TestArtifactPlannerCanPrepareLinkedContext(t *testing.T) {
 	decision := M{"action": "prepare_context", "calls": []M{{"tool_id": "core.links.read", "arguments": M{"kind": "result", "id": "00000000-0000-4000-8000-000000000001"}}}}
-	if _, err := parseLLMContent(string(workflowJSON(decision)), "ChatLegacyArtifactPlan"); err != nil {
+	if _, err := parseLLMContent(string(workflowJSON(decision)), "ChatFileArtifactPlan"); err != nil {
 		t.Fatal("artifact response parser rejects core evidence reading", err)
 	}
 	var schema M
-	check(json.Unmarshal(generationSchema("ChatLegacyArtifactPlan", M{}), &schema))
+	check(json.Unmarshal(generationSchema("ChatFileArtifactPlan", M{}), &schema))
 	if problem := workflowSchemaProblem(schema, decision); problem != "" {
 		t.Fatal("artifact generation schema rejects core evidence reading", problem)
 	}
@@ -52,7 +50,7 @@ func TestArtifactPlannerCanPrepareLinkedContext(t *testing.T) {
 	if problem := workflowSchemaProblem(schema, plan); problem != "" {
 		t.Fatal("wire schema cannot select an explicit artifact plan", problem)
 	}
-	if _, err := parseLLMContent(string(workflowJSON(plan)), "ChatLegacyArtifactPlan"); err != nil {
+	if _, err := parseLLMContent(string(workflowJSON(plan)), "ChatFileArtifactPlan"); err != nil {
 		t.Fatal("parser rejects an explicit artifact plan", err)
 	}
 	invalid := workflowClone(plan)
@@ -61,6 +59,10 @@ func TestArtifactPlannerCanPrepareLinkedContext(t *testing.T) {
 	invalid["steps"] = steps
 	if workflowValidateSchema(schema, invalid) {
 		t.Fatal("wire schema permits tool/generate contradiction")
+	}
+	steps[0]["operation"] = "transform"
+	if workflowValidateSchema(schema, invalid) {
+		t.Fatal("wire schema permits transforming a missing input artifact")
 	}
 	calls := workflowRecords(decision["calls"])
 	obj(calls[0], "arguments")["kind"] = "invented"
@@ -112,9 +114,22 @@ func TestArtifactPlannerReadsLinkedMeetingBeforePlanning(t *testing.T) {
 
 func TestMTSADRRequiredResourcesReadBeforeArtifactPlanning(t *testing.T) {
 	s := testServer(t)
-	files := map[string][]byte{}
-	for _, path := range []string{"SKILL.md", "assets/adr-template.md", "references/classification.md", "references/metadata.md"} {
-		files[path] = must(os.ReadFile(filepath.Join("../../../skills/mts-arch-adr", path)))
+	files := map[string][]byte{
+		"SKILL.md": []byte(`---
+name: mts-arch-adr
+description: Synthetic architecture decision record method
+metadata:
+  secretary:
+    required_resources:
+      - assets/adr-template.md
+      - references/classification.md
+      - references/metadata.md
+---
+Read the declared resources before drafting the decision record.
+`),
+		"assets/adr-template.md":       []byte("# Synthetic decision template\n"),
+		"references/classification.md": []byte("# Synthetic classification\n"),
+		"references/metadata.md":       []byte("# Synthetic metadata guide\n"),
 	}
 	installSkill(t, s, skillArchive(t, files), "", 201)
 	turn := chatContextFixture(t, s, "", "Сформулируй ADR по итогам учебной встречи", false)

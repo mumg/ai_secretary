@@ -323,7 +323,7 @@ Inno Setup; он не подписывает EXE и не отменяет пол
 Приложение проверит компьютер, установит Ollama в профиль пользователя без
 администратора и предложит отдельно загрузить модель. Рабочий LLM изменяется
 только после успешной проверки и команды **Использовать локально**.
-[Подробности и требования](../../requirements/OLLAMA.md).
+[Подробности и требования](../../requirements/llm/OLLAMA.md).
 
 ## Файл предконфигурации через ключ установщика
 
@@ -344,7 +344,7 @@ Inno Setup; он не подписывает EXE и не отменяет пол
 не существует, установка останавливается до удаления предыдущей версии.
 Без `/CONFIGFILE` ранее размещённый JSON сохраняется. Пользовательские
 переопределения в БД сохраняют приоритет над значениями из файла.
-[Формат и пример JSON](../../requirements/PRECONFIGURATION.md).
+[Формат и пример JSON](../../requirements/operations/PRECONFIGURATION.md).
 
 ## Установка плагинов через ключ установщика
 
@@ -381,7 +381,7 @@ The llama.cpp engine is included. The standard installer downloads EmbeddingGemm
 The `-with-embeddinggemma-2.exe` variant includes pinned BF16 weights and initializes their local cache without a network download.
 Both variants are built and installation-tested by `windows.yml` and published together with one checksum file.
 Build the bundled variant locally with `./platforms/windows/build.ps1 -WithEmbeddingGemma`.
-Behavior and preservation requirements: [Windows packaging](../../requirements/windows-packaging.md).
+Behavior and preservation requirements: [Windows packaging](../../requirements/platforms/windows-packaging.md).
 The `AISecretaryEmbedding` service starts before the API and worker. Its private
 API uses a separate generated key; updated models stay in the data directory.
 The port defaults to 18090 and is configurable with `--embedding-port` or the
@@ -393,7 +393,7 @@ installer's `EMBEDDINGPORT` parameter.
 релиза **Windows Cleaner** в репозитории артефактов. Сохраните EXE вне папки
 установленной программы, запустите его и подтвердите права администратора.
 Проверьте показанные пути и подтвердите удаление. Затем снова запустите обычный
-установщик: данные останутся в ProgramData. [Границы удаления и сохранения](../../requirements/windows-cleaner.md).
+установщик: данные останутся в ProgramData. [Границы удаления и сохранения](../../requirements/platforms/windows-cleaner.md).
 
 Для просмотра плана из повышенной PowerShell:
 
@@ -413,11 +413,11 @@ runner `platforms/windows/smoke-cleaner.ps1`. Workflow `windows-cleaner.yml`
 
 ## Удалённая поддержка
 
-Требования: [support.md](../../requirements/support.md). Сборка отдельной утилиты: `python3 platforms/windows/build-support.py`. Протокол, каталог, работа диагноста и развёртывание ретранслятора описаны в [технической инструкции](../../tools/support/README.md).
+Требования: [support.md](../../requirements/diagnostics/support.md). Сборка отдельной утилиты: `python3 platforms/windows/build-support.py`. Протокол, каталог, работа диагноста и развёртывание ретранслятора описаны в [технической инструкции](../../tools/support/README.md).
 
 ### AMD Ryzen AI NPU
 
-Требования: [windows-ryzen-ai.md](../../requirements/windows-ryzen-ai.md).
+Требования: [windows-ryzen-ai.md](../../requirements/platforms/windows-ryzen-ai.md).
 FastFlowLM поставляется внутри установщика; установите актуальный драйвер NPU от AMD или производителя компьютера. В настройках моделей нажмите «Проверить NPU», скачайте разговорную модель и подключите её. В общем списке LLM её можно проверить и явно выбрать по умолчанию. Статус «Модель загружена на NPU» появляется после первого запроса, а не после проверки оборудования. GGUF и модели векторного индекса остаются прежними.
 
 Тестовый установщик без публикации: `python3 platforms/windows/build-cross.py --development` на macOS с CrossOver. Он не проверяет Windows-службы и физический NPU; перед распространением стабильного релиза выполните проверку на целевом Windows-компьютере.

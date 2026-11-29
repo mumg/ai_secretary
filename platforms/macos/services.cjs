@@ -337,32 +337,6 @@ class Services {
         throw Error(tr("Не удалось установить плагин {0}: HTTP {1}", item.id, uploaded.status));
     }
   }
-  async installBundledSkills(origin) {
-    const directory = path.join(path.dirname(this.payload), 'plugins');
-    const packages = await readJSON(path.join(directory, 'skills.json'));
-    const response = await fetch(`${origin}/api/v1/admin/skills`, { signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw Error(`Cannot list bundled skills: HTTP ${response.status}`);
-    const installed = (await response.json()).items;
-    if (!Array.isArray(installed)) throw Error('Invalid installed skill list');
-    for (const item of packages) {
-      if (!['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops', 'skill-creator'].includes(item.id) || item.file !== `${item.id}.zip` || !/^[a-f0-9]{64}$/.test(item.sha256))
-        throw Error('Invalid bundled skill manifest');
-      const current = installed.find(skill => skill.id === item.id);
-      const replacements = item.replaces || [];
-      if (!Array.isArray(replacements) || replacements.some(value => !/^[a-f0-9]{64}$/.test(value)))
-        throw Error('Invalid bundled skill replacement manifest');
-      // Replace only an exact curated predecessor. Local edits and unknown
-      // revisions are preserved; the API also preserves the enabled state.
-      if (current && !replacements.includes(current.digest)) continue;
-      const data = await fs.readFile(path.join(directory, item.file));
-      if (!data.length || data.length > 32 * 1024 * 1024 || crypto.createHash('sha256').update(data).digest('hex') !== item.sha256)
-        throw Error('Invalid bundled skill checksum');
-      const uploaded = await fetch(`${origin}/api/v1/admin/skills/packages${current ? '?replace_digest=' + current.digest : ''}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: data, signal: AbortSignal.timeout(60000)
-      });
-      if (uploaded.status !== 200 && uploaded.status !== 201) throw Error(`Cannot install bundled skill: HTTP ${uploaded.status}`);
-    }
-  }
   async ensure() { return this.lock(() => this.configure()); }
   async configure() {
     this.progress(tr("Подготовка серверных компонентов…"));
@@ -447,7 +421,6 @@ class Services {
     await this.waitURL(`${origin}/health/ready`);
     this.progress(tr("Установка встроенных плагинов…"));
     await this.installBundledPlugins(origin);
-    await this.installBundledSkills(origin);
     if (c.publicHost) {
       const ca = JSON.stringify(path.join(this.data, 'certificates/client-ca.pem'));
       await atomic(path.join(this.data, 'Caddyfile'), `{

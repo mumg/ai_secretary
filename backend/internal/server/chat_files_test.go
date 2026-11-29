@@ -143,3 +143,28 @@ func TestDesktopFileTransferUsesOnlyLocalCapabilities(t *testing.T) {
 		t.Fatal("Local open changed bytes or leaked path")
 	}
 }
+
+func TestChatRetainsSavedFilesAfterContextInvalidation(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	first := chatContextFixture(t, s, "", "Создай учебную схему", true)
+	session := str(first, "session_id")
+	foreign := chatContextFixture(t, s, "", "Соседний разговор", true)
+	var kept M
+	policyJob(t, s, func(q *request) {
+		kept = q.saveToolFile(M{}, M{"filename": "lesson.txt"}, []byte("local synthetic artifact"), nil, true)
+		other := q.saveToolFile(M{}, M{"filename": "other.txt"}, []byte("foreign fixture"), nil, true)
+		q.exec("INSERT INTO chat_session_files(session_id,file_id) VALUES($1,$2),($3,$4)", session, kept["id"], foreign["session_id"], other["id"])
+		q.exec("UPDATE chat_requests SET context_valid=false,answer='Устаревший вывод из источника' WHERE id=$1", first["id"])
+	})
+	current := chatContextFixture(t, s, session, "Исправь существующую схему", false)
+	policyJob(t, s, func(q *request) {
+		if len(q.chatSessionHistory(current)) != 0 {
+			t.Fatal("obsolete dialogue was reused")
+		}
+		files := q.chatSessionSavedFiles(current)
+		if len(files) != 1 || files[0]["id"] != kept["id"] {
+			t.Fatalf("expected only the file saved in this session: %v", files)
+		}
+	})
+}

@@ -64,6 +64,10 @@ func liveLLMWireTrace(t *testing.T, s *Server) {
 	policyJob(t, s, func(q *request) {
 		q.exec("UPDATE llm_connections SET base_url=$1 WHERE enabled", endpoint.URL+basePath)
 	})
+	// The budget of a model is keyed by its address: the window learned for the
+	// server's own address does not cover the proxy. Learn it again through the
+	// proxy, or every traced decision runs with an unknown window.
+	s.processChatServerWindows(t.Context())
 }
 
 type liveTraceResponse struct {

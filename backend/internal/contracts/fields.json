@@ -25,6 +25,7 @@
     "status"
   ],
   "TaskRead": [
+    "important",
     "id",
     "title",
     "description",
@@ -139,6 +140,7 @@
     "agreements"
   ],
   "MeetingResultDetail": [
+    "important",
     "id",
     "source_id",
     "source_label",

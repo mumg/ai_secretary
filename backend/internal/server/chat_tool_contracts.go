@@ -4,6 +4,11 @@ package server
 // identity, purpose, effects and declared order. Argument and result schemas
 // and usage instructions are omitted.
 func chatToolSummary(tool M) M {
+	if boolean(tool, "brief") {
+		summary := pick(tool, "id", "name", "side_effects")
+		summary["contract"] = "summary"
+		return summary
+	}
 	summary := pick(tool, "id", "name", "description", "side_effects", "requires_permission", "requires_inspection", "supports_context_reference", "preview_format", "file_transport")
 	summary["description"] = bounded(str(tool, "description"), 600)
 	summary["contract"] = "summary"

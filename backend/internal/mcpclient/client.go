@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -35,11 +36,13 @@ type Session struct {
 	client    *mcp.ClientSession
 	transport *http.Transport
 	token     string
+	wire      *transport
 }
 
 type Failure struct {
-	Status  int
-	Timeout bool
+	Status       int
+	Timeout      bool
+	NotReachable bool
 }
 
 func (e *Failure) Error() string {
@@ -107,10 +110,11 @@ func origin(u *url.URL) string {
 }
 
 type transport struct {
-	base   http.RoundTripper
-	config Config
-	origin string
-	status atomic.Int64
+	base        http.RoundTripper
+	config      Config
+	origin      string
+	status      atomic.Int64
+	unreachable atomic.Bool
 }
 
 func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -126,6 +130,12 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		r.Header.Set(t.config.Header, t.config.Token)
 	}
 	resp, err := t.base.RoundTrip(r)
+	var networkError net.Error
+	var operation *net.OpError
+	if errors.As(err, &networkError) && networkError.Timeout() ||
+		errors.As(err, &operation) && operation.Op == "dial" {
+		t.unreachable.Store(true)
+	}
 	if resp != nil && resp.StatusCode >= 400 {
 		t.status.Store(int64(resp.StatusCode))
 	}
@@ -152,9 +162,17 @@ func Connect(ctx context.Context, c Config, version string) (*Session, error) {
 	session, err := sdk.Connect(ctx, wire, nil)
 	if err != nil {
 		base.CloseIdleConnections()
-		return nil, &Failure{Status: int(tr.status.Load()), Timeout: errors.Is(ctx.Err(), context.DeadlineExceeded)}
+		return nil, tr.failure(ctx)
 	}
-	return &Session{client: session, transport: base, token: c.Token}, nil
+	return &Session{client: session, transport: base, token: c.Token, wire: tr}, nil
+}
+
+func (t *transport) failure(ctx context.Context) *Failure {
+	status := int(t.status.Load())
+	timeout := errors.Is(ctx.Err(), context.DeadlineExceeded)
+	unreachable := status == 502 || status == 503 || status == 504 ||
+		status == 0 && (timeout || t.unreachable.Load())
+	return &Failure{Status: status, Timeout: timeout, NotReachable: unreachable && !errors.Is(ctx.Err(), context.Canceled)}
 }
 func (s *Session) Close() { _ = s.client.Close(); s.transport.CloseIdleConnections() }
 func (s *Session) Info() (string, string) {
@@ -182,11 +200,13 @@ func object(v any) map[string]any {
 	return m
 }
 func (s *Session) Tools(ctx context.Context) ([]Tool, error) {
+	s.wire.status.Store(0)
+	s.wire.unreachable.Store(false)
 	tools := []Tool{}
 	seen := map[string]bool{}
 	for t, err := range s.client.Tools(ctx, nil) {
 		if err != nil {
-			return nil, &Failure{Timeout: errors.Is(ctx.Err(), context.DeadlineExceeded)}
+			return nil, s.wire.failure(ctx)
 		}
 		if t == nil || t.Name == "" || seen[t.Name] {
 			return nil, errors.New("Каталог MCP содержит недопустимые или повторные инструменты")

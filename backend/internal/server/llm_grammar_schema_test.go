@@ -5,9 +5,58 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
+
+func TestCompatibleGrammarForOfficeSlideReplacement(t *testing.T) {
+	var tools []M
+	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &tools))
+	tool := chatCatalogTool(tools, "put_presentation_slide")
+	contract := obj(tool, "input_schema")
+	if len(contract) == 0 {
+		t.Fatal("Office slide replacement contract is missing")
+	}
+	schema, _ := chatAgentUnboundSchema(tool, M{"resource_id": "00000000-0000-4000-8000-000000000001", "slide_number": 1})
+	source := generationSchema("ChatAgentArguments", M{"arguments_schema": schema})
+	var wire M
+	check(json.Unmarshal(ollamaGrammarSchema(source), &wire))
+	properties := obj(wire, "properties")
+	arguments := obj(obj(properties, "arguments"), "properties")
+	slide := obj(obj(arguments, "slide"), "properties")
+	id := obj(slide, "id")
+	if str(id, "pattern") != "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$" || id["maxLength"] != nil {
+		t.Fatalf("slide ID still requires an incompatible grammar or lost its pattern: %v", id)
+	}
+	if num(obj(slide, "title"), "maxLength") != 500 || num(obj(arguments, "slide_revision"), "minimum") != 1 {
+		t.Fatal("unrelated length or numeric bounds were removed")
+	}
+	var vllmWire M
+	check(json.Unmarshal(vllmGrammarSchema(source), &vllmWire))
+	vllmArgs := obj(obj(obj(vllmWire, "properties"), "arguments"), "properties")
+	vllmSlide := obj(obj(vllmArgs, "slide"), "properties")
+	vllmID := obj(vllmSlide, "id")
+	if vllmID["type"] != "string" || vllmID["pattern"] != nil || vllmID["maxLength"] != nil ||
+		len(workflowRecords(obj(obj(vllmSlide, "blocks"), "items")["anyOf"])) != 5 {
+		t.Fatal("vLLM grammar lost block variants or retained conflicting constraints")
+	}
+	originalID := obj(obj(obj(obj(contract, "properties"), "slide"), "properties"), "id")
+	if num(originalID, "maxLength") != 80 {
+		t.Fatal("Office lost its original length check")
+	}
+	args := M{"resource_id": "00000000-0000-4000-8000-000000000001", "slide_number": 1, "slide_revision": 1,
+		"slide": M{"id": strings.Repeat("a", 80), "notes": "", "blocks": []M{{"type": "text", "text": "Учебный слайд", "box": []float64{1, 1, 8, 2}}}}}
+	if problem := workflowSchemaProblem(contract, args); problem != "" {
+		t.Fatalf("valid slide replacement failed runtime validation: %s", problem)
+	}
+	for _, invalid := range []string{strings.Repeat("a", 81), "."} {
+		obj(args, "slide")["id"] = invalid
+		if problem := workflowSchemaProblem(contract, args); !strings.Contains(problem, "/slide/id") {
+			t.Fatalf("invalid slide ID was not rejected at /slide/id: %q", problem)
+		}
+	}
+}
 
 func TestOllamaChatGrammarKeepsServerStringLimits(t *testing.T) {
 	for _, oversized := range []bool{false, true} {
@@ -88,5 +137,25 @@ func TestOllamaGrammarSchemaPreservesOrderAndOtherConstraints(t *testing.T) {
 	unchanged := json.RawMessage(`{ "type": "string", "maxLength": 1999 }`)
 	if string(ollamaGrammarSchema(unchanged)) != string(unchanged) {
 		t.Fatal("compatible schema was rewritten")
+	}
+}
+
+func TestCompatibleGrammarPreservesSkillSelectionUniquenessInValidation(t *testing.T) {
+	const name = "ChatSkillSelection"
+	source := generationSchema(name, M{"candidates": []M{{"id": "example-skill"}}})
+	wire := ollamaGrammarSchema(source)
+	var schema M
+	check(json.Unmarshal(wire, &schema))
+	ids := obj(obj(schema, "properties"), "skill_ids")
+	values, _ := obj(ids, "items")["enum"].([]any)
+	if !strings.Contains(string(source), `"uniqueItems":true`) || ids["uniqueItems"] != nil ||
+		len(values) != 1 || values[0] != "example-skill" {
+		t.Fatalf("unexpected skill selection wire schema: %s", wire)
+	}
+	if _, err := parseLLMContent(`{"skill_ids":["example-skill","example-skill"]}`, name); err == nil {
+		t.Fatal("duplicate skill IDs passed runtime validation")
+	}
+	if _, err := parseLLMContent(`{"skill_ids":["example-skill"]}`, name); err != nil {
+		t.Fatalf("valid skill selection rejected: %v", err)
 	}
 }

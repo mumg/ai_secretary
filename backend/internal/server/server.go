@@ -47,6 +47,9 @@ type Server struct {
 	supportDiag            supportDiagnosticCatalogState
 	systemDiag             systemDiagnosticState
 	llmTokenRatios         sync.Map // conservative observed token/byte ratios
+	llmTokenModels         sync.Map // budget key → *llmTokenCalibration of the model
+	llmTokenRequests       sync.Map // chat request id and budget key → *llmTokenCalibration of the request
+	llmTokenObservations   atomic.Int64
 	llmChatBudgets         sync.Map // per-model advertised or learned chat packing budgets
 	llmThinkingUnsupported sync.Map // models whose server refused the reasoning mode
 	chatCompactionChecked  sync.Map // session → latest completed turn already prepared
@@ -301,7 +304,8 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 		return M{"status": "ready", "database_schema_version": r["version"], "database_schema_revision": r["revision"]}
 	})
 	s.route("GET /api/v1/ui/config", false, func(q *request) any {
-		return M{"timezone": obj(q.settings(), "server")["timezone"], "outgoing_draft_only": false}
+		settings := q.settings()
+		return M{"timezone": obj(settings, "server")["timezone"], "outgoing_draft_only": false, "important_enabled": importanceEnabled(settings)}
 	})
 	s.live.subscribers = map[chan string]bool{}
 	s.mux.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) {

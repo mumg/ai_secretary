@@ -1,0 +1,9 @@
+{
+  "id": "chat-save-presentation-after-draft-change",
+  "kind": "chat_save_presentation_after_draft_change",
+  "status": "implemented",
+  "initial_condition": "AI-чат сохраняет и показывает учебную презентацию. Затем агент исправляет заголовок слайда в том же черновике. Инспекция текущей версии подтверждает, что замечание снято. Имя файла и идентификатор черновика не меняются.",
+  "reported_behavior": "Чат находит завершённое сохранение по совпадению аргументов и возвращает файл до правки. Проверка отклоняет устаревший результат. Повторы заканчиваются приостановкой чата без нового файла и предпросмотра.",
+  "expected_behavior": "Повторное сохранение после изменения черновика использует актуальную ревизию. Подтверждение сохранения и предпросмотр относятся к той же ревизии. Повтор хода для уже сохранённой ревизии может использовать подтверждённый результат.",
+  "automated_checks": ["TestChatPresentationSaveReuseIsRevisionScoped", "TestHarnessTracksPreviewSeparatelyFromExport", "TestOfficeBundledRuntimeThroughToolCatalog"]
+}

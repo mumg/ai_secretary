@@ -19,6 +19,8 @@ import (
 
 const maxInstallerPluginPackage = 32 << 20
 
+var pluginChecksumPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
 // LoadPluginList reads paths staged by Inno Setup before an older installation
 // is removed. Windows file names cannot contain a newline or a pipe.
 func LoadPluginList(path string) ([]string, error) {
@@ -68,7 +70,7 @@ func installBundledPluginPackages(baseURL, directory string, client *http.Client
 	names, ids := map[string]bool{}, map[string]bool{}
 	files := make([]string, 0, len(packages))
 	for _, item := range packages {
-		if !bundledPluginFilePattern.MatchString(item.File) || !pluginVersionPattern.MatchString(item.Version) || !skillChecksumPattern.MatchString(item.SHA256) || names[item.File] || ids[item.ID] || item.ID == "" {
+		if !bundledPluginFilePattern.MatchString(item.File) || !pluginVersionPattern.MatchString(item.Version) || !pluginChecksumPattern.MatchString(item.SHA256) || names[item.File] || ids[item.ID] || item.ID == "" {
 			return errors.New("invalid bundled plugin identity")
 		}
 		names[item.File], ids[item.ID] = true, true

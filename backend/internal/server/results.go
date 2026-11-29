@@ -353,7 +353,12 @@ func (q *request) recordEmailResult(event, analysis M) {
 	if !boolean(signal, "detected") || num(signal, "confidence") < .78 {
 		return
 	}
+	importance := M{}
+	q.copyAnalyzedImportance(importance, signal)
 	if len(q.rows("SELECT r.id FROM meeting_results r JOIN communication_events e ON e.id=r.source_event_id WHERE e.id=$1 OR (e.content_hash=$2 AND e.direction=$3)", event["id"], event["content_hash"], event["direction"])) > 0 {
+		if important, ok := importance["ai_important"]; ok {
+			q.exec("UPDATE meeting_results SET ai_important=$2,updated_at=now() WHERE source_event_id=$1 AND origin_type='email_followup' AND ai_important IS DISTINCT FROM $2", event["id"], important)
+		}
 		return
 	}
 	title := str(signal, "meeting_title")
@@ -369,6 +374,9 @@ func (q *request) recordEmailResult(event, analysis M) {
 		link = urls[0]
 	}
 	result := M{"source_id": event["source_id"], "source_event_id": event["id"], "origin_type": "email_followup", "title": bounded(title, 500), "starts_at": event["occurred_at"], "ends_at": event["occurred_at"], "owner_name": event["author"], "meeting_url": link, "mts_link_keys": q.mtsReferenceKeys(urls), "transcript_status": "email", "evidence": signal["evidence"], "summary": analysis["summary"], "decisions": stringsArray(analysis["decisions"]), "agreements": stringsArray(analysis["agreements"]), "analyzed_at": time.Now()}
+	if important, ok := importance["ai_important"]; ok {
+		result["ai_important"] = important
+	}
 	loc := must(time.LoadLocation(str(obj(q.settings(), "server"), "timezone")))
 	if meeting := emailCalendar(event, result, q.calendarCandidates(), loc); meeting != nil {
 		result["calendar_meeting_id"] = meeting["id"]

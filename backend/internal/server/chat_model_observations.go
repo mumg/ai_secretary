@@ -1,11 +1,26 @@
 package server
 
 // Tool results reach the next step decision as data: the model executes the
-// plan and needs the factual results, bounded by the context window.
+// plan and needs the factual results, bounded by the context window. A large
+// window shows a fresh result whole, up to a quarter of the window and never
+// more than this many estimated tokens: the allowance used to grow with the
+// window alone, 55 thousand tokens for one result at a 221 thousand window.
+const chatObservationResultLimit = 32768
+
+// The latest calls keep their arguments: the model corrects its last calls
+// from them. An older call keeps its outcome only. The arguments are the
+// model's own text and came back in every decision (56 thousand characters of
+// slide replacements in one request of the installed application).
+const (
+	chatObservationArgumentTurns   = 12
+	chatObservationRejectionTurns  = 6
+	chatObservationArgumentMinimum = 1200
+)
+
 func chatModelObservations(rows []M, window ...int) []M {
 	limit := 4096
 	if len(window) > 0 && window[0] > 0 {
-		limit = max(2048, window[0]/4)
+		limit = max(2048, min(window[0]/4, chatObservationResultLimit))
 	}
 	versions := map[string]float64{}
 	for _, row := range rows {
@@ -52,9 +67,12 @@ func chatModelObservations(rows []M, window ...int) []M {
 		// Bytes bound tokens from above, so most results skip tokenization.
 		return len(workflowJSON(value)) > limit && llmTokenSize(value) > limit
 	}
+	// A tool search lists each tool once across every search of the request.
+	listedTools := stringSet{}
 	out := []M{}
 	for i, row := range rows {
 		v := workflowClone(row)
+		chatCompactObservationArguments(v, row, i, len(rows))
 		ref := obj(obj(v, "result"), "context_ref")
 		if current := versions[str(ref, "id")]; current > num(ref, "revision") {
 			ref["stale"], ref["current_revision"] = true, current
@@ -122,10 +140,15 @@ func chatModelObservations(rows []M, window ...int) []M {
 			continue
 		}
 		if row["tool_id"] == "core.tools.search" {
-			result := obj(row, "result")
-			v["result"] = pick(result, "mode", "total", "truncated")
-			obj(v, "result")["items"] = toolCatalogSummary(workflowRecords(result["items"]))
-			obj(v, "result")["instruction"] = "Полные инструкции и схемы найденных инструментов уже переданы в tools. Вызывай нужный инструмент по его точному id."
+			// The receipt of a native call is that call's own result in the
+			// provider's conversation: it lists what the call found.
+			if len(obj(row, "native_call")) == 0 {
+				v["result"] = chatToolSearchIndex(row, listedTools)
+			} else {
+				result := obj(row, "result")
+				v["result"] = pick(result, "mode", "total", "truncated", "instruction")
+				obj(v, "result")["items"] = toolCatalogSummary(workflowRecords(result["items"]))
+			}
 			out = append(out, v)
 			continue
 		}
@@ -178,6 +201,53 @@ func chatModelObservations(rows []M, window ...int) []M {
 		out = append(out, v)
 	}
 	return out
+}
+
+// chatToolSearchIndex is what a decision needs from a tool search: the tools
+// it found that no earlier search of the request had listed. Their contracts
+// are in tools; their summaries used to be repeated by every search in every
+// decision. The body-level deduplication does not see identical lists behind
+// different queries. In the installed application one search returned the
+// whole catalog of 94 tools, and four searches stacked four such lists.
+func chatToolSearchIndex(row M, listed stringSet) M {
+	result := obj(row, "result")
+	index := pick(result, "mode", "total", "truncated", "instruction")
+	found, repeated := []string{}, 0
+	for _, tool := range workflowRecords(result["items"]) {
+		id := str(tool, "id")
+		if id == "" || listed[id] {
+			repeated++
+			continue
+		}
+		listed[id] = true
+		found = append(found, id)
+	}
+	index["found"], index["already_listed"] = found, repeated
+	// A search without matches keeps its own explanation.
+	if index["instruction"] == nil {
+		index["instruction"] = "Найденные функции перечислены по id, их полные контракты уже переданы в tools. Вызывай нужную функцию по точному id из tools. already_listed — сколько найденных уже перечислено в более ранних поисках."
+	}
+	return index
+}
+
+// chatCompactObservationArguments leaves out the arguments of a call the model
+// does not need to see any more: a rejected call outside the latest rejections,
+// or a completed call outside the latest calls, when they are large. The
+// identifiers of the call stay, so the result can still be told apart.
+func chatCompactObservationArguments(view, row M, index, total int) {
+	args := obj(row, "arguments")
+	if len(args) == 0 || index >= total-chatObservationArgumentTurns {
+		return
+	}
+	if row["status"] != "COMPLETED" && index >= total-chatObservationRejectionTurns {
+		return
+	}
+	if len(workflowJSON(args)) <= chatObservationArgumentMinimum {
+		return
+	}
+	summary := pick(args, "resource_id", "context_id", "id", "revision", "context_revision", "draft_revision", "slide_revision", "slide_number", "run_id", "file_id", "skill_id", "card_key", "request_id", "field", "query")
+	summary["arguments_omitted"] = true
+	view["arguments"] = summary
 }
 
 // These bounded control values must survive either result-size or total-window

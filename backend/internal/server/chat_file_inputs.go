@@ -2,8 +2,19 @@ package server
 
 import "slices"
 
-func chatFileInputs(agent, original M) []M {
+func chatFileInputs(agent, original M, previews ...M) []M {
 	files := workflowRecords(original["attachments"])
+	for _, preview := range previews {
+		file := obj(preview, "current_source_file")
+		if id := str(file, "id"); validUUID(id) && !slicesContainsFile(files, id) {
+			files = append(files, file)
+		}
+	}
+	for _, file := range workflowRecords(original["session_saved_files"]) {
+		if id := str(file, "id"); !slicesContainsFile(files, id) {
+			files = append(files, file)
+		}
+	}
 	for _, resource := range workflowRecords(original["tool_resources"]) {
 		file := obj(resource, "saved_file")
 		if id := str(file, "id"); id != "" && !slicesContainsFile(files, id) {

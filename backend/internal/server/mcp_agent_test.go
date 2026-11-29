@@ -59,7 +59,7 @@ func TestMCPAgentPublishesOfficeDraftContracts(t *testing.T) {
 	for name, fields := range map[string][]string{
 		"create_presentation": {"slides"}, "inspect_presentation_slide": {"resource_id", "slide_number"},
 		"get_presentation_slide": {"resource_id", "slide_number"}, "put_presentation_slide": {"resource_id", "slide_number", "slide_revision", "slide"},
-		"save_presentation": {"resource_id", "filename"}, "preview_presentation": {"resource_id"},
+		"save_presentation": {"resource_id", "filename", "draft_revision"}, "preview_presentation": {"resource_id", "draft_revision"},
 	} {
 		published := mcpAgentArgumentSchema(obj(chatCatalogTool(tools, name), "input_schema"))
 		if !slices.Equal(stringsArray(published["required"]), fields) || published["anyOf"] != nil {

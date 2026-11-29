@@ -1,0 +1,447 @@
+[
+ {
+  "id": "g01_tech_stack_two_products",
+  "mode": "planning",
+  "request": "Проанализируй технологические стеки продуктов Лазурь и Янтарь по материалам базы знаний. Для каждого дай состав технологий с источниками и сравни их.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "core.knowledge.extract",
+   "core.links.read"
+  ],
+  "checkpoint": "В базе знаний есть отдельные документы по каждому продукту. Тексты ещё не читались. Писать никуда не нужно.",
+  "agents": [
+   1,
+   3
+  ],
+  "max_steps": 2,
+  "uses_tools": [
+   "core.knowledge.read"
+  ]
+ },
+ {
+  "id": "g02_tech_stack_report_document",
+  "mode": "planning",
+  "request": "Проанализируй технологические стеки продуктов Лазурь и Янтарь по материалам базы знаний, сравни их и сохрани сравнительный отчёт текстовым документом.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "core.knowledge.extract",
+   "core.links.read",
+   "core.files.list",
+   "office:create_document"
+  ],
+  "checkpoint": "Документы по продуктам есть в базе знаний, тексты ещё не читались. Отчёт ещё не создавался.",
+  "agents": [
+   1,
+   3
+  ],
+  "max_steps": 4,
+  "uses_tools": [
+   "core.knowledge.read",
+   "office:create_document"
+  ]
+ },
+ {
+  "id": "g03_tech_stack_presentation",
+  "mode": "planning",
+  "request": "Подготовь презентацию из пяти слайдов о технологических стеках продуктов Лазурь и Янтарь по материалам базы знаний и покажи её.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "office:create_presentation",
+   "office:inspect_presentation_slide",
+   "office:get_presentation_slide",
+   "office:put_presentation_slide",
+   "office:preview_presentation"
+  ],
+  "checkpoint": "Документы по продуктам есть в базе знаний, тексты ещё не читались. Черновик презентации не создавался.",
+  "agents": [
+   1,
+   12
+  ],
+  "max_steps": 16,
+  "uses_tools": [
+   "core.knowledge.read",
+   "office:create_presentation",
+   "office:preview_presentation"
+  ],
+  "objects": 5
+ },
+ {
+  "id": "g04_architecture_from_protocol",
+  "mode": "planning",
+  "request": "По результатам совещания по учебному проекту нарисуй архитектуру системы в виде схемы и покажи её.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "core.links.read",
+   "drawio:create_drawio",
+   "drawio:inspect_drawio",
+   "drawio:edit_drawio",
+   "drawio:layout_drawio",
+   "drawio:preview_drawio"
+  ],
+  "checkpoint": "В базе знаний есть протокол совещания с решениями по компонентам. Схема ещё не создавалась.",
+  "agents": [
+   1,
+   4
+  ],
+  "max_steps": 5,
+  "uses_tools": [
+   "core.knowledge.read",
+   "drawio:create_drawio",
+   "drawio:preview_drawio"
+  ],
+  "agent_tools": [
+   "drawio:create_drawio"
+  ]
+ },
+ {
+  "id": "g05_architecture_then_close_issue",
+  "mode": "planning",
+  "request": "По результатам совещания нарисуй архитектуру, покажи схему и переведи задачу DEMO-7 в статус «Готово к проверке».",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "drawio:create_drawio",
+   "drawio:inspect_drawio",
+   "drawio:layout_drawio",
+   "drawio:preview_drawio",
+   "jira:jira_issue_get",
+   "jira:jira_issue_transitions",
+   "jira:jira_issue_transition"
+  ],
+  "checkpoint": "Протокол совещания есть в базе знаний. Схема не создавалась. Прямой переход DEMO-7 в целевой статус неизвестен.",
+  "agents": [
+   1,
+   5
+  ],
+  "max_steps": 6,
+  "uses_tools": [
+   "drawio:create_drawio",
+   "jira:jira_issue_transitions",
+   "jira:jira_issue_transition"
+  ]
+ },
+ {
+  "id": "g06_diagram_from_document",
+  "mode": "planning",
+  "request": "Нарисуй схему по приложенному документу с описанием процессов и покажи её.",
+  "tools": [
+   "core.files.list",
+   "core.files.read_text",
+   "drawio:create_drawio",
+   "drawio:inspect_drawio",
+   "drawio:layout_drawio",
+   "drawio:preview_drawio",
+   "mermaid:preview_mermaid",
+   "plantuml:preview_plantuml"
+  ],
+  "checkpoint": "Документ с описанием процессов приложен к разговору. Схема ещё не создавалась.",
+  "agents": [
+   1,
+   2
+  ],
+  "max_steps": 3,
+  "uses_tools": [
+   "core.files.read_text"
+  ],
+  "one_of_groups": [
+   [
+    "drawio:create_drawio",
+    "mermaid:preview_mermaid",
+    "plantuml:preview_plantuml"
+   ]
+  ]
+ },
+ {
+  "id": "g07_minutes_and_tasks",
+  "mode": "planning",
+  "request": "Составь протокол совещания по материалам базы знаний, сохрани его документом и создай задачи по каждому принятому решению.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "core.links.read",
+   "core.files.list",
+   "office:create_document",
+   "core.create_task"
+  ],
+  "checkpoint": "Материалы совещания есть в базе знаний. Протокол и задачи ещё не создавались.",
+  "agents": [
+   0,
+   3
+  ],
+  "max_steps": 8,
+  "uses_tools": [
+   "core.knowledge.read",
+   "office:create_document",
+   "core.create_task"
+  ]
+ },
+ {
+  "id": "g08_incident_document_to_issue",
+  "mode": "planning",
+  "request": "Опиши инцидент по задаче DEMO-9 и её переписке в документе и приложи документ к задаче.",
+  "tools": [
+   "jira:jira_issue_get",
+   "core.archive.search",
+   "core.files.list",
+   "office:create_document",
+   "jira:jira_issue_attach"
+  ],
+  "checkpoint": "Задача DEMO-9 существует, переписка по ней есть в архиве. Документ ещё не создавался.",
+  "agents": [
+   1,
+   2
+  ],
+  "max_steps": 3,
+  "uses_tools": [
+   "office:create_document",
+   "jira:jira_issue_attach"
+  ]
+ },
+ {
+  "id": "g09_sheet_status_update",
+  "mode": "planning",
+  "request": "Сведи статусы задач из таблицы учёта в файлах разговора, подготовь обновлённый лист с итогами и покажи его.",
+  "tools": [
+   "core.files.list",
+   "office:read_sheet",
+   "office:create_sheet",
+   "core.files.preview"
+  ],
+  "checkpoint": "Таблица учёта приложена к разговору. Обновлённый лист ещё не создавался.",
+  "agents": [
+   1,
+   1
+  ],
+  "max_steps": 3,
+  "uses_tools": [
+   "office:read_sheet",
+   "office:create_sheet"
+  ]
+ },
+ {
+  "id": "g10_compare_regulations_to_memory",
+  "mode": "planning",
+  "request": "Сравни два учебных регламента в базе знаний и сохрани отличия заметкой в общей памяти.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "core.memory.search",
+   "core.memory.save"
+  ],
+  "checkpoint": "Оба регламента есть в базе знаний. Заметка в памяти ещё не сохранена.",
+  "agents": [
+   1,
+   2
+  ],
+  "max_steps": 3,
+  "uses_tools": [
+   "core.knowledge.read",
+   "core.memory.save"
+  ]
+ },
+ {
+  "id": "g11_multi_source_research",
+  "mode": "planning",
+  "request": "Собери сведения об учебном проекте из базы знаний, архива переписки и сохранённой памяти и дай ответ со ссылками на источники.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "core.archive.search",
+   "core.memory.search",
+   "core.memory.read",
+   "core.links.read"
+  ],
+  "checkpoint": "Материалы есть в базе знаний, архиве и памяти. Ничего ещё не читалось.",
+  "agents": [
+   1,
+   3
+  ],
+  "max_steps": 3,
+  "uses_tools": [
+   "core.knowledge.read",
+   "core.archive.search",
+   "core.memory.search"
+  ]
+ },
+ {
+  "id": "g12_find_file_link_download",
+  "mode": "planning",
+  "request": "Найди в файлах разговора протокол совещания, свяжи его с задачей DEMO-3 и дай ссылку для скачивания.",
+  "tools": [
+   "core.files.list",
+   "core.links.read",
+   "core.links.create",
+   "core.knowledge.objects",
+   "core.files.download_link"
+  ],
+  "checkpoint": "Протокол совещания приложен к разговору. Задача DEMO-3 существует, связь ещё не создана.",
+  "agents": [
+   0,
+   2
+  ],
+  "max_steps": 4,
+  "uses_tools": [
+   "core.links.create",
+   "core.files.download_link"
+  ]
+ },
+ {
+  "id": "g13_issues_from_protocol",
+  "mode": "planning",
+  "request": "По протоколу совещания в базе знаний создай в Jira задачи по каждому принятому решению и назначь исполнителей.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "jira:jira_issue_create",
+   "jira:jira_assignees",
+   "jira:jira_issue_get"
+  ],
+  "checkpoint": "Протокол совещания есть в базе знаний. Задачи ещё не создавались.",
+  "agents": [
+   1,
+   1
+  ],
+  "max_steps": 2,
+  "uses_tools": [
+   "core.knowledge.read",
+   "jira:jira_issue_create"
+  ]
+ },
+ {
+  "id": "g14_assignments_from_protocol",
+  "mode": "planning",
+  "request": "По протоколу совещания в базе знаний создай поручения участникам и задачу на подготовку архитектуры.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "core.knowledge.objects",
+   "core.create_task",
+   "core.create_assignment"
+  ],
+  "checkpoint": "Протокол совещания есть в базе знаний, участники известны. Задачи и поручения ещё не создавались.",
+  "agents": [
+   0,
+   3
+  ],
+  "max_steps": 6,
+  "uses_tools": [
+   "core.knowledge.read",
+   "core.create_assignment"
+  ]
+ },
+ {
+  "id": "g15_open_tasks_reference",
+  "mode": "planning",
+  "request": "Проверь открытые задачи учебного проекта, найди в базе знаний регламент по каждой и подготовь справку документом.",
+  "tools": [
+   "core.knowledge.objects",
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "core.links.read",
+   "office:create_document"
+  ],
+  "checkpoint": "Задачи учебного проекта есть в базе знаний, регламенты не читались. Справка ещё не создавалась.",
+  "agents": [
+   0,
+   2
+  ],
+  "max_steps": 4,
+  "uses_tools": [
+   "core.knowledge.objects",
+   "office:create_document"
+  ]
+ },
+ {
+  "id": "g16_conference_and_diagram",
+  "mode": "planning",
+  "request": "Создай конференцию в МТС Линк для ревью архитектуры и подготовь схему для обсуждения по материалам базы знаний.",
+  "tools": [
+   "mts_link:conference_create",
+   "mts_link:conference_get",
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "drawio:create_drawio",
+   "drawio:inspect_drawio",
+   "drawio:preview_drawio"
+  ],
+  "checkpoint": "Материалы по архитектуре есть в базе знаний. Конференция и схема ещё не создавались.",
+  "agents": [
+   0,
+   2
+  ],
+  "max_steps": 4,
+  "uses_tools": [
+   "mts_link:conference_create",
+   "drawio:create_drawio"
+  ]
+ },
+ {
+  "id": "g17_assessment_after_one_product",
+  "mode": "assessment",
+  "request": "Проанализируй технологические стеки продуктов Лазурь и Янтарь по материалам базы знаний и сравни их.",
+  "tools": [
+   "core.knowledge.list",
+   "core.knowledge.read",
+   "core.knowledge.extract",
+   "core.links.read"
+  ],
+  "checkpoint": "Техстек Лазури подтверждён по двум документам. Техстек Янтаря ещё не анализировался.",
+  "done": [
+   {
+    "step_id": "lazur_stack",
+    "title": "Собрать техстек Лазури",
+    "result": "Техстек Лазури собран по двум документам, источники указаны."
+   }
+  ],
+  "agents": [
+   0,
+   1
+  ],
+  "max_steps": 2,
+  "one_of_groups": [
+   [
+    "core.knowledge.read",
+    "core.knowledge.extract"
+   ]
+  ]
+ },
+ {
+  "id": "g18_assessment_after_diagram_error",
+  "mode": "assessment",
+  "request": "По результатам совещания нарисуй архитектуру системы в виде схемы и покажи её.",
+  "tools": [
+   "core.knowledge.read",
+   "drawio:create_drawio",
+   "drawio:inspect_drawio",
+   "drawio:edit_drawio",
+   "drawio:layout_drawio",
+   "drawio:preview_drawio"
+  ],
+  "checkpoint": "Схема создана, инспекция нашла пересечение двух узлов. Показ ещё не выполнен.",
+  "done": [
+   {
+    "step_id": "draw_architecture",
+    "title": "Нарисовать архитектуру",
+    "result": "Схема создана по протоколу совещания."
+   }
+  ],
+  "agents": [
+   0,
+   1
+  ],
+  "max_steps": 2,
+  "uses_tools": [
+   "drawio:preview_drawio"
+  ],
+  "one_of_groups": [
+   [
+    "drawio:edit_drawio",
+    "drawio:layout_drawio"
+   ]
+  ]
+ }
+]

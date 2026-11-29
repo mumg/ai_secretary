@@ -212,8 +212,8 @@ ROCm/Vulkan/CPU имеет смысл провести на одинаковом
 вычислительного backend: добавление ROCm само по себе не меняет профиль
 индекса. При обновлении ревизии llama.cpp это следует оценивать отдельно.
 Существующие требования находятся в
-[local-model-acceleration.md](../../requirements/local-model-acceleration.md)
-и [RAG.md](../../requirements/RAG.md); после согласования реализации
+[local-model-acceleration.md](../../requirements/llm/local-model-acceleration.md)
+и [RAG.md](../../requirements/knowledge/RAG.md); после согласования реализации
 изменения поведения фиксируются там. В этом исследовании новые требования
 не утверждались. Версии Docker/Windows/macOS согласованы на `0.8.61` и
 не изменены; сборка, публикация и установка не выполнялись.

@@ -20,6 +20,7 @@ func TestLLMProviderErrorClassification(t *testing.T) {
 		{"неподдерживаемая схема ответа", `{"error":{"message":"response_format json_schema is not supported"}}`, "модель не поддерживает схему структурированного ответа", "unsupported_response_schema"},
 		{"неверная схема запроса", `{"error":{"message":"Invalid schema for response_format 'response': schema must have type 'object' and not have 'anyOf' at the top level."}}`, "API отклонил формат схемы структурированного ответа", "invalid_response_schema"},
 		{"ошибка компиляции грамматики", `{"error":"{\"error\":{\"code\":400,\"message\":\"Failed to initialize samplers: failed to parse grammar\",\"type\":\"invalid_request_error\"}}"}`, "модель не смогла обработать грамматику структурированного ответа", "unsupported_response_schema"},
+		{"конфликт компиляторов vLLM", `{"error":{"message":"Structured output processing only supports one backend per engine.","type":"BadRequestError","code":400}}`, "модель не смогла обработать грамматику структурированного ответа", "unsupported_response_schema"},
 		{"неизвестная причина", `{"error":{"message":"bad request"}}`, "", "request_rejected"},
 		{"пустое тело", ``, "", ""},
 		{"мусор", `not json at all`, "", "request_rejected"},

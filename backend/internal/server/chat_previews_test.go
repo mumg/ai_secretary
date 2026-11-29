@@ -351,7 +351,7 @@ func TestChatLLMChoosesPreviewThenFinalToolFromConversation(t *testing.T) {
 func TestOfficePreviewDoesNotRequireFinalFilename(t *testing.T) {
 	var tools []M
 	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &tools))
-	args := M{"resource_id": newID()}
+	args := M{"resource_id": newID(), "draft_revision": 1}
 	preview := obj(chatCatalogTool(tools, "preview_presentation"), "input_schema")
 	save := obj(chatCatalogTool(tools, "save_presentation"), "input_schema")
 	if !workflowValidateSchema(preview, args) || workflowValidateSchema(save, args) {

@@ -25,7 +25,7 @@ func TestHarnessAdvertisesRequiredPresentationArguments(t *testing.T) {
 	for name, expected := range map[string][]string{
 		"create_presentation": {"slides"}, "inspect_presentation_slide": {"resource_id", "slide_number"},
 		"get_presentation_slide": {"resource_id", "slide_number"}, "put_presentation_slide": {"resource_id", "slide_number", "slide_revision", "slide"},
-		"save_presentation": {"resource_id", "filename"}, "preview_presentation": {"resource_id"},
+		"save_presentation": {"resource_id", "filename", "draft_revision"}, "preview_presentation": {"resource_id", "draft_revision"},
 	} {
 		declaration := chatCatalogTool(declarations, name)
 		item := M{"id": "office:" + name, "input_schema": obj(declaration, "input_schema")}
@@ -124,6 +124,16 @@ func TestHarnessTracksPreviewSeparatelyFromExport(t *testing.T) {
 	if len(harnessExportWithoutPreview(catalog, observations)) != 0 {
 		t.Fatal("a completed renderer with pages satisfies the preview checkpoint")
 	}
+	file["resource_id"], file["draft_revision"] = "draft", 2
+	preview := obj(observations[1], "result")
+	preview["resource_id"], preview["draft_revision"] = "draft", 1
+	if len(harnessExportWithoutPreview(catalog, observations)) == 0 {
+		t.Fatal("an earlier preview does not show the saved revision")
+	}
+	preview["draft_revision"] = 2
+	if len(harnessExportWithoutPreview(catalog, observations)) != 0 {
+		t.Fatal("the preview of the saved revision satisfies the checkpoint")
+	}
 }
 
 func TestChatPriorToolResourcesPreserveDraftScope(t *testing.T) {
@@ -159,7 +169,7 @@ func TestChatPriorToolResourcesPreserveDraftScope(t *testing.T) {
 		}
 		q.workflowRun = M{"object_type": "chat", "object_id": followup["id"]}
 		context := map[string]string{}
-		refs, _ := q.harnessContext(context, followup, M{}, nil, resources)
+		refs, _ := q.harnessContext(context, followup, M{}, nil, resources, nil)
 		var shown M
 		if err := json.Unmarshal([]byte(context["tool_resources_001"]), &shown); err != nil {
 			t.Fatal("draft missing from the next model turn", err)

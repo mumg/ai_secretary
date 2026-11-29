@@ -64,7 +64,7 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 	if len(observedRatios) > 0 {
 		ratio = observedRatios[0]
 	}
-	return packChatInputWithTools(input, system, schema, contextTokens, outputTokens, ratio, false)
+	return packChatInputWithTools(input, system, schema, contextTokens, outputTokens, 0, ratio, false)
 }
 
 func chatInputTokens(input M, system string, schema json.RawMessage, observedRatio float64) int {
@@ -76,7 +76,11 @@ func chatInputTokens(input M, system string, schema json.RawMessage, observedRat
 	return n
 }
 
-func packChatInputWithTools(input M, system string, schema json.RawMessage, contextTokens, outputTokens int, observedRatio float64, keepTools bool) (M, error) {
+// fitTokens is the budget of the input in estimated tokens. Zero takes the
+// window less the reply reserve one to one; the chat prices it by the counts
+// the server gave for the model, and then only the fit is priced: the shares
+// of optional material keep their relation to the window.
+func packChatInputWithTools(input M, system string, schema json.RawMessage, contextTokens, outputTokens, fitTokens int, observedRatio float64, keepTools bool) (M, error) {
 	user := workflowClone(input)
 	preferred := stringSet{}
 	for _, id := range stringsArray(user["preferred_tool_ids"]) {
@@ -87,10 +91,15 @@ func packChatInputWithTools(input M, system string, schema json.RawMessage, cont
 		reserve = max(512, contextTokens/8)
 	}
 	limit := contextTokens - reserve - 64
+	if fitTokens > 0 {
+		limit = fitTokens - 64
+	}
 	measure := func() int {
 		return chatInputTokens(user, system, schema, observedRatio)
 	}
-	window := M{"context_tokens": contextTokens, "output_tokens_reserved": reserve, "input_tokens_before": measure(), "reader": "core.chat_context.read_message"}
+	// The window record is part of the input: its result fields are present
+	// from the start, so writing them cannot push a fitted input past the limit.
+	window := M{"context_tokens": contextTokens, "output_tokens_reserved": reserve, "packing_tokens": limit + 64, "input_tokens_before": measure(), "reader": "core.chat_context.read_message", "input_tokens_estimated": 0, "compacted": false}
 	user["context_window"] = window
 	if coverage := chatKnowledgeSourceCoverage(workflowRecords(user["observations"])); len(coverage) > 0 {
 		user["source_coverage"] = coverage
@@ -314,16 +323,25 @@ func packChatInputWithTools(input M, system string, schema json.RawMessage, cont
 			user[key] = rows
 		}
 		if !changed {
-			changed = cutRequest()
-		}
-		if !changed {
 			break
 		}
 	}
-	for attempt := 0; attempt < 3 && measure() > limit && cutRequest(); attempt++ {
+	// What must stay still exceeds the window. The decision is taken with
+	// what is known to fit and is told what was left out.
+	if measure() > limit {
+		chatMinimalChatContext(user, window, func() bool { return measure() <= limit }, keepTools)
 	}
+	cutToLimit := func() {
+		for attempt := 0; attempt < 3 && measure() > limit && cutRequest(); attempt++ {
+		}
+	}
+	cutToLimit()
 	window["input_tokens_estimated"] = measure()
 	window["compacted"] = num(window, "input_tokens_before") > num(window, "input_tokens_estimated")
+	// Writing the result above may push an input that fit exactly past the
+	// limit; it is cut by the remaining excess, not failed.
+	cutToLimit()
+	window["input_tokens_estimated"] = measure()
 	if measure() > limit {
 		return nil, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Не удалось собрать контекст AI-чата в текущем бюджете: оценка входа %d токенов, резерв ответа %d, бюджет %d. Исходная цель и сохранённые результаты не изменены.", measure(), reserve, contextTokens)}
 	}
@@ -362,13 +380,26 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 	if call.scopedAgent {
 		return call.Input, call.Prompt, nil
 	}
-	if call.Schema == "ChatCompaction" || !chatPurpose(call.Purpose) || q.workflowRun == nil || q.workflowRun["object_type"] != "chat" || !validUUID(str(q.workflowRun, "object_id")) {
+	artifactCall := call.Purpose == "artifact_plan" || call.Purpose == "artifact_generate"
+	if call.Schema == "ChatCompaction" || (!chatPurpose(call.Purpose) && !artifactCall) || q.workflowRun == nil || q.workflowRun["object_type"] != "chat" || !validUUID(str(q.workflowRun, "object_id")) {
 		return call.Input, call.Prompt, nil
 	}
 	row := q.get("chat_requests", str(q.workflowRun, "object_id"))
 	input := workflowClone(obj(M{"input": call.Input}, "input"))
 	if len(input) == 0 {
 		return call.Input, call.Prompt, nil
+	}
+	system := call.Prompt
+	if _, present := input["editor_changes"]; !present {
+		input["editor_changes"] = q.chatEditorChanges(row)
+	}
+	if len(obj(input, "editor_changes")) > 0 {
+		system += "\n" + chatEditorChangesInstruction
+	} else {
+		delete(input, "editor_changes")
+	}
+	if artifactCall {
+		return input, system, nil
 	}
 	if chatPipelineSchemaPhase(call.Schema, input) == "assessment" || call.Schema == "ChatBatchAchievementReview" || call.Schema == "ChatCompletionReview" {
 		if tools, present := input["tools"]; present {
@@ -414,11 +445,18 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 			input["skill_resources"] = q.chatSkillResourceContext(input["skill_resource_refs"], workflowRecords(input["active_skills"]))
 		}
 	}
+	if _, present := input["active_skills"]; present && chatStepResponseSchema(call.Schema) && chatPipelineSchemaPhase(call.Schema, input) != "execution" {
+		// Only the steps that carry the work out need the method itself.
+		skills, resources := chatPlanningSkillView(workflowRecords(input["active_skills"]), workflowRecords(input["skill_resources"]), q.chatPlanningBrief)
+		input["active_skills"] = skills
+		if _, present := input["skill_resources"]; present {
+			input["skill_resources"] = resources
+		}
+	}
 
 	if boolean(input, "classification_only") {
 		input["previous_tasks"] = q.chatPriorTasks(row)
 	}
-	system := call.Prompt
 	if call.chatFinalOnly {
 		delete(input, "available_skills")
 		delete(input, "application_info")
@@ -459,40 +497,72 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 		ratio = value.(float64)
 	}
 	target := sharedLLMContext(cfg)
-	source := "runner_configuration"
-	known := true
+	source, known := "runner_configuration", true
 	if !builtinLLMProvider(str(cfg, "provider")) {
-		if override := int(num(cfg, "chat_context_tokens")); override > 0 {
+		// The server's own window comes first. A refusal inside it and a
+		// number set for the connection are tighter facts and win.
+		key, override, configured := llmBudgetKey(cfg), int(num(cfg, "chat_context_tokens")), int(num(cfg, "server_context_length"))
+		if override > 0 {
 			target, source, known = override, "provider_refusal", false
-		} else if cached, ok := q.server.llmChatBudgets.Load(llmBudgetKey(cfg)); ok {
+		} else if configured >= 4096 {
+			target, source, known = configured, "connection_setting", true
+		}
+		if cached, ok := q.server.llmChatBudgets.Load(key); ok && override <= 0 {
 			state := cached.(M)
-			target = int(num(state, "budget"))
-			source = str(state, "source")
-			known = boolean(state, "known")
-		} else if !call.chatFinalOnly {
-			// Unknown is not a 16K server limit. Initially retain the complete
-			// input; an actual provider refusal triggers bounded repacking.
+			switch {
+			case configured < 4096:
+				target, source, known = int(num(state, "budget")), str(state, "source"), boolean(state, "known")
+			case str(state, "source") == "provider_refusal" && int(num(state, "budget")) < target:
+				target, source, known = int(num(state, "budget")), str(state, "source"), false
+			}
+		}
+		if source == "runner_configuration" && !call.chatFinalOnly {
+			// Unknown is not a 16K server limit: the window follows the input,
+			// but not past a sane ceiling. Optional material is packed to the
+			// ceiling, so the server is not asked to refuse first.
 			estimated := chatInputTokens(input, system, schema, ratio)
-			target = max(target, estimated+max(512, estimated/7)+1024)
-			source = "server_window_unknown"
-			known = false
-		} else {
+			target = min(llmUnknownWindowCeiling, max(target, estimated+max(512, estimated/7)+1024))
+			source, known = "server_window_unknown", false
+		} else if source == "runner_configuration" {
 			source, known = "final_answer_window", false
 		}
 	}
-	packed, err := packChatInputWithTools(input, system, schema, target, outputTokens, ratio, call.nativeChatTools)
+	reserve := outputTokens
+	if reserve <= 0 {
+		reserve = max(512, target/8)
+	}
+	// The response schema goes to the server as a parameter of the request and
+	// is not part of the prompt it tokenizes, so it is not counted in it. The
+	// window is priced by the exact counts the server gave for this model and
+	// decision type; until it gave none, by the estimate as before.
+	fit := llmTokenFit{ratio: 1, margin: 1, scope: "none"}
+	if !builtinLLMProvider(str(cfg, "provider")) {
+		fit = q.server.llmTokenFit(llmBudgetKey(cfg), chatRequestID(q), llmDecisionType(string(call.Purpose), call.Schema))
+	}
+	promptTokens := chatInputTokens(input, system, nil, ratio)
+	schemaTokens := max(0, chatInputTokens(input, system, schema, ratio)-promptTokens)
+	fitTokens := int(float64(max(0, target-reserve))*fit.ratio/fit.margin) + schemaTokens
+	packed, err := packChatInputWithTools(input, system, schema, target, reserve, fitTokens, ratio, call.nativeChatTools)
 	if err != nil {
 		return nil, system, err
 	}
 	window := obj(packed, "context_window")
 	window["budget_source"], window["server_limit_known"] = source, known
+	window["calibration"] = M{"ratio": fit.ratio, "margin": fit.margin, "samples": fit.samples, "scope": fit.scope}
+	window["input_tokens_predicted"] = int(math.Ceil(float64(max(0, int(num(window, "input_tokens_estimated"))-schemaTokens)) / fit.ratio))
 	q.chatRecordOfferedTools(str(row, "id"), packed)
 	return packed, system, nil
 }
 
 func (q *request) chatRecordContext(call AnalysisRequest, user any) {
 	input := obj(M{"input": user}, "input")
-	if len(obj(input, "context_window")) == 0 || q.workflowRun == nil || q.workflowRun["object_type"] != "chat" {
+	if q.workflowRun == nil || q.workflowRun["object_type"] != "chat" {
+		return
+	}
+	if !call.scopedAgent && validUUID(str(q.workflowRun, "object_id")) {
+		q.chatRecordEditorContext(q.workflowRun["object_id"], input)
+	}
+	if len(obj(input, "context_window")) == 0 {
 		return
 	}
 	ranges := []M{}

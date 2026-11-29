@@ -1,7 +1,7 @@
 # Проверка смысловой оркестрации, 18 ноября 2026
 
-Согласованный контракт: [требования конвейера](../../requirements/artifact-execution-pipeline.md).
-Стенд и команды: [headless lab](../llm-headless-lab.md).
+Согласованный контракт: [требования конвейера](../../requirements/archive/artifact-execution-pipeline.md).
+Стенд и команды: [headless lab](../development/llm-headless-lab.md).
 
 ## Итог проверки
 

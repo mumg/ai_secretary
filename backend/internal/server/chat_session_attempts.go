@@ -37,18 +37,29 @@ func chatSessionNeedsFinalAnswer(state M, observations []M) bool {
 // A full render of a draft with a separate export completes the display.
 // A selected page can be one of several requested pages.
 func chatSessionRenderedDraft(catalog, observations []M, since int) bool {
+	latest := map[string]float64{}
 	for i := len(observations) - 1; i >= 0; i-- {
 		observation := observations[i]
 		if chatSessionCallRound(observation) <= since {
 			break
 		}
 		args, result := obj(observation, "arguments"), obj(observation, "result")
-		if observation["status"] != "COMPLETED" || len(args) != 1 || str(args, "resource_id") == "" ||
+		resource, revision := str(args, "resource_id"), num(result, "draft_revision")
+		if observation["status"] != "COMPLETED" || resource == "" {
+			continue
+		}
+		latest[resource] = max(latest[resource], revision)
+		if revision < latest[resource] ||
 			str(result, "preview_id") == "" || len(workflowRecords(result["pages"])) == 0 {
 			continue
 		}
 		tool := chatCatalogTool(catalog, str(observation, "tool_id"))
-		if str(tool, "preview_format") == "pages" && chatPreviewExportTool(tool) != "" {
+		required := stringsArray(obj(tool, "input_schema")["required"])
+		if len(required) == 0 {
+			required = []string{"resource_id"}
+		}
+		if str(tool, "preview_format") == "pages" && chatPreviewExportTool(tool) != "" && len(args) == len(required) &&
+			!slices.ContainsFunc(required, func(name string) bool { return args[name] == nil }) {
 			return true
 		}
 	}
@@ -102,7 +113,7 @@ func chatSessionUnshownDraft(catalog, observations []M) M {
 		if preview == "" {
 			continue
 		}
-		draft := pick(result, "resource_id", "status", "slides_count")
+		draft := pick(result, "resource_id", "draft_revision", "status", "slides_count")
 		draft["tool_id"], draft["preview_tool_id"] = toolID, preview
 		owner, _, _ := strings.Cut(toolID, ":")
 		for _, tool := range catalog {
@@ -121,6 +132,10 @@ func chatSessionUnshownDraft(catalog, observations []M) M {
 			if later["status"] != "COMPLETED" || str(args, "resource_id") != id {
 				continue
 			}
+			if num(exported, "draft_revision") > num(draft, "draft_revision") {
+				draft["draft_revision"] = exported["draft_revision"]
+				delete(draft, "saved_file")
+			}
 			if n := int(num(args, "slide_number")); n > 0 {
 				if boolean(exported, "inspection_required") {
 					delete(inspected, n)
@@ -128,8 +143,9 @@ func chatSessionUnshownDraft(catalog, observations []M) M {
 					inspected[n] = true
 				}
 			}
-			if str(exported, "status") == "saved" && str(exported, "resource_id") == id {
-				draft["saved_file"] = pick(exported, "id", "filename", "download_url", "media_type")
+			if str(exported, "status") == "saved" && str(exported, "resource_id") == id &&
+				num(exported, "draft_revision") == num(draft, "draft_revision") {
+				draft["saved_file"] = pick(exported, "id", "filename", "download_url", "media_type", "draft_revision")
 			}
 		}
 		draft["inspected"] = len(inspected) > 0 && len(inspected) == int(num(draft, "slides_count"))

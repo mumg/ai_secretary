@@ -22,6 +22,9 @@ var llmSettingLimits = map[string][2]float64{
 	"request_timeout_seconds": {10, 1800}, "max_parallel_requests": {1, 16},
 	"max_output_tokens": {0, 131072}, "top_p": {0, 1}, "top_k": {0, 1000},
 	"repeat_penalty": {0, 2}, "seed": {-1, 2147483647}, "thinking": {0, 1},
+	// The server's context window for a compatible connection whose model
+	// list does not report it.
+	"server_context_length": {4096, 1 << 22},
 }
 
 func validateLLMOverrides(settings M) error {

@@ -209,10 +209,17 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			value = result["created_assignment"]
 		}
 		value = q.toolTimeOutput(value)
+		notReachable := q.chatSourceFailure(childID, state, value)
+		if notReachable {
+			state = "FAILED"
+		}
 		if state == "COMPLETED" && !strings.HasPrefix(str(frame, "tool_id"), "core.chat_context.") && !strings.HasPrefix(str(frame, "tool_id"), "core.skills.") && !strings.HasPrefix(str(frame, "tool_id"), "core.memory.") {
 			q.chatIndexToolText(original, childID, obj(M{"value": value}, "value"))
 		}
 		observation := M{"run_id": childID, "tool_id": frame["tool_id"], "name": frame["name"], "arguments": frame["arguments"], "status": state, "result": value, "timezone": q.now().Location().String(), "execution": chatExecutionEvent(child), "execution_step_id": frame["execution_step_id"]}
+		if notReachable {
+			observation["error_code"], observation["source_id"], observation["source_label"] = toolNotReachable, frame["source_id"], frame["source_label"]
+		}
 		if state == "COMPLETED" && (frame["tool_id"] == "core.archive.search" || frame["tool_id"] == "core.memory.search") {
 			chatRememberSearchReferences(agent, observation)
 		}
@@ -228,6 +235,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		details := M{"state": state, "tool_id": frame["tool_id"], "result": value, "timezone": observation["timezone"]}
 		if state == "FAILED" {
 			details["errors"] = observation["errors"]
+			details["error_code"] = observation["error_code"]
 		}
 		q.chatActivity(original["id"], childID+":done", "result", str(frame, "name"), details)
 		agent["last_result"] = q.chatResultProgress(frame, value, state)
@@ -260,6 +268,13 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		live.publish(chatUpdate{Stage: "tool_wait", Message: q.chatWaitingMessage(original["id"], details...)})
 		return wait()
 	}
+	if waiting, stopped := q.chatAwaitSourceChoice(env, step, run, agent, current, live); waiting {
+		return wait()
+	} else if stopped {
+		c["chat_answer"] = chatWorkflowReply(q.contactText("Выполнение остановлено. Полученные материалы сохранены.", "Execution stopped. Retrieved materials are retained.", "执行已停止，已获取的资料已保留。"))
+		return "COMPLETED", []int{0}
+	}
+	catalog = slices.DeleteFunc(catalog, func(tool M) bool { return chatSourceSkipped(agent, tool) })
 	// Upgrade in-flight chats of the removed script executor without
 	// repeating completed tools, then settle the finished batch of this step.
 	q.chatRetireScriptState(agent, original)
@@ -295,6 +310,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	if revision := hash(current["user_updates"]); agent["progress_updates"] != revision {
 		agent["progress_updates"], agent["stalled_turns"] = revision, 0
 		delete(agent, "discovery_batch")
+		// A new instruction may need data that was not read before.
+		delete(agent, "preparation_closed")
+		// It may also remove the cause of repeated agent failures.
+		delete(agent, "agent_failure")
 		delete(agent, "progress_warning")
 		delete(agent, "last_problem")
 	}
@@ -318,7 +337,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		q.chatActivity(original["id"], newID(), "pause", "Достигнут лимит этапов: проверьте процесс и продолжите", M{})
 		return wait()
 	}
-	files := chatFileInputs(agent, original)
+	previews := q.chatPreviewContext(original)
+	original["session_saved_files"] = q.chatSessionSavedFiles(current)
+	files := chatFileInputs(agent, original, previews...)
+	planningCatalog := catalog
 	catalog = chatFileTools(catalog, files)
 	if draft := chatSessionUnshownDraft(catalog, observations); draft != nil {
 		resources = append([]M{draft}, resources...)
@@ -353,15 +375,16 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	if turn == 0 {
 		available = chatSessionTools(catalog, nil)
 	}
-	if turn == 0 || pipeline == "planning" || pipeline == "assessment" {
-		// These phases see summaries. A large execution schema must not
-		// hide a previously discovered capability from the planner.
-		for _, known := range workflowRecords(agent["loaded"]) {
-			id := str(known, "id")
-			if tool := chatCatalogTool(catalog, id); tool != nil && chatCatalogTool(available, id) == nil {
-				available = append(available, tool)
-			}
-		}
+	activeSkills := q.chatActiveSkills(agent)
+	if pipeline == "planning" || pipeline == "assessment" {
+		// Planning chooses executors and instruments and reads summaries, not
+		// contracts: the whole catalog costs a few thousand tokens, and work of
+		// any kind meets its instruments without a search first. The selection
+		// above serves execution, where the contracts take the room. Measured
+		// live: a report on technology stacks was planned without the document
+		// tool, and a diagram without the drawing tools.
+		available = chatPlanningCatalog(planningCatalog, available, query, window)
+		available = chatPlanningTools(planningCatalog, available, workflowRecords(agent["loaded"]), activeSkills)
 	}
 	available = chatInspectionTools(catalog, available)
 	calendarIDs := []string{}
@@ -393,6 +416,13 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	names, addresses := q.identity()
 	original["user_identity"] = M{"names": names, "addresses": addresses}
 	preferred := []string{}
+	if pipeline == "planning" || pipeline == "assessment" {
+		for _, skill := range activeSkills {
+			if skill["status"] == "active" {
+				preferred = append(preferred, stringsArray(skill["tool_ids"])...)
+			}
+		}
+	}
 	if calendarSelected && len(calendarIDs) == 0 {
 		preferred = append(preferred, "core.calendar.find_time", "core.calendar.availability")
 	}
@@ -413,7 +443,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			preferred = append(preferred, id)
 		}
 	}
-	decisionInput := q.chatTimeInput(M{"phase": phase, "application_info": q.chatApplicationInfo(), "search_scope": chatSearchScope(original, q.projectSubtree(stringsArray(original["tag_ids"]))), "understanding": agent["understanding"], "current_step": agent["current_step"], "user_request": original["query"], "attached_files": original["attachments"], "user_identity": original["user_identity"], "object_context": q.chatModelObjectContext(original["object_context"]), "history": chatHistoryContext(original["history"]), "tools": available, "preferred_tool_ids": preferred, "catalog_size": len(catalog), "catalog_partial": len(available) < len(catalog), "discovery_tool_id": "core.tools.search", "available_skills": q.chatSkillCandidates(original, str(original, "query"), 8), "active_skills": q.chatActiveSkills(agent), "current_previews": q.chatPreviewContext(original), "working_context": q.chatContextIndex(original), "observations": q.chatSkillObservations(observations), "plan": planInput, "execution_progress": M{"turn": turn, "last_action": agent["last_action"], "consecutive_no_progress": int(num(agent, "stalled_turns")), "warning": agent["progress_warning"], "remaining_work": agent["delivery_remaining"]}, "user_updates": current["user_updates"]})
+	decisionInput := q.chatTimeInput(M{"phase": phase, "application_info": q.chatApplicationInfo(), "search_scope": chatSearchScope(original, q.projectSubtree(stringsArray(original["tag_ids"]))), "understanding": agent["understanding"], "current_step": agent["current_step"], "user_request": original["query"], "attached_files": original["attachments"], "user_identity": original["user_identity"], "object_context": q.chatModelObjectContext(original["object_context"]), "history": chatHistoryContext(original["history"]), "tools": available, "preferred_tool_ids": preferred, "catalog_size": len(catalog), "catalog_partial": len(available) < len(catalog), "discovery_tool_id": "core.tools.search", "available_skills": q.chatSkillCandidates(original, str(original, "query"), 8), "active_skills": activeSkills, "current_previews": previews, "working_context": q.chatContextIndex(original), "observations": q.chatSkillObservations(observations), "plan": planInput, "execution_progress": M{"turn": turn, "last_action": agent["last_action"], "consecutive_no_progress": int(num(agent, "stalled_turns")), "warning": agent["progress_warning"], "remaining_work": agent["delivery_remaining"]}, "user_updates": current["user_updates"]})
 	decisionInput["tools"] = chatDecisionTools(available, pipeline, agent, current)
 	if pipeline == "planning" || pipeline == "assessment" {
 		decisionInput["tool_contracts"] = "Планирование и оценка: tools содержит краткие описания возможностей. Полные схемы аргументов и инструкции передаются на шагах выполнения; отдельный шаг для чтения контрактов не нужен. Контракты ядерного чтения контекста доступны через prepare_context."
@@ -431,6 +461,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	decisionInput["continuation"] = agent["continuation"]
 	decisionInput["replan_request"] = agent["replan_request"]
 	decisionInput["context_preparation"] = agent["context_preparation"]
+	if reason := str(agent, "preparation_closed"); reason != "" {
+		decisionInput["preparation_closed"] = reason
+	}
+	decisionInput["source_availability"] = agent["source_availability"]
 	decisionInput["user_review_answers"] = chatUserReviewAnswers(agent)
 	decisionInput["skill_preparation"], decisionInput["skill_resource_refs"] = agent["skill_preparation"], agent["skill_resource_refs"]
 	decisionInput["skill_resources"] = q.chatSkillResourceContext(agent["skill_resource_refs"], workflowRecords(decisionInput["active_skills"]))
@@ -450,9 +484,14 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	decisionInput["batch_assessment_ready"] = agent["batch_assessment_ready"]
 	decisionInput["verified_batch_checkpoint"] = agent["verified_batch_checkpoint"]
 	decisionInput["execution_plan_history"] = agent["execution_plan_history"]
+	decisionInput["confirmed_steps"] = chatConfirmedSteps(agent)
+	decisionInput["conversation_execution"] = q.chatExecutionContext(original)
 	decisionInput["pipeline_phase"] = pipeline
 	decisionInput["decision_error"] = agent["decision_error"]
 	prompt := chatPipelinePrompt(pipeline, decisionInput)
+	if len(obj(agent, "source_availability")) > 0 {
+		prompt += "\n" + chatSourceAvailabilityPrompt
+	}
 	if len(resources) > 0 {
 		prompt += "\n" + strings.ReplaceAll(chatResourceContinuationRules, "tools_search", chatToolSearchID)
 	}
@@ -462,7 +501,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	var decision M
 	{
 		var decisionErr error
-		decision, decisionErr = q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: schema, Prompt: prompt, Reasoning: pipeline != "assessment" && !chatVerificationSchema(schema), Input: decisionInput, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+		decision, decisionErr = q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: schema, Prompt: prompt, Reasoning: true, Input: decisionInput, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 			if progress := chatPublicDecisionProgress(text); progress != "" && progress != lastPublicProgress {
 				lastPublicProgress = progress
 				savePublicProgress(progress)
@@ -482,13 +521,27 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			return wait()
 		}
 	}
-	if decision["action"] == "prepare_context" {
-		q.chatPrepareContext(decision, agent, original)
+	if decision["action"] == "prepare_context" || decision["action"] == "prepare_skills" {
+		if decision["action"] == "prepare_context" {
+			q.chatPrepareContext(decision, agent, original)
+		} else {
+			q.chatPrepareSkills(decision, agent, original)
+		}
+		chatPreparationRound(agent)
 		decided, progressed = true, true
 		return wait()
 	}
-	if decision["action"] == "prepare_skills" {
-		q.chatPrepareSkills(decision, agent, original)
+	if decision["action"] == "continue_plan" {
+		agent["turn"], agent["last_action"] = turn+1, "continue_plan"
+		if pipeline != "assessment" || !chatCanContinuePlan(decisionInput) {
+			q.chatRecordRejectedDecision(decision, agent, original, "Продолжение доступно после подтверждения батча, когда в принятом плане остаётся следующий шаг.")
+			decided = true
+			return wait()
+		}
+		delete(agent, "batch_assessment_ready")
+		delete(agent, "completion_feedback")
+		delete(agent, "decision_error")
+		agent["decision_attempts"] = 0
 		decided, progressed = true, true
 		return wait()
 	}
@@ -510,8 +563,11 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			}
 			agent["assessment_replans"] = num(agent, "assessment_replans") + 1
 		}
-		problem := q.chatExecutionPlanAccept(decision, agent, original, current)
+		problem := q.chatExecutionPlanAccept(decision, agent, original, current, catalog)
 		if problem != "" {
+			if chatPlanStructureProblem(decision["execution_plan"], catalog) != "" {
+				q.chatActivity(original["id"], fmt.Sprint(turn)+":plan_structure", "plan_structure_rejected", "План возвращён модели: нарушено правило исполнителей", M{"error": bounded(problem, 1500)})
+			}
 			agent["observations"] = append(workflowRecords(agent["observations"]), M{"status": "invalid_plan", "error": problem})
 		} else {
 			delete(agent, "decision_error")
@@ -719,6 +775,9 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 	if tool == nil {
 		return nil, "Инструмент недоступен. Выбери из объявленных функций."
 	}
+	if chatSourceSkipped(agent, tool) {
+		return nil, "Пользователь выбрал продолжить без свежих данных этого источника. Используй сохранённые материалы."
+	}
 	// Inline arguments get the method's shared defaults, e.g. brand fonts,
 	// before every check, so repeats and inspections compare the same input.
 	q.chatSkillArgumentDefaults(workflowRecords(agent["skills"]), obj(tool, "input_schema"), args)
@@ -834,7 +893,7 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 	def := q.wfOne(`SELECT * FROM wf_definitions WHERE id=$1`, run["definition_id"])
 	child := q.workflowStart(def, g, g.Nodes[0].ID, childEnv, key, str(run, "mode"), "chat", str(run, "object_id"), str(run, "sandbox_schema"), run["id"])
 	q.chatActivity(original["id"], key+":call", "tool", str(tool, "name"), M{"tool_id": id, "source": tool["source_label"], "arguments": args})
-	return M{"id": child["id"], "tool_id": id, "name": tool["name"], "arguments": args, "output_schema": tool["output_schema"], "progress": q.chatToolProgress(tool, args, observations)}, ""
+	return M{"id": child["id"], "tool_id": id, "name": tool["name"], "source_id": tool["source_id"], "source_label": tool["source_label"], "arguments": args, "output_schema": tool["output_schema"], "progress": q.chatToolProgress(tool, args, observations)}, ""
 }
 
 // A diagnostic only: matching another schema neither executes that tool nor
@@ -953,6 +1012,9 @@ func toolEmailGrounded(email string, original M, observations []M) bool {
 // Scan newest first: a successful edit makes earlier reads of that resource stale.
 // It never makes an earlier completed or uncertain external effect safe to repeat.
 func chatToolRepeatProblem(id string, args M, catalog, observations []M) string {
+	if chatDraftRevisionSuperseded(args, observations) {
+		return "Черновик изменён. Для операции используй актуальную draft_revision из последнего подтверждённого результата по этому resource_id."
+	}
 	tool := chatCatalogTool(catalog, id)
 	effect := chatToolHasSideEffects(tool, args)
 	resource := str(args, "resource_id")
@@ -972,7 +1034,7 @@ func chatToolRepeatProblem(id string, args M, catalog, observations []M) string 
 			}
 			continue
 		}
-		if o["status"] == "invalid_call" || !effect && changed {
+		if o["status"] == "invalid_call" || o["error_code"] == toolNotReachable && o["source_choice"] == "retry" || !effect && changed {
 			continue
 		}
 		if o["status"] == "FAILED" {

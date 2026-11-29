@@ -104,7 +104,7 @@ func generationSchema(name string, user any) json.RawMessage {
 			return workflowJSON(toolObject(M{"arguments": args}, "arguments"))
 		}
 	}
-	if name == "ChatArtifactPlan" || name == "ChatLegacyArtifactPlan" {
+	if name == "ChatArtifactPlan" || name == "ChatFileArtifactPlan" {
 		var schema M
 		check(json.Unmarshal(llmWireSchemas[name], &schema))
 		var variants []M
@@ -372,11 +372,16 @@ type llmFailure struct {
 	// The model produced nothing before the idle deadline for a chat input
 	// packed without a known server window: the prompt itself is too large
 	// to be processed in time, like a silent context overflow.
-	promptTimeout         bool
-	invalidChatSections   bool
-	invalidDecisionStream bool
-	repetition            bool
-	invalidDecision       M // Parsed chat decision rejected before execution.
+	promptTimeout bool
+	// A context refusal names its window and the exact count of the prompt it
+	// refused; promptEstimate is the application's count of the same prompt.
+	refusedWindow, refusedPrompt, promptEstimate, promptBytes int
+	invalidChatSections                                       bool
+	invalidDecisionStream                                     bool
+	// The answer of a structured request is not JSON at all.
+	unparsed        bool
+	repetition      bool
+	invalidDecision M // Parsed chat decision rejected before execution.
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -403,11 +408,18 @@ func (q *request) runLLMRouteSnapshot(call AnalysisRequest) (AnalysisResponse, e
 }
 
 // llmThinkingConfig resolves the reasoning mode of one call: an explicit
-// request-type or connection setting wins, otherwise the call's own default.
+// request-type or connection setting wins, then the global mode, then the
+// call's own default.
 // Internal verification returns a verdict without reasoning, independently of
 // the planner setting. Models that refused reasoning are not asked again.
 func (q *request) llmThinkingConfig(call AnalysisRequest, cfg M) M {
 	thinking := call.Reasoning
+	switch str(cfg, "thinking_mode") {
+	case "on":
+		thinking = true
+	case "off":
+		thinking = false
+	}
 	if value, ok := cfg["thinking"]; ok && value != nil {
 		thinking = num(cfg, "thinking") == 1
 	}
@@ -475,6 +487,7 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 	attemptCall.Prompt = system
 	attemptCall.Stream = AnalysisStream{Emit: collect, Interrupted: call.Stream.Interrupted}
 	chatManaged := chatPurpose(call.Purpose) && q.workflowRun != nil && q.workflowRun["object_type"] == "chat"
+	hadReasoning, promptBeforeRecovery := boolean(cfg, "thinking_effective"), attemptCall.Prompt
 	answer, err := q.attemptLLM(attemptCall, cfg, tokens)
 	var failure *llmFailure
 	if call.chatFinalOnly && err != nil {
@@ -497,7 +510,8 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		// Remember the refusal for this model and retry with fewer reasoning
 		// fields; the last level sends none and does not request reasoning.
 		level := int(num(cfg, "reasoning_fields")) + 1
-		if str(cfg, "provider") == "ollama" || builtinLLMProvider(str(cfg, "provider")) {
+		switch str(cfg, "provider") {
+		case "ollama", "vllm", "llama_cpp", "llama_cpp_external", "fastflowlm":
 			level = 2
 		}
 		q.server.llmThinkingUnsupported.Store(llmBudgetKey(cfg), level)
@@ -576,15 +590,39 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 			answer, err = q.attemptLLM(attemptCall, cfg, tokens)
 		}
 	}
+	if err == nil && llmRegeneratePlanWithReasoning(attemptCall, answer, hadReasoning, cfg) {
+		// Measured on the local model: a plan written without reasoning turns
+		// the method's single-actor loop into parent steps, numbered or not,
+		// and an explicit prompt rule did not change that. Its plan is not kept.
+		// Keeping reasoning in the retry itself repeated the lost skill search.
+		cfg = copyMap(cfg)
+		cfg["thinking_effective"] = true
+		delete(cfg, "repetition_template_control")
+		attemptCall.Prompt = promptBeforeRecovery
+		chunks = nil
+		draft.Reset()
+		if progress != nil {
+			progress("")
+		}
+		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+	}
 	// Remote windows remain server-owned. Learn a smaller packing target only
 	// after a real context refusal, or after a prompt packed without a known
 	// window produced nothing before the idle deadline; every retry changes
 	// the assembled input.
 	for attempt := 0; chatManaged && !builtinLLMProvider(str(cfg, "provider")) && attempt < 4 && errors.As(err, &failure) && (failure.contextLimit || failure.promptTimeout) && failure.chatContextBudget > 4096; attempt++ {
-		next := max(4096, failure.chatContextBudget/2)
-		q.server.llmChatBudgets.Store(llmBudgetKey(cfg), M{"budget": next, "source": "provider_refusal", "known": false})
-		cfg = copyMap(cfg)
-		cfg["chat_context_tokens"] = next
+		if q.exactContextRetry(cfg, attemptCall, failure) {
+			// The window the server named replaces a halved guess.
+			if cfg["chat_context_tokens"] != nil {
+				cfg = copyMap(cfg)
+				delete(cfg, "chat_context_tokens")
+			}
+		} else {
+			next := max(4096, failure.chatContextBudget/2)
+			q.server.llmChatBudgets.Store(llmBudgetKey(cfg), M{"budget": next, "source": "provider_refusal", "known": false})
+			cfg = copyMap(cfg)
+			cfg["chat_context_tokens"] = next
+		}
 		chunks = nil
 		draft.Reset()
 		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
@@ -693,6 +731,8 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	capture := &llmErrorCapture{server: q.server, call: call, cfg: cfg, recentID: recentID, length: -1,
 		request: M{"system": system, "input": user, "schema": schema}}
 	var capturedOutput string
+	// The prompt the server tokenizes, kept for the refusal that counts it.
+	var messages []M
 	defer func() {
 		outcome := llmOutcome(err)
 		if measurement.httpRequests > 0 {
@@ -721,6 +761,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			if safe.contextLimit || safe.promptTimeout {
 				safe.chatContextBudget = int(num(window, "context_tokens"))
+			}
+			if safe.contextLimit {
+				safe.refusedWindow, safe.refusedPrompt = llmContextRefusalCounts(capture.body.Bytes())
+				// The response schema is a parameter of the request, not part of the prompt.
+				safe.promptEstimate, safe.promptBytes = llmInputEstimate(messages, nil)
 			}
 			safe.message = detail
 			err = safe
@@ -754,7 +799,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if marshalErr != nil {
 		return nil, marshalErr
 	}
-	messages := []M{{"role": "user", "content": userContent}}
+	messages = []M{{"role": "user", "content": userContent}}
 	if system != "" {
 		messages = append([]M{{"role": "system", "content": system}}, messages...)
 	}
@@ -775,6 +820,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if schema != "" && sections == nil {
 		wireSchema = references.schema(generationSchema(schema, schemaUser))
 		if str(cfg, "provider") == "openai" {
+			if openAIStrictHost(cfg) {
+				wireSchema = searchGrammarSchema(wireSchema)
+			}
 			decisionSchema := wireSchema
 			wireSchema, openAIWrapped = openAIResponseSchema(wireSchema)
 			// Hosted OpenAI ignores the schema unless strict; other hosts
@@ -803,9 +851,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 				}
 			}
 		}
-		// Ollama/llama.cpp-based hosts also expose an OpenAI-compatible
-		// endpoint. The URL protocol does not change their grammar compiler.
-		if !openAIStrictHost(cfg) {
+		if str(cfg, "provider") == "vllm" {
+			wireSchema = vllmGrammarSchema(wireSchema)
+		} else if !openAIStrictHost(cfg) {
 			wireSchema = ollamaGrammarSchema(wireSchema)
 		}
 		wireSchema = grammarPropertyOrder(wireSchema)
@@ -826,65 +874,13 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	cfg = effectiveConfig
 
-	// Budget tokens for the answer, not Ollama's optional thinking channel.
-	// Otherwise short selection/matching calls can exhaust all 512 tokens
-	// before producing content, causing the same work to retry indefinitely.
-	// Transport streaming must not depend on a UI/progress subscriber. Even a
-	// connection probe or a plugin awaiting one final value must let the upstream
-	// flush generated tokens instead of buffering behind a gateway deadline.
-	thinking := boolean(cfg, "thinking_effective")
-	reasoningLevel, reasoningSent := int(num(cfg, "reasoning_fields")), thinking
-	payload := M{"model": cfg["model"], "messages": messages, "stream": true, "think": thinking, "truncate": false, "shift": false, "options": M{"temperature": cfg["temperature"], "num_predict": -1, "num_gpu": -1}, "keep_alive": -1}
-	for _, key := range []string{"top_p", "top_k", "repeat_penalty", "seed"} {
-		if value, ok := cfg[key]; ok {
-			obj(payload, "options")[key] = value
-		}
+	// Streaming is independent of UI subscriptions so the upstream can flush
+	// generated tokens instead of buffering behind a gateway deadline.
+	var localParallel any
+	if builtinLLMProvider(str(cfg, "provider")) {
+		localParallel = obj(q.settings(), "llm")["max_parallel_requests"]
 	}
-	if schema != "" && sections == nil {
-		payload["format"] = wireSchema
-	}
-	base := strings.TrimRight(str(cfg, "base_url"), "/")
-	endpoint := base + "/api/chat"
-	if openai {
-		base = openAIBaseURL(base)
-		endpoint = base + "/chat/completions"
-		payload = M{"model": cfg["model"], "messages": messages, "stream": true, "temperature": cfg["temperature"], "stream_options": M{"include_usage": true}}
-		if builtinLLMProvider(str(cfg, "provider")) {
-			payload["local_context_length"] = cfg["context_length"]
-			payload["local_parallel"] = obj(q.settings(), "llm")["max_parallel_requests"]
-			payload["chat_template_kwargs"] = M{"enable_thinking": thinking}
-			for _, key := range []string{"top_k", "repeat_penalty"} {
-				if value, ok := cfg[key]; ok {
-					payload[key] = value
-				}
-			}
-		} else if str(cfg, "provider") != "openai" && reasoningLevel < 2 || boolean(cfg, "repetition_template_control") {
-			// Self-hosted OpenAI-compatible servers read either the template
-			// switch (vLLM, llama.cpp, LM Studio) or reasoning_effort (Ollama).
-			// Many of them reason by default, so "off" is sent explicitly too.
-			// The hosted OpenAI API rejects unknown fields for ordinary models.
-			payload["chat_template_kwargs"] = M{"enable_thinking": thinking}
-			if reasoningLevel == 0 || boolean(cfg, "repetition_template_control") {
-				payload["reasoning_effort"] = "none"
-				if thinking {
-					payload["reasoning_effort"] = "medium"
-				}
-			}
-			reasoningSent = true
-		}
-		for _, key := range []string{"top_p", "seed"} {
-			if value, ok := cfg[key]; ok {
-				payload[key] = value
-			}
-		}
-		if schema != "" && sections == nil {
-			jsonSchema := M{"name": "response", "schema": wireSchema}
-			if strictDecoder != nil {
-				jsonSchema["strict"] = true
-			}
-			payload["response_format"] = M{"type": "json_schema", "json_schema": jsonSchema}
-		}
-	}
+	endpoint, payload, reasoningSent := llmChatRequest(cfg, messages, wireSchema, strictDecoder != nil, localParallel)
 	if chatTools != nil && len(chatTools.tools) > 0 {
 		payload["tools"] = chatTools.tools
 	}
@@ -1002,7 +998,8 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			return nil, &llmFailure{message: "Провайдер отклонил строгую схему ответа; следующая попытка использует обычный формат", unavailable: true}
 		}
 		message := fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)
-		if lower := strings.ToLower(capture.body.String()); reasoningSent && permanent && (strings.Contains(lower, "think") || strings.Contains(lower, "reasoning") || strings.Contains(lower, "chat_template_kwargs")) {
+		if lower := strings.ToLower(capture.body.String()); reasoningSent && permanent && providerDiagnostic != "unsupported_response_schema" && providerDiagnostic != "invalid_response_schema" &&
+			(strings.Contains(lower, "think") || strings.Contains(lower, "reasoning") || strings.Contains(lower, "chat_template_kwargs")) {
 			return nil, &llmFailure{message: message + ": режим рассуждений не поддерживается", thinkingUnsupported: true, terminal: true}
 		}
 		if permanent {
@@ -1055,7 +1052,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			if item["error"] != nil {
 				return nil, providerStreamError(item)
 			}
-			q.server.observeLLMTokens(cfg, messages, tokenSchema, item)
+			q.server.observeLLMTokens(cfg, chatRequestID(q), llmDecisionType(purpose, schema), messages, tokenSchema, item)
 			measurement.observe(item)
 			if reason := str(item, "done_reason"); reason != "" {
 				capture.finishReason = reason
@@ -1170,7 +1167,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		if result["error"] != nil {
 			return nil, providerStreamError(result)
 		}
-		q.server.observeLLMTokens(cfg, messages, tokenSchema, result)
+		q.server.observeLLMTokens(cfg, chatRequestID(q), llmDecisionType(purpose, schema), messages, tokenSchema, result)
 		measurement.observe(result)
 		capture.finishReason = str(result, "done_reason")
 		message := obj(result, "message")
@@ -1428,9 +1425,9 @@ func parseLLMContent(content, schema string, resolvers ...func(M) (M, error)) (M
 			if chatStepResponseSchema(schema) {
 				// Feed the parse problem back to the planner instead of repeating
 				// the identical request without any explanation.
-				return nil, &llmFailure{message: "Ответ модели не является JSON: " + problem, invalidDecision: M{"unparsed_response": content}}
+				return nil, &llmFailure{message: "Ответ модели не является JSON: " + problem, invalidDecision: M{"unparsed_response": content}, unparsed: true}
 			}
-			return nil, &llmFailure{message: "Ответ модели не является JSON"}
+			return nil, &llmFailure{message: "Ответ модели не является JSON", unparsed: true}
 		}
 	}
 	for _, resolve := range resolvers {
@@ -1829,6 +1826,7 @@ func (s *Server) llmRoutes() {
 		v["evidence"] = m["text"]
 		v["confidence"] = 1
 		v["manually_created"] = true
+		q.copyAnalyzedImportance(v, result)
 		t := q.createTask(v)
 		q.rebuildPlan()
 		q.status = 201
