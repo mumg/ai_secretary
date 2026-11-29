@@ -1,0 +1,9 @@
+{
+  "id": "chat-vllm-unique-items",
+  "kind": "chat_vllm_unique_items",
+  "status": "implemented",
+  "initial_condition": "AI-чат выбирает навыки через OpenAI-совместимый API vLLM. Схема структурированного ответа требует уникальности идентификаторов.",
+  "reported_behavior": "vLLM возвращает потоковую ошибку Grammar error: Unimplemented keys: [\"uniqueItems\"] до генерации текста. Повторы запроса дают ту же ошибку.",
+  "expected_behavior": "Грамматика запроса не передаёт неподдерживаемый ключ; исходная валидация приложения по-прежнему отклоняет повторяющиеся идентификаторы.",
+  "automated_checks": ["TestCompatibleGrammarPreservesSkillSelectionUniquenessInValidation"]
+}

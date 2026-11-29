@@ -82,6 +82,47 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
 			}
+			if tc.Kind == "chat_vllm_unique_items" {
+				TestCompatibleGrammarPreservesSkillSelectionUniquenessInValidation(t)
+				return
+			}
+			if tc.Kind == "chat_vllm_presentation_slide_repair" {
+				TestCompatibleGrammarForOfficeSlideReplacement(t)
+				return
+			}
+			if tc.Kind == "mail_thread_summary_overlapping_versions" {
+				TestThreadTopicsSupersedesRunningMailSnapshot(t)
+				return
+			}
+			if tc.Kind == "chat_save_presentation_after_draft_change" {
+				TestChatPresentationSaveReuseIsRevisionScoped(t)
+				TestHarnessTracksPreviewSeparatelyFromExport(t)
+				return
+			}
+			if tc.Kind == "chat_vllm_agent_plan_continuation" {
+				TestChatContinuationActionRequiresVerifiedBatchAndNextStep(t)
+				TestChatAgentUsesBoundArgumentsFromConfirmedStep(t)
+				return
+			}
+			if tc.Kind == "chat_plan_parent_row_per_object" {
+				TestChatPlanRejectsParentRowPerObject(t)
+				TestChatPlanKeepsAcknowledgedLegacyPlan(t)
+				TestChatPlanWithoutDelegationNamesItsCalls(t)
+				TestChatDeclaredCallIsAvailable(t)
+				TestChatDeclaredCallExcess(t)
+				TestChatReservedAgentTools(t)
+				TestChatFirstDeclaredCallReturn(t)
+				TestChatCompleteAgentBindings(t)
+				TestChatSharedStepsAreParents(t)
+				TestChatPlanIndexAssignmentProblem(t)
+				TestChatDelegatedFanOut(t)
+				TestChatPlanningSkillView(t)
+				TestPlanningReadsMethodBriefInsteadOfFullText(t)
+				TestRepeatedPreparationIsClosedInsteadOfPausing(t)
+				TestLLMPlanShapingDecision(t)
+				TestLLMRegeneratePlanWithReasoning(t)
+				return
+			}
 			if tc.Kind == "chat_repeat_after_resource_correction" {
 				TestChatRepeatAfterResourceCorrection(t)
 				return
@@ -661,6 +702,61 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestMemoryCardReaderReassemblesRequestedCardWithUnicodeCursors(t)
 				TestMemoryCardQueryReportsActualTextCoverageAndMiss(t)
 				TestMemoryCardCoverageMetadataSurvivesOldObservationCompaction(t)
+				return
+			}
+			if tc.Kind == "chat_plan_common_step_and_single_call" {
+				TestChatPlanUnnumberedAssignmentBesideNumbered(t)
+				TestChatPlanSingleCallAssignment(t)
+				TestChatPlanInsistedStructureIsAccepted(t)
+				TestChatPlanReadingPhaseAssignment(t)
+				TestChatPlanIndexAssignmentProblem(t)
+				return
+			}
+			if tc.Kind == "tool_file_name_search_pattern" {
+				TestGrammarSearchPatternKeepsToolFileNames(t)
+				TestGrammarSearchPatternLeavesAnchoredAndNegatedPatterns(t)
+				TestCompatibleConnectionSendsToolFileNameWithoutTheNarrowingPattern(t)
+				return
+			}
+			if tc.Kind == "chat_assignment_automatic_readers" {
+				TestChatAssignmentInstrumentsAddTheReadersOfItsWriters(t)
+				return
+			}
+			if tc.Kind == "chat_planning_catalog_general_tasks" {
+				TestChatPlanningCatalogOffersTheWholeCatalog(t)
+				TestToolSearchMatchesInflectedWords(t)
+				TestDynamicChatDiscoversAddressBookAfterInitialTools(t)
+				return
+			}
+			if tc.Kind == "summary_overflow_divides_check_and_final" {
+				TestDocumentOverflowMergesQuotationRanges(t)
+				TestDocumentOverflowDividesJointCheck(t)
+				TestDocumentOverflowCondensesFindingsForFinal(t)
+				TestDocumentStageBudget(t)
+				TestDocumentOverflowLetsTheServerDecideUnderHeavyMetadata(t)
+				TestDocumentOverflowHierarchicalNotes(t)
+				TestDocumentOverflowCrossBoundaryDecision(t)
+				TestDocumentOverflowAsksOnceMoreForASlip(t)
+				TestDocumentOverflowLeavesOutUnknownMembers(t)
+				TestProviderContextRefusalRecoversWholeDocument(t)
+				return
+			}
+			if tc.Kind == "chat_context_overflow_tool_search" {
+				TestLLMServerWindowFields(t)
+				TestChatContextWindowComesFromServerThenConnectionSetting(t)
+				TestToolSearchIsBoundedAndRelevant(t)
+				TestToolCatalogTextSearchDoesNotUseEmbeddings(t)
+				TestChatObservationsIndexToolSearchesWithoutRepeats(t)
+				TestChatObservationsOmitOldCallArguments(t)
+				TestToolResultReachesStepModelWithinBudget(t)
+				TestChatAgentFailureBreaker(t)
+				TestChatMinimalContextKeepsRequestAndPlan(t)
+				TestChatContextStillFailsWithoutRoomForInstruction(t)
+				TestChatContextShortensRequestOnlyAfterOptionalTools(t)
+				TestLLMContextRefusalCounts(t)
+				TestLLMTokenFitUsesExactCounts(t)
+				TestChatPackingIsPricedByServerCounts(t)
+				TestChatContextRefusalIsRetriedByItsExactCount(t)
 				return
 			}
 			if tc.Kind == "chat_context_preparation_overflow" {

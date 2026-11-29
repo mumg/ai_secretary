@@ -35,6 +35,8 @@ class PresentationPlanOracleTests(unittest.TestCase):
         self.assertFalse(oracle.contains_number('99,95%','99,5%'))
         self.assertFalse(oracle.contains_number('12000','12'))
 
+    @unittest.skipUnless((ROOT/'skills/mts-presentation/SKILL.md').is_file(),
+                         'requires the external mts-presentation skill in the local skills directory')
     def test_quick_guide_fits_one_resource_read_and_matches_assets(self):
         root=ROOT/'skills/mts-presentation'
         guide=(root/'references/quick-start.md').read_text()

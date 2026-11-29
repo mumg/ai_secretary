@@ -1,7 +1,7 @@
 import {runToolWorker,ToolInputError} from '../../plugin-sdk/tools.mjs';
 import * as office from './engine.mjs';
 import {renderPresentationPreview} from './presentation-preview.mjs';
-import {createDraft,draftLayout,openDraft,slideIndex,replaceSlide,inspectSlide,requireInspectedSlides} from './presentation-drafts.mjs';
+import {createDraft,draftLayout,draftRevision,openDraft,slideIndex,replaceSlide,inspectSlide,requireInspectedSlides} from './presentation-drafts.mjs';
 
 // Pure transformations. The host supplies bytes and stores output bytes; this
 // plugin never lists, reads or writes host files and has no configuration.
@@ -33,7 +33,7 @@ export function handlers() {
  result.create_presentation=wrap((args,io,execution)=>createDraft(args,execution,io.read));
  result.get_presentation_slide=wrap(async(args,_,execution)=>{
   const draft=openDraft(args,execution),index=slideIndex(draft,args.slide_number);
-  return {resource_id:args.resource_id,slide_number:args.slide_number,slide_revision:draft.slide_revisions[index],slide:draft.spec.slides[index]};
+  return {resource_id:args.resource_id,draft_revision:draftRevision(draft),slide_number:args.slide_number,slide_revision:draft.slide_revisions[index],slide:draft.spec.slides[index]};
  });
  result.put_presentation_slide=wrap((args,io,execution)=>replaceSlide(args,execution,io.read));
  result.inspect_presentation_slide=wrap((args,_,execution)=>inspectSlide(args,execution));
@@ -43,14 +43,15 @@ export function handlers() {
   requireInspectedSlides(draft);
   const report={};
   const output=io.save(await office.createPptx(draftLayout(draft.spec),draft.read,report));
-  return {...output,format:'pptx',resource_id:args.resource_id,
+  return {...output,format:'pptx',resource_id:args.resource_id,draft_revision:draftRevision(draft),
    ...(draft.spec.theme?.font?{viewing_requirements:[`Для просмотра PPTX нужен установленный шрифт ${draft.spec.theme.font}. Шрифты в PPTX не встроены.`]}:{}),
    ...(report.font_adjustments?{font_adjustments:report.font_adjustments}:{})};
  });
  result.preview_presentation=wrap(async(args,_,execution)=>{
   const draft=openDraft(args,execution);
   if(args.slide_number!==undefined)slideIndex(draft,args.slide_number);
-  return {preview_output:await renderPresentationPreview({...draftLayout(draft.spec),page:args.slide_number},draft.read)};
+  return {resource_id:args.resource_id,draft_revision:draftRevision(draft),
+   preview_output:await renderPresentationPreview({...draftLayout(draft.spec),page:args.slide_number},draft.read)};
  });
  result.extract_image=wrap(async(args,io)=>{
   if(!/\.(png|jpe?g)$/i.test(args.filename)||!/\.(png|jpe?g)$/i.test(args.part)||/\.png$/i.test(args.filename)!==/\.png$/i.test(args.part))throw new Error('Expected PNG/JPEG filename');

@@ -275,7 +275,7 @@ ID источника, запуска, файла, предпросмотра, �
 или PNG в кэше плагина подтверждением показа не являются.
 
 Текстовый показ и скачивание выполняются общими инструментами ядра по
-[правилам резервной доставки](../chat-previews.md#текст-и-скачивание-без-рендерера).
+[правилам резервной доставки](../chat/chat-previews.md#текст-и-скачивание-без-рендерера).
 Статусы `text` и `download` не являются `rendered` и не подтверждают растр.
 Для совместимого поиска инструмент объявляет фактические типы входа и выхода
 в `artifact_io` по [контракту пакетов](tool-packages.md#описание-операций-над-артефактами).
@@ -334,7 +334,7 @@ SDK, в Node.js — `ToolInputError`. Неожиданное исключени�
 `outcome_unknown: false`. Это относится к чтению и к доказанному отказу до
 внешнего эффекта. После возможного эффекта приоритет имеет неизвестный исход.
 Состояние не обозначает отсутствие записей, отказ авторизации или ошибку
-аргументов. [Поведение AI-чата](../ai_chat_rework.md).
+аргументов. [Поведение AI-чата](../archive/ai_chat_rework.md).
 
 **PLG-ERR-07.** Публичный прогресс описывает текущее действие. Поиск уже известных
 инструментов не показывается как «исправление ошибки». Повтор без продвижения
@@ -722,16 +722,16 @@ Side effects / idempotent / requires_permission:
 
 ## Связанные контракты
 
-- [Каталог инструментов](../tool-catalog.md),
-  [исполнение поручений AI-чата](../ai_chat_rework.md).
+- [Каталог инструментов](../chat/tool-catalog.md),
+  [исполнение поручений AI-чата](../archive/ai_chat_rework.md).
 - [Инструментальные пакеты](tool-packages.md),
   [источники и адаптеры](adapters-and-sources.md),
   [рабочие папки](file-workspaces.md).
 - [Редакторы и рендеринг](editors-and-rendering.md),
-  [предпросмотры чата](../chat-previews.md),
-  [рабочий контекст](../chat-context-memory.md).
+  [предпросмотры чата](../chat/chat-previews.md),
+  [рабочий контекст](../chat/chat-context-memory.md).
 - [Диагностика](diagnostics.md),
-  [headless-стенд](../llm-headless-lab.md).
+  [headless-стенд](../llm/llm-headless-lab.md).
 - Профильные требования: [draw.io](drawio.md), [Mermaid](mermaid.md),
   [PlantUML](plantuml.md), [Office](office.md), [Jira](jira.md), [GitLab](gitlab.md).
 
@@ -739,5 +739,5 @@ Side effects / idempotent / requires_permission:
 [`plugin-sdk/tools.schema.json`](../../plugin-sdk/tools.schema.json) и
 [`backend/internal/contracts/plugin-openapi.json`](../../backend/internal/contracts/plugin-openapi.json).
 Порядок реализации и использования SDK — в
-[`docs/plugins.md`](../../docs/plugins.md) и
+[`docs/integrations/plugins.md`](../../docs/integrations/plugins.md) и
 [`plugin-sdk/TOOLS.md`](../../plugin-sdk/TOOLS.md).

@@ -2,8 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -116,9 +114,22 @@ func TestArtifactPlannerReadsLinkedMeetingBeforePlanning(t *testing.T) {
 
 func TestMTSADRRequiredResourcesReadBeforeArtifactPlanning(t *testing.T) {
 	s := testServer(t)
-	files := map[string][]byte{}
-	for _, path := range []string{"SKILL.md", "assets/adr-template.md", "references/classification.md", "references/metadata.md"} {
-		files[path] = must(os.ReadFile(filepath.Join("../../../skills/mts-arch-adr", path)))
+	files := map[string][]byte{
+		"SKILL.md": []byte(`---
+name: mts-arch-adr
+description: Synthetic architecture decision record method
+metadata:
+  secretary:
+    required_resources:
+      - assets/adr-template.md
+      - references/classification.md
+      - references/metadata.md
+---
+Read the declared resources before drafting the decision record.
+`),
+		"assets/adr-template.md":       []byte("# Synthetic decision template\n"),
+		"references/classification.md": []byte("# Synthetic classification\n"),
+		"references/metadata.md":       []byte("# Synthetic metadata guide\n"),
 	}
 	installSkill(t, s, skillArchive(t, files), "", 201)
 	turn := chatContextFixture(t, s, "", "Сформулируй ADR по итогам учебной встречи", false)

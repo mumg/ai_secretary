@@ -98,8 +98,15 @@ func (q *request) chatPriorToolResources(request M) []M {
 	)
 	SELECT d.resource_id, d.tool_id, COALESCE(e.request_id,d.request_id) AS request_id,
 	       CASE WHEN e.saved_file IS NOT NULL THEN 'saved' ELSE d.status END AS status,
-	       d.slides_count, e.tool_id AS export_tool_id, e.saved_file
+	       d.slides_count, e.tool_id AS export_tool_id, e.saved_file,
+	       CASE WHEN current_file.id<>v.file_id THEN jsonb_build_object(
+	         'id',current_file.id,'filename',current_file.filename,'media_type',current_file.media_type,
+	         'revision',editor.revision,'download_url','/api/v1/files/'||current_file.id::text||'/download')
+	       END AS current_source_file
 	FROM drafts d LEFT JOIN exports e ON e.resource_id=d.resource_id
+	LEFT JOIN plugin_editor_versions v ON v.file_id=(e.saved_file->>'id')::uuid
+	LEFT JOIN plugin_editor_documents editor ON editor.id=v.document_id
+	LEFT JOIN plugin_files current_file ON current_file.id=editor.current_file_id AND current_file.deleted_at IS NULL
 	ORDER BY GREATEST(d.updated_at,e.updated_at) DESC, d.id DESC LIMIT 20`, request["session_id"], request["created_at"], request["id"])
 }
 

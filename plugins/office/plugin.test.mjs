@@ -80,9 +80,9 @@ for (const [format,args] of Object.entries({docx:{blocks:[{type:'paragraph',text
    const scopeDirectory=await mkdtemp(path.join(tmpdir(),'office-round-trip-'));
    t.after(()=>rm(scopeDirectory,{recursive:true,force:true}));
    const execution={stepId:randomUUID(),workspace:{scopeDirectory}};
-   const {resource_id}=await tools.create_presentation(args,execution);
+   const {resource_id,draft_revision}=await tools.create_presentation(args,execution);
    await tools.inspect_presentation_slide({resource_id,slide_number:1},execution);
-   output=await tools.save_presentation({resource_id,filename},execution);
+   output=await tools.save_presentation({resource_id,draft_revision,filename},execution);
   } else output=await tools[format==='docx'?'create_document':'create_sheet']({filename,...args});
   const data_base64=output.binary_output.data_base64||output.binary_output.bytes.toString('base64');
   assert.ok(data_base64.length>0);
@@ -116,9 +116,9 @@ test('PPTX reports the actual font requirement as plugin-owned output',async t=>
  const api=handlers(),scopeDirectory=await mkdtemp(path.join(tmpdir(),'office-font-'));
  t.after(()=>rm(scopeDirectory,{recursive:true,force:true}));
  const execution={stepId:randomUUID(),workspace:{scopeDirectory}};
- const {resource_id}=await api.create_presentation({theme:{font:'MTS Sans'},slides:[{id:'neutral',notes:'',blocks:[]}]},execution);
+ const {resource_id,draft_revision}=await api.create_presentation({theme:{font:'MTS Sans'},slides:[{id:'neutral',notes:'',blocks:[]}]},execution);
  await api.inspect_presentation_slide({resource_id,slide_number:1},execution);
- const result=await api.save_presentation({resource_id,filename:'neutral.pptx'},execution);
+ const result=await api.save_presentation({resource_id,draft_revision,filename:'neutral.pptx'},execution);
  assert.ok(result.viewing_requirements.some(value=>value.includes('MTS Sans')&&value.includes('не встроены')));
  assert.ok(result.binary_output);
 });

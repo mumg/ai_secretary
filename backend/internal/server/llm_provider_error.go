@@ -78,7 +78,9 @@ func llmProviderError(body io.Reader) (diagnostic string, message string) {
 		return "generation_backend_failure", "ошибка движка генерации на стороне модели"
 	case strings.Contains(lower, "out of memory") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "tokens per minute") || strings.Contains(lower, "tokens per day") || strings.Contains(lower, "quota"):
 		return "request_rejected", ""
-	case strings.Contains(lower, "failed to parse grammar"):
+	case strings.Contains(lower, "failed to parse grammar") ||
+		strings.Contains(lower, "failed to transform json schema into a grammar") ||
+		strings.Contains(lower, "structured output") && strings.Contains(lower, "backend"):
 		return "unsupported_response_schema", "модель не смогла обработать грамматику структурированного ответа"
 	case strings.Contains(lower, "invalid schema") && (strings.Contains(lower, "response_format") || strings.Contains(lower, "json_schema")):
 		return "invalid_response_schema", "API отклонил формат схемы структурированного ответа"

@@ -66,7 +66,7 @@
     "checkpoint": "Условные исходные данные: цель — сократить ручную проверку, результат — 12 карточек прошли пилот, следующий шаг — проверить две исключённые карточки. Инспектор принимает один слайд."
   },
   {
-    "id": "12_two_distinct_jira_results", "mode": "planning", "agents": [2, 2], "max_steps": 3,
+    "id": "12_two_distinct_jira_results", "mode": "planning", "agents": [1, 2], "max_steps": 3, "allow_shared": true,
     "request": "Прикрепи схему.drawio и схему.png к DEMO-17 и переведи её в «Готово к проверке».",
     "tools": ["jira:jira_issue_get", "jira:jira_issue_attach", "jira:jira_issue_transitions", "jira:jira_issue_transition"],
     "checkpoint": "Готовые файлы: схема.drawio — file_id 00000000-0000-4000-8000-000000000001, схема.png — file_id 00000000-0000-4000-8000-000000000002. Актуальные вложения ещё не сверяли. Задача открыта. Прямого перехода в цель нет. Правила проекта требуют идти через «В работе», после этого доступные переходы уточняются.",

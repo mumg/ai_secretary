@@ -185,6 +185,23 @@ func TestAIInstructionsPersistWithoutReplacingSettings(t *testing.T) {
 	if got["text"] != "Synthetic meetings require review." {
 		t.Fatal("instructions lost")
 	}
+	updated := M(call(t, s, "PUT", "/api/v1/admin/ai-instructions", M{"important_enabled": true}, 200).(map[string]any))
+	if updated["text"] != got["text"] || updated["important_enabled"] != true {
+		t.Fatal("changing importance must preserve instructions", updated)
+	}
+	config := M(call(t, s, "GET", "/api/v1/ui/config", nil, 200).(map[string]any))
+	if config["important_enabled"] != true {
+		t.Fatal("important tab must be enabled", config)
+	}
+	updated = M(call(t, s, "PUT", "/api/v1/admin/ai-instructions", M{"text": "Updated synthetic rules."}, 200).(map[string]any))
+	if updated["text"] != "Updated synthetic rules." || updated["important_enabled"] != true {
+		t.Fatal("changing instructions must preserve importance", updated)
+	}
+	call(t, s, "PUT", "/api/v1/admin/ai-instructions", M{"important_enabled": false}, 200)
+	config = M(call(t, s, "GET", "/api/v1/ui/config", nil, 200).(map[string]any))
+	if config["important_enabled"] != false {
+		t.Fatal("important tab must be disabled", config)
+	}
 	policyJob(t, s, func(q *request) {
 		if len(obj(q.settings(), "llm")) == 0 {
 			t.Error("existing settings replaced")

@@ -172,8 +172,9 @@ func (q *request) chatPrepareSkills(decision, agent, original M) {
 			agent["skill_preparation_repeats"] = 0
 		}
 		agent["skill_preparation_fingerprint"] = fingerprint
-		if num(agent, "skill_preparation_repeats") >= 2 {
-			q.chatPause(agent, original, "Подготовка навыков повторяется без новых инструкций или ресурсов")
+		if num(agent, "skill_preparation_repeats") >= 1 {
+			// As with context: repeated preparation is closed, not paused.
+			agent["preparation_closed"] = "подготовка навыков повторилась без новых инструкций или ресурсов"
 		}
 	}()
 	calls := workflowRecords(decision["calls"])

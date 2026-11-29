@@ -1,0 +1,15 @@
+{
+  "id": "chat-planning-catalog-general-tasks",
+  "kind": "chat_planning_catalog_general_tasks",
+  "status": "implemented",
+  "condition": "Live lab on the tesla connection of the installed application (2026-11-29): planning decisions of eighteen general scenarios and two journeys (a report on technology stacks of two products, an architecture diagram from a meeting protocol) with six plugins installed. The test server did not know the window of the model server, so the window followed the largest accepted prompt.",
+  "reported_behavior": "The user asked to make sure that planning is not tied to creating presentations. Planning was offered a selection of the catalog by the words of the request: 18 of 73 tools for the report, without the document tool at first; 12 and 5 for the diagram, without the drawing tools, because their contract says «диаграмма» and the request said «схему». Whole descriptions of the catalog took 12 500 estimated tokens against a limit of 6 000 for an unknown window. The executor met its instruments by search later, and some plans gave an assignment one reader alone. The only example of an artifact in the planner's prompt was a slide deck, and the bound argument of the example was a slide number.",
+  "expected_behavior": "Planning and final assessment are offered the whole catalog: with descriptions while they take a small share of the window, otherwise by identifier and name, which still tell the planner what every instrument does; a catalog whose names no longer fit keeps the selection of the execution and what matches the request. The search by words counts another form of the same word, so «схему» meets «схемы»; synonyms stay to the whole catalog. The live suites read the window of the model server with the maintenance loop of the application, as the installed application does. The examples of the planner describe reports, documents and diagrams along with presentations, and the bound number of an object applies to a slide, a sheet, a page or a record.",
+  "checks": [
+    "TestChatPlanningCatalogOffersTheWholeCatalog",
+    "TestToolSearchMatchesInflectedWords",
+    "TestDynamicChatDiscoversAddressBookAfterInitialTools"
+  ],
+  "validation": "Unit and database checks on 2026-11-29; live suites on the profiles of the installed application: see regression/README.md.",
+  "automated_live_check": "TestLiveChatGeneralPlanning"
+}

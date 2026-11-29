@@ -1,0 +1,26 @@
+{
+  "id": "chat-context-overflow-tool-search",
+  "kind": "chat_context_overflow_tool_search",
+  "status": "implemented",
+  "condition": "A synthetic chat request asks for a presentation and delegates one slide to each agent, with a plugin contract that rejects the agents' arguments. Measured in the installed application: eighteen slide assignments failed in a row on the same rejected argument; four tool searches (two of them by an exact tool id) each returned the whole catalog of 94 tools, 216 KB per result and 864 KB in the observations of one request; the arguments of slide replacements came back in every decision. The application did not know the window of the model server: the budget followed the input to 774 thousand estimated tokens, the server refused twice at its window of 196 608, the budget halved to 221 thousand, and after an hour the pack failed the request.",
+  "reported_behavior": "The request ends with «Не удалось собрать контекст AI-чата в текущем бюджете: оценка входа 206767 токенов, резерв ответа 27674, бюджет 221396. Исходная цель и сохранённые результаты не изменены» after 637 events and 127 tool calls. No deck is delivered and the user is not told the cause.",
+  "expected_behavior": "The window of an external server is read from its model list with the connection key by the chat processor's maintenance loop, ahead of the decisions and never on their path, or set for the connection as server_context_length; a window the server actually refused is the tighter fact; an unknown window follows the input no higher than 131 072 estimated tokens. budget_source names the origin. A decision is packed to the window priced by the exact counts the server gave: after each response the ratio of the estimated prompt to usage.prompt_tokens is kept for the model and the decision type, the next decision takes the smallest of the latest four with a margin of 30 % behind one earlier decision, 20 % behind two and 15 % behind three or more (for a new request, the model's latest twelve with 35 %), and without counts the estimate is used as before. The response schema is sent as a parameter and is not counted in the prompt. A context refusal is read as an exact measurement: its window and the count of the refused prompt are taken from it, and the request is repacked once by that count instead of halving the window. A tool search by exact id returns that one tool, a text search at most five matches (an explicit limit at most twenty-four), a query without matches an empty list with an explanation, never the whole catalog. In later decisions the results of searches are an index: found lists by id only the tools no earlier search of the request listed, already_listed counts the rest. Arguments of calls outside the latest twelve calls and six rejections longer than 1200 characters are shown by their identifiers. One result takes at most a quarter of the window and at most 32 768 estimated tokens. Three identical failures of agent assignments in a row, or six of any kind, pause the request with the cause; a completed assignment or a new user message clears the count. When the optional sections are exhausted and the input still does not fit, the decision is taken with the minimal context: the request, the plan, the identifiers and the outcomes stay, context_window.minimal_context lists what was left out, and the explicit error remains only when the instruction and the goal themselves do not fit.",
+  "checks": [
+    "TestLLMServerWindowFields",
+    "TestChatContextWindowComesFromServerThenConnectionSetting",
+    "TestToolSearchIsBoundedAndRelevant",
+    "TestToolCatalogTextSearchDoesNotUseEmbeddings",
+    "TestChatObservationsIndexToolSearchesWithoutRepeats",
+    "TestChatObservationsOmitOldCallArguments",
+    "TestToolResultReachesStepModelWithinBudget",
+    "TestChatAgentFailureBreaker",
+    "TestChatMinimalContextKeepsRequestAndPlan",
+    "TestChatContextStillFailsWithoutRoomForInstruction",
+    "TestChatContextShortensRequestOnlyAfterOptionalTools",
+    "TestLLMContextRefusalCounts",
+    "TestLLMTokenFitUsesExactCounts",
+    "TestChatPackingIsPricedByServerCounts",
+    "TestChatContextRefusalIsRetriedByItsExactCount"
+  ],
+  "validation": "Unit and database checks on 2026-11-28 with the lab test database. The stored state of the reported request, replayed locally and kept out of the repository, packs with the server's window: 258 thousand estimated tokens before packing, 158 thousand after, against a limit of 169 thousand. Live run of the final code: 78 decisions, no refusal, calibration by the request from the second decision of each type."
+}

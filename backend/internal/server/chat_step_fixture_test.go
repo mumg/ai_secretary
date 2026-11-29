@@ -69,7 +69,11 @@ func chatWorkflowStepModel(t *testing.T, s *Server, respond func(M) any, policie
 
 // The final assessment replaces the exhausted plan with a new one.
 func syntheticFinalReplan(understanding M) M {
-	return M{"action": "plan", "understanding": understanding, "execution_plan": workflowRecords(syntheticChatExecutionState()["steps"]), "replan_reason": "Synthetic result requires one more step"}
+	steps := workflowRecords(syntheticChatExecutionState()["steps"])
+	for _, step := range steps {
+		step["agent"] = nil
+	}
+	return M{"action": "plan", "understanding": understanding, "execution_plan": steps, "replan_reason": "Synthetic result requires one more step"}
 }
 
 func structureProperty(shape M, names ...string) M {

@@ -180,18 +180,40 @@ func (s *Server) chatExecutionRoutes() {
 		q.chatActivity(id, newID(), "control", action, pick(b, "text"))
 		return q.chatExecution(id)
 	})
-	s.route("GET /api/v1/admin/ai-instructions", false, func(q *request) any { return M{"text": str(q.settings(), "ai_instructions")} })
+	s.route("GET /api/v1/admin/ai-instructions", false, func(q *request) any { return q.aiInstructionSettings() })
 	s.route("PUT /api/v1/admin/ai-instructions", true, func(q *request) any {
 		b := q.body()
-		textField(b, "text", 0, aiInstructionsLimit, true)
-		// Use the same persisted settings document as the settings editor.
-		q.saveAIInstructions(str(b, "text"))
-		return M{"text": b["text"]}
+		delta := M{}
+		if _, supplied := b["text"]; supplied {
+			textField(b, "text", 0, aiInstructionsLimit, true)
+			delta["ai_instructions"] = b["text"]
+		}
+		if value, supplied := b["important_enabled"]; supplied {
+			enabled, valid := value.(bool)
+			if !valid {
+				fail(422, "Invalid important_enabled")
+			}
+			delta["analysis_importance"] = M{"enabled": enabled}
+		}
+		if len(delta) == 0 {
+			fail(422, "No instruction settings supplied")
+		}
+		q.saveAIInstructionSettings(delta)
+		return q.aiInstructionSettings()
 	})
 }
 
+func (q *request) aiInstructionSettings() M {
+	settings := q.settings()
+	return M{"text": str(settings, "ai_instructions"), "important_enabled": importanceEnabled(settings)}
+}
+
 func (q *request) saveAIInstructions(text string) {
-	q.exec(`INSERT INTO system_settings(id,payload) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET payload=system_settings.payload::jsonb || $1::jsonb,updated_at=now()`, workflowJSON(M{"ai_instructions": text}))
+	q.saveAIInstructionSettings(M{"ai_instructions": text})
+}
+
+func (q *request) saveAIInstructionSettings(delta M) {
+	q.exec(`INSERT INTO system_settings(id,payload) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET payload=system_settings.payload::jsonb || $1::jsonb,updated_at=now()`, workflowJSON(delta))
 }
 
 func (q *request) chatUpdate(id, text string) {

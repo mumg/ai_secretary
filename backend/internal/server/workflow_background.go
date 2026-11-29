@@ -118,12 +118,11 @@ func (q *request) workflowBackgroundNode(n workflowNode, env M) bool {
 		q.completeTaskExtraction(original)
 		c["analysis"] = q.get("communication_events", original["id"])["analysis_result"]
 	case "builtin.thread.analyze":
+		q.requireCurrentThreadTopics(original)
 		c["thread_analysis"] = q.analyzeThreadTopics(original)
 	case "builtin.thread.save":
-		current := q.get("conversation_threads", original["id"])
-		if current["topic_summary_target_count"] != original["topic_summary_target_count"] {
-			fail(409, "Thread changed during analysis")
-		}
+		q.exec("SELECT id FROM conversation_threads WHERE id=$1 FOR UPDATE", original["id"])
+		q.requireCurrentThreadTopics(original)
 		r := obj(c, "thread_analysis")
 		q.update("conversation_threads", original["id"], M{"topics": r["topics"], "topic_changes": r["changes"], "summary": r["overview"], "summary_model": obj(q.settings(), "llm")["model"], "summarized_at": q.now(), "topic_summary_version": threadTopicsRevision, "topic_summary_event_count": original["topic_summary_target_count"], "topic_summary_status": "READY", "topic_summary_error": nil, "topic_summary_retry_at": nil, "topic_summary_attempts": 0})
 	case "builtin.context.analyze":
@@ -160,7 +159,10 @@ func (q *request) workflowDomainFailure(run M, state, detail string, attempt flo
 	case "document_index":
 		q.exec(`UPDATE rag_documents SET state='FAILED',error=$2,attempts=attempts+1,retry_at=CASE WHEN $3='FAILED' THEN NULL ELSE now()+interval '10 seconds' END WHERE id=$1 AND version=$4`, run["object_id"], detail, state, obj(obj(run, "input"), "original")["version"])
 	case "thread_topics":
-		q.exec(`UPDATE conversation_threads SET topic_summary_status='FAILED',topic_summary_error=$2,topic_summary_retry_at=CASE WHEN $3='FAILED' THEN NULL ELSE now()+interval '10 seconds' END,updated_at=now() WHERE id=$1`, run["object_id"], detail, state)
+		original := obj(obj(run, "input"), "original")
+		q.exec(`UPDATE conversation_threads SET topic_summary_status='FAILED',topic_summary_error=$2,topic_summary_retry_at=CASE WHEN $3='FAILED' THEN NULL ELSE now()+interval '10 seconds' END,updated_at=now()
+ WHERE id=$1 AND topic_summary_status IN ('PROCESSING','FAILED') AND topic_summary_target_version=$4 AND topic_summary_target_count=$5`,
+			run["object_id"], detail, state, original["topic_summary_target_version"], original["topic_summary_target_count"])
 	case "meeting_context":
 		q.exec(`UPDATE meeting_contexts SET status=CASE WHEN $3='FAILED' THEN 'FAILED' ELSE 'PROCESSING' END,error=$2,updated_at=now() WHERE meeting_id=$1`, run["object_id"], detail, state)
 	case "focused_tasks":

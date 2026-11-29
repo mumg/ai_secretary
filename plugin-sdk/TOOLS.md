@@ -25,8 +25,8 @@ Behavior and compatibility requirements are in
 
 Skills can discover these tools and supply style resources: [skill integration](SKILLS.md).
 
-Behavioral requirements: [tool catalog](../requirements/tool-catalog.md),
-[calendars and conferences](../requirements/meeting-planning.md).
+Behavioral requirements: [tool catalog](../requirements/chat/tool-catalog.md),
+[calendars and conferences](../requirements/communications/meeting-planning.md).
 
 A tool-only package declares `kind: "tools"`, `source_mode: "on_demand"` and
 root-level `tools`/`file_readers`. It has no source connection, source capabilities,
@@ -59,7 +59,7 @@ package digest and context ID/revision. `tool_id` is local to the package or
 source capability; all `data_fields` must exist in both input schemas. Keep
 presentation-specific fields and inspector names in the plugin declaration.
 Apply `context_patch` through the inspector, then call the consumer with its
-returned revision. See the [behavioral contract](../requirements/tool-catalog.md#предварительная-инспекция-результата).
+returned revision. See the [behavioral contract](../requirements/chat/tool-catalog.md#предварительная-инспекция-результата).
 `side_effects` and `idempotent` are execution properties, not authorization.
 Authorization is a chat context flag: `requires_permission` names the flag a
 tool needs (`send_mail`, `calendar_write`, `task_write`, `memory_write`,
@@ -68,7 +68,7 @@ review from the user's own words; the host checks it before every call and
 refuses the call, naming the tool and flag, when it is missing. Without the
 field a binary file tool needs none and any other effect needs
 `external_write`. Requirements:
-[ai_chat_rework.md](../requirements/ai_chat_rework.md).
+[ai_chat_rework.md](../requirements/archive/ai_chat_rework.md).
 
 A tool is automatically a workflow component with the same ID and version.
 Its arguments are node parameters, its result is `context.tool_result`, and it
@@ -219,7 +219,7 @@ released after completion/failure; the indexed document records the tool ID,
 package digest and file hash. If no eligible reader exists, the built-in parser
 remains available for its supported formats.
 
-Behavioral requirements: [RAG file tools](../requirements/rag-file-tools.md) and
+Behavioral requirements: [RAG file tools](../requirements/knowledge/rag-file-tools.md) and
 [file reader declarations](../requirements/plugins/adapters-and-sources.md#декларации-чтения-файлов).
 
 ## Preview transport
@@ -231,7 +231,7 @@ with `outcome_unknown: false`. Do not include secrets or source contents.
 Unexpected exceptions keep the generic execution error; their messages are
 not automatically exposed to the model or logs.
 
-Product behavior is specified in [AI-chat previews](../requirements/chat-previews.md).
+Product behavior is specified in [AI-chat previews](../requirements/chat/chat-previews.md).
 A binary tool declares `preview_format: "pages"`. Its source input is opaque to
 core: it may be diagram text, image references, a document model or other JSON.
 The optional `preview_export_tool` names a companion binary export tool in the
@@ -258,7 +258,7 @@ The old source-coupled `preview_format: "slides"` protocol remains compatible
 for older packages; new renderers use `pages`.
 
 Tools may opt into `context_id` + `context_revision` in their input schema. The
-host resolves the current session's [working data](../requirements/chat-context-memory.md)
+host resolves the current session's [working data](../requirements/chat/chat-context-memory.md)
 at the execution boundary; its JSON structure remains the provider's contract.
 The processor receives data rather than access to chat memory. Additional declared
 input fields may supply options absent from the working value; to override an
@@ -276,7 +276,7 @@ be an array of JSON Patch operations. The host applies it to the leased working
 record, validates the resulting input, and returns its actual `context_ref`.
 Return the normalized document and an explanation of automatic adjustments as
 ordinary declared output fields so the model can inspect and save inline results.
-Behavior, retries and conflicts: [catalog requirements](../requirements/tool-catalog.md#предварительная-инспекция-результата).
+Behavior, retries and conflicts: [catalog requirements](../requirements/chat/tool-catalog.md#предварительная-инспекция-результата).
 
 ### Explicit file inputs and connector notifications
 

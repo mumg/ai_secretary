@@ -81,7 +81,7 @@ class DevelopmentBuildTests(unittest.TestCase):
 
 
 class BundledComponentsTests(unittest.TestCase):
-    def test_dmg_requires_all_builtin_plugins_and_skills_and_checks_hashes(self):
+    def test_dmg_verifies_plugins_and_rejects_bundled_skills(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             packages = []
@@ -93,27 +93,17 @@ class BundledComponentsTests(unittest.TestCase):
                 file.write_bytes(b'synthetic plugin')
                 packages.append({'id': plugin_id, 'file': file.name, 'sha256': build.digest(file)})
             (root / 'plugins.json').write_text(json.dumps(packages))
-            skill = root / 'mts-presentation.zip'
-            skill.write_bytes(b'synthetic skill')
-            skills = [{'id': 'mts-presentation', 'file': skill.name, 'sha256': build.digest(skill)}]
-            mr_skill = root / 'merge-request-review.zip'
-            mr_skill.write_bytes(b'synthetic MR skill')
-            skills.append({'id': 'merge-request-review', 'file': mr_skill.name, 'sha256': build.digest(mr_skill)})
-            for name in ('mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops', 'skill-creator'):
-                file = root / (name + '.zip')
-                file.write_bytes(b'synthetic bundled skill')
-                skills.append({'id': name, 'file': file.name, 'sha256': build.digest(file)})
-            (root / 'skills.json').write_text(json.dumps(skills))
             build.verify_bundled_plugins(root)
             (root / 'plugins.json').write_text(json.dumps(packages[:-1]))
             with self.assertRaisesRegex(ValueError, 'Mermaid'):
                 build.verify_bundled_plugins(root)
             (root / 'plugins.json').write_text(json.dumps(packages))
-            for missing in range(len(skills)):
-                (root / 'skills.json').write_text(json.dumps(skills[:missing] + skills[missing+1:]))
-                with self.assertRaisesRegex(ValueError, 'ADR skills'):
+            for name in ('skills.json', 'retired-skill.zip'):
+                extra = root / name
+                extra.write_bytes(b'stale skill output')
+                with self.assertRaisesRegex(ValueError, 'contains bundled skills'):
                     build.verify_bundled_plugins(root)
-            (root / 'skills.json').write_text(json.dumps(skills))
-            skill.write_bytes(b'corrupt')
+                extra.unlink()
+            (root / 'jira.secretary-plugin').write_bytes(b'corrupt')
             with self.assertRaisesRegex(ValueError, 'checksum'):
                 build.verify_bundled_plugins(root)

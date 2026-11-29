@@ -3,16 +3,20 @@ package server
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 )
 
+const syntheticMRSkill = `---
+name: merge-request-review
+description: Synthetic method for reviewing a merge request
+---
+Read the changed file at the reviewed revision with read_file before reporting a finding.
+`
+
 func installMRSkill(t *testing.T, s *Server) M {
 	t.Helper()
-	markdown, err := os.ReadFile("../../../skills/merge-request-review/SKILL.md")
-	check(err)
-	return installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": markdown}), "", 201)
+	return installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": []byte(syntheticMRSkill)}), "", 201)
 }
 func mrSkillSource(t *testing.T, s *Server) (func(string, M, int) M, func(string, string, bool) M) {
 	t.Helper()
@@ -254,9 +258,7 @@ func TestWorkflowActivatedSkillReachesChatAgent(t *testing.T) {
 
 func TestWorkflowMRSkillInstalledBeforeServerUpdate(t *testing.T) {
 	s := testServer(t)
-	markdown, err := os.ReadFile("../../../skills/merge-request-review/SKILL.md")
-	check(err)
-	skill, err := inspectSkillPackage(markdown)
+	skill, err := inspectSkillPackage([]byte(syntheticMRSkill))
 	check(err)
 	policyJob(t, s, func(q *request) {
 		q.exec(`INSERT INTO installed_skills(id,description,instructions,digest) VALUES($1,$2,$3,$4)`, skill.Name, skill.Description, skill.Instructions, skill.Digest)

@@ -1,9 +1,9 @@
 # Windows support implementation
 
-Product requirements and privacy boundaries: [requirements/support.md](../../requirements/support.md).
+Product requirements and privacy boundaries: [requirements/diagnostics/support.md](../../requirements/diagnostics/support.md).
 
 The version 1 in-chat tool `core.system.diagnose` and native `improver diagnose`
-implement [LLM self-diagnostics](../../requirements/llm-self-diagnostics.md).
+implement [LLM self-diagnostics](../../requirements/diagnostics/llm-self-diagnostics.md).
 The [LLM instructions](prompts/self-diagnosis.ru.md) are embedded in the discovered
 tool only; an automated check keeps the embedded copy synchronized.
 

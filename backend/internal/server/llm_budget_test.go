@@ -63,7 +63,7 @@ func TestLLMBudgetMissingMetadataAndCalibration(t *testing.T) {
 	if _, err := q.budgetLLM(cancelled, cfg, messages, nil, 0); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	s.observeLLMTokens(cfg, []M{{"content": "small"}}, nil, M{"prompt_eval_count": 1000})
+	s.observeLLMTokens(cfg, "", "", []M{{"content": "small"}}, nil, M{"prompt_eval_count": 1000})
 	if _, err := q.budgetLLM(context.Background(), cfg, messages, nil, 0); err != nil {
 		t.Fatal("calibration changed server-owned context", err)
 	}

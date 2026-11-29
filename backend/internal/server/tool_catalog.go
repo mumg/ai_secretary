@@ -222,44 +222,90 @@ func toolLexicalScore(query string, item M) float64 {
 		score += 24
 	}
 	name := strings.ToLower(id + " " + str(item, "name"))
+	nameWords := toolWords(name)
 	hay := strings.ToLower(toolSearchText(item))
+	hayWords := toolWords(hay)
 	seen := stringSet{}
 	for _, word := range words {
 		if seen[word] || toolStopWord(word) {
 			continue
 		}
 		seen[word] = true
-		if strings.Contains(name, word) {
+		if strings.Contains(name, word) || toolStemMatch(word, nameWords) {
 			score += 4
-		} else if strings.Contains(hay, word) {
+		} else if strings.Contains(hay, word) || toolStemMatch(word, hayWords) {
 			score += 1
 		}
 	}
 	return score
 }
+
+// A Russian request names a thing in another case or aspect than the
+// contract: "нарисуй схему" against "создание схемы". The word without its
+// last letter, five letters at most, counts as the word; a shorter stem meets
+// too many others.
+func toolStemMatch(word string, words []string) bool {
+	letters := []rune(word)
+	if len(letters) < 5 {
+		return false
+	}
+	stem := string(letters[:min(5, len(letters)-1)])
+	for _, candidate := range words {
+		if strings.HasPrefix(candidate, stem) {
+			return true
+		}
+	}
+	return false
+}
+
+// A search answers with the contracts that match the words of the query,
+// most relevant first. Without a limit five are returned and never more than
+// twenty-four. A query that matches nothing returns an empty list: the
+// whole catalog used to come back for every such query, 216 KB at a time, and
+// stayed in the request's observations (864 KB of one request of the installed
+// application).
+const (
+	toolSearchDefaultLimit = 5
+	toolSearchMaxLimit     = 24
+)
+
 func (q *request) searchTools(query string, limit int) M {
 	items := q.toolCatalog()
-	if limit < 1 || limit > len(items) {
-		limit = len(items)
+	// An exact identifier selects one instrument, as the contract promises. A
+	// search by exact id used to return the other ninety-three beside it.
+	query = strings.TrimSpace(query)
+	for _, item := range items {
+		if id := str(item, "id"); strings.EqualFold(query, id) || strings.EqualFold(query, toolPublicID(id)) || strings.EqualFold(query, chatToolWireName(id)) {
+			return M{"items": []M{item}, "mode": "lexical", "total": len(items), "truncated": false}
+		}
 	}
+	if limit < 1 {
+		limit = toolSearchDefaultLimit
+	}
+	limit = min(limit, toolSearchMaxLimit)
 	scores := make([]float64, len(items))
+	order := make([]int, len(items))
 	for i, item := range items {
 		scores[i] = toolLexicalScore(query, item)
-	}
-	order := make([]int, len(items))
-	for i := range order {
 		order[i] = i
 	}
 	sort.SliceStable(order, func(i, j int) bool { return scores[order[i]] > scores[order[j]] })
-	found := []M{}
+	if len(order) == 0 || scores[order[0]] < 1 {
+		return M{"items": []M{}, "mode": "lexical", "total": len(items), "truncated": false,
+			"instruction": "Подходящих функций не найдено: названия и описания не содержат слов запроса. Названия функций — на русском; назовите действие, объект или формат иначе."}
+	}
+	matches, found := 0, []M{}
 	for _, i := range order {
-		if len(found) == limit {
+		if scores[i] < 1 {
 			break
 		}
-		found = append(found, items[i])
+		if matches++; matches <= limit {
+			found = append(found, items[i])
+		}
 	}
-	return M{"items": found, "mode": "lexical", "total": len(items), "truncated": len(items) > len(found)}
+	return M{"items": found, "mode": "lexical", "total": len(items), "truncated": matches > len(found)}
 }
+
 func toolPublicID(id string) string { return strings.TrimPrefix(id, "core.") }
 
 // Keep the executor's component keys stable for saved workflows and runs.

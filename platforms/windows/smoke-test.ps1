@@ -140,6 +140,9 @@ function Assert-SavedData {
 try {
     Test-CloseInterfaceHelper
     Run-Installer
+    $Skills = Invoke-RestMethod 'http://127.0.0.1:18000/api/v1/admin/skills' -TimeoutSec 15
+    if ($null -eq $Skills.items -or @($Skills.items).Count -ne 0) { throw 'Clean installation should start with no installed skills' }
+    if ((Test-Path "$InstallRoot\plugins\skills.json") -or @(Get-ChildItem "$InstallRoot\plugins" -Filter '*.zip' -File).Count -ne 0) { throw 'Installer contains bundled skills' }
     if ((Query-Database "SELECT rolsuper FROM pg_roles WHERE rolname=current_user;") -ne 'f') { throw 'Application DB role is a superuser' }
     Query-Database "CREATE TABLE windows_install_smoke(id integer PRIMARY KEY); INSERT INTO windows_install_smoke VALUES (17);"
     Set-Content "$DataRoot\data\upgrade-marker.txt" 'preserved'

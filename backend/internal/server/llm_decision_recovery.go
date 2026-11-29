@@ -33,3 +33,23 @@ func chatVerificationSchema(schema string) bool {
 	}
 	return false
 }
+
+// A decision that can shape a plan: the initial plan or a revision of it.
+// An execution batch and a text-only final round cannot.
+func llmPlanShapingDecision(call AnalysisRequest) bool {
+	if call.scopedAgent || call.chatFinalOnly || !chatStepResponseSchema(call.Schema) {
+		return false
+	}
+	return chatPipelineSchemaPhase(call.Schema, obj(M{"input": call.Input}, "input")) != "execution"
+}
+
+// A plan is chosen by reasoning. Measured on the local model: the same request
+// planned one agent per slide with reasoning, while without it the plan came
+// back as parent steps twenty times in twenty, numbered or not, and an explicit
+// prompt rule did not change that. A recovery that had to drop reasoning may
+// still answer a skill read or a batch; its plan is generated again with
+// reasoning. A model that refused reasoning fields is not asked again.
+func llmRegeneratePlanWithReasoning(call AnalysisRequest, answer M, hadReasoning bool, cfg M) bool {
+	return hadReasoning && llmPlanShapingDecision(call) && str(answer, "action") == "plan" &&
+		!boolean(cfg, "thinking_effective") && int(num(cfg, "reasoning_fields")) == 0
+}

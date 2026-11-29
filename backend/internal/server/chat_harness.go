@@ -72,7 +72,8 @@ type secretaryHarnessTurn struct {
 func (q *request) workflowHarnessChat(original, current, state, env, step, run M, live *chatLiveWriter, catalog []M, final bool) (string, []int) {
 	contextData := map[string]string{}
 	observations := workflowRecords(state["observations"])
-	refs, history := q.harnessContext(contextData, original, state, observations, workflowRecords(original["tool_resources"]))
+	changes := q.chatEditorChanges(current)
+	refs, history := q.harnessContext(contextData, original, state, observations, workflowRecords(original["tool_resources"]), changes)
 	catalog = slices.DeleteFunc(catalog, func(item M) bool {
 		id := str(item, "id")
 		return id == "core.files.list" || !q.server.Config.ChatHarnessActions && !harnessDirectRead(id)
@@ -84,6 +85,9 @@ func (q *request) workflowHarnessChat(original, current, state, env, step, run M
 	instructions := harnessHostInstructions
 	if refs != nil {
 		instructions += "\n" + chatModelReferenceInstruction
+	}
+	if len(changes) > 0 {
+		instructions += "\n" + chatEditorChangesInstruction + "\nВ контексте harness сведения переданы в editor_changes."
 	}
 	revision := hash(current["user_updates"])
 	retryDownload := str(state, "harness_download_retry_revision") == revision
@@ -129,6 +133,9 @@ func (q *request) workflowHarnessChat(original, current, state, env, step, run M
 		},
 	})
 	q.Context = parent
+	if err == nil {
+		q.chatRecordEditorContext(current["id"], M{"editor_changes": changes})
+	}
 	if result.Waiting {
 		// Searches resume with fresh declarations. Queued actions wait for their child.
 		return q.waitSessionChat(env, step, len(workflowRecords(state["children"])) > 0)
@@ -189,21 +196,29 @@ func chatPreviewExportTool(tool M) string {
 }
 
 func harnessExportWithoutPreview(catalog, observations []M) M {
-	exports, rendered := map[string]M{}, stringSet{}
+	exports, rendered := map[string]M{}, map[string][]M{}
 	for _, observation := range observations {
 		if observation["status"] != "COMPLETED" {
 			continue
 		}
 		id, result := str(observation, "tool_id"), obj(observation, "result")
 		if len(workflowRecords(result["pages"])) > 0 && str(result, "preview_id") != "" {
-			rendered[id] = true
+			rendered[id] = append(rendered[id], result)
 		}
 		if str(result, "status") == "saved" && str(result, "download_url") != "" {
 			exports[id] = result
 		}
 	}
 	for _, tool := range catalog {
-		if file := exports[chatPreviewExportTool(tool)]; file != nil && !rendered[str(tool, "id")] {
+		file := exports[chatPreviewExportTool(tool)]
+		if file == nil {
+			continue
+		}
+		shown := slices.ContainsFunc(rendered[str(tool, "id")], func(preview M) bool {
+			return file["draft_revision"] == nil || file["resource_id"] == preview["resource_id"] &&
+				num(file, "draft_revision") == num(preview, "draft_revision")
+		})
+		if !shown {
 			return file
 		}
 	}
@@ -499,7 +514,7 @@ func (q *request) harnessHasSkillFile(state M, fileID string) bool {
 	return false
 }
 
-func (q *request) harnessContext(out map[string]string, original, state M, observations, resources []M) (*chatModelReferences, []llm.Item) {
+func (q *request) harnessContext(out map[string]string, original, state M, observations, resources []M, changes M) (*chatModelReferences, []llm.Item) {
 	object := q.chatModelObjectContext(original["object_context"])
 	session := q.chatTimeInput(M{
 		"identity": original["user_identity"], "attachments": chatFileInputs(state, original),
@@ -507,7 +522,10 @@ func (q *request) harnessContext(out map[string]string, original, state M, obser
 	})
 	working, skills := q.chatContextIndex(original), q.chatActiveSkills(state)
 	observations = observations[max(0, len(observations)-12):]
-	refs := q.chatModelReferenceSet(AnalysisRequest{Purpose: "chat_tools"}, object, session, working, skills, observations, resources)
+	refs := q.chatModelReferenceSet(AnalysisRequest{Purpose: "chat_tools"}, object, session, working, skills, observations, resources, changes)
+	if len(changes) > 0 {
+		out["editor_changes"] = string(workflowJSON(refs.project(changes)))
+	}
 	add := func(key string, entries []M, budget int) {
 		number := 0
 		for _, entry := range entries {

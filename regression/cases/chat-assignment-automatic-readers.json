@@ -1,0 +1,13 @@
+{
+  "id": "chat-assignment-automatic-readers",
+  "kind": "chat_assignment_automatic_readers",
+  "status": "implemented",
+  "condition": "Live lab on the tesla connection of the installed application (2026-11-29), a synthetic request with two attached notes on technology stacks: analyze, compare and save a report as a Word document. The planner delegated the document to one assignment holding the reader of the notes and the document tool, with the expected result «the document is checked».",
+  "reported_behavior": "The user asked to check that planning works for tasks of any kind, not only presentations. The assignment read the notes and saved the document, then planned a check of what it had saved and named a tool outside its assignment. The assignment failed with «Модель выбрала инструмент вне задания»; the plan was revised and a second assignment was sent to read the saved file. The user saw a failed step and a revision for a report that had been created on the first attempt.",
+  "expected_behavior": "An assignment verifies its result, so the instruments the model names are joined by the automatic readers of the file plugins whose writing tools the assignment holds: the readers declared in the manifest of the plugin, callable with file_id alone and without effects (office: extract_text, drawio: inspect_drawio). A reader the planner named is not added twice; an assignment without a writing tool and a plugin without readers gain nothing. The plan is stored as the model wrote it.",
+  "checks": [
+    "TestChatAssignmentInstrumentsAddTheReadersOfItsWriters"
+  ],
+  "validation": "Unit check on 2026-11-29; live lab on the tesla connection: see regression/README.md.",
+  "automated_live_check": "TestLiveChatGeneralJourneys"
+}

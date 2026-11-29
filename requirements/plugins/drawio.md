@@ -234,5 +234,5 @@ XML-сущности и запуск пользовательских скрип
   и удаление плагина не приводят к потере принятого файла или утечке данных.
 
 Связанные требования: [инструментальные пакеты](tool-packages.md),
-[файловые папки](file-workspaces.md), [предпросмотр](../chat-previews.md),
-[Office](office.md), [настольные поставки](../desktop-bundles.md).
+[файловые папки](file-workspaces.md), [предпросмотр](../chat/chat-previews.md),
+[Office](office.md), [настольные поставки](../platforms/desktop-bundles.md).

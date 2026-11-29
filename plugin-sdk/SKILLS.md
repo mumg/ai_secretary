@@ -1,6 +1,6 @@
 # Skills and plugin tools
 
-Behavioral requirements: [external skills](../requirements/skills.md).
+Behavioral requirements: [external skills](../requirements/skills/skills.md).
 This feature uses server migration 0102. Skills are data packages; plugin
 runtimes supply executable capabilities through the normal tool catalog.
 
@@ -85,7 +85,7 @@ rejects ambiguous paths and symlinks, and never invokes package scripts.
 
 Script files, executable resources and nested archives are rejected, rather
 than installed as text. Catalog downloads use the same validation and installer.
-See [catalog administration](../docs/skill-catalogs.md) and the
+See [catalog administration](../docs/integrations/skill-catalogs.md) and the
 [repository tool interface](REPOSITORIES.md).
 
 ## MWS presentation package
@@ -93,7 +93,7 @@ See [catalog administration](../docs/skill-catalogs.md) and the
 The ready-to-install skill source is in
 [skills/mts-presentation](../skills/mts-presentation/SKILL.md).
 Behavior and font limitations are described in
-[the requirements](../requirements/mts-presentation-skill.md).
+[the requirements](../requirements/skills/mts-presentation-skill.md).
 Build its ordinary ZIP from the repository root using the explicit resource
 set below. Original reference PPTX/font archives may be present alongside the
 skill during authoring; do not include them in the installation package.

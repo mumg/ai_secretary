@@ -7,7 +7,10 @@ module.exports = {
   // sign.cjs copies the already-universal server payload after merging Electron.
   // Otherwise @electron/universal runs `file` on thousands of server files twice.
   asar: true,
-  extraResources: [{ from: 'assets/locales', to: '.' }, { from: '../../dist/macos/plugins', to: 'plugins' }],
+  extraResources: [
+    { from: 'assets/locales', to: '.' },
+    { from: '../../dist/macos/plugins', to: 'plugins', filter: ['plugins.json', '*.secretary-plugin'] },
+  ],
   mac: {
     target: [{ target: 'dir', arch: ['universal'] }],
     category: 'public.app-category.productivity',

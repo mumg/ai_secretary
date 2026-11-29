@@ -108,10 +108,15 @@ func TestEditorRevisionsConflictCopyPreviewAndDisable(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	p := uploadSourcePluginPackage(t, s, editorTestPackage(t), 201)
-	var original M
+	turn := chatContextFixture(t, s, "", "Подготовь учебную схему", false)
+	session := str(turn, "session_id")
+	var original, artifact M
 	policyJob(t, s, func(q *request) {
 		plugin := q.pluginFileOwner(str(p, "id"))
 		original = q.saveToolFile(plugin, M{"filename": "sample.example", "destination": "temporary"}, []byte("before"), nil, true)
+		q.exec("INSERT INTO chat_session_files(session_id,file_id) VALUES($1,$2)", session, original["id"])
+		artifact = q.artifactPublish(turn, "", 0, "Учебная схема", str(original, "media_type"), original, nil, nil, nil, nil)
+		q.updateChatRequest(turn["id"], M{"status": "COMPLETED", "answer": "Схема сохранена."})
 	})
 	id := str(original, "id")
 	formats := M(call(t, s, "GET", "/api/v1/files/formats", nil, 200).(map[string]any))
@@ -125,6 +130,40 @@ func TestEditorRevisionsConflictCopyPreviewAndDisable(t *testing.T) {
 		t.Fatal(saved)
 	}
 	call(t, s, "POST", "/api/v1/files/"+id+"/editor", body, 409)
+	next := chatContextFixture(t, s, session, "Покажи актуальную схему", false)
+	other := chatContextFixture(t, s, "", "Покажи мою схему", false)
+	policyJob(t, s, func(q *request) {
+		snapshot := obj(q.one("SELECT versions FROM chat_artifact_snapshots WHERE request_id=$1", turn["id"]), "versions")
+		files := workflowRecords(snapshot["files"])
+		if len(files) != 1 || files[0]["file_id"] != original["id"] || num(files[0], "revision") != 1 {
+			t.Fatal("Completion snapshot changed after editor save", snapshot)
+		}
+		artifactID := str(artifact, "id")
+		if first, current := q.artifactRevision(next, artifactID, 1, false), q.artifactRevision(next, artifactID, 0, false); first["file_id"] != original["id"] || current["file_id"] != saved["id"] || num(current, "revision") != 2 {
+			t.Fatal("Artifact revisions did not preserve both source files", first, current)
+		}
+		q.workflowRun = M{"object_type": "chat", "object_id": next["id"], "mode": "live"}
+		packed, prompt, err := q.chatLLMInput(AnalysisRequest{Purpose: "chat_intent", Input: M{"user_request": next["query"]}}, M{}, 1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changes := obj(obj(M{"input": packed}, "input"), "editor_changes")
+		items := workflowRecords(changes["items"])
+		if changes["snapshot_request_id"] != turn["id"] || len(items) != 1 || items[0]["previous_file_id"] != original["id"] || items[0]["current_file_id"] != saved["id"] || num(items[0], "user_saved_revision") != 2 || !strings.Contains(prompt, "editor_changes.items") {
+			t.Fatal("Model did not receive the editor change", changes)
+		}
+		if q.chatEditorChanges(other) != nil {
+			t.Fatal("Editor change leaked to another session")
+		}
+		q.chatRecordEditorContext(next["id"], obj(M{"input": packed}, "input"))
+		q.updateChatRequest(next["id"], M{"status": "COMPLETED", "answer": "Актуальная схема найдена."})
+	})
+	later := chatContextFixture(t, s, session, "Опиши схему", false)
+	policyJob(t, s, func(q *request) {
+		if changes := q.chatEditorChanges(later); changes != nil {
+			t.Fatal("An already captured edit was announced again", changes)
+		}
+	})
 	current := M(call(t, s, "GET", "/api/v1/files/"+id+"/editor", nil, 200).(map[string]any))
 	if str(obj(current, "file"), "id") != str(saved, "id") {
 		t.Fatal("Old link did not resolve latest source")

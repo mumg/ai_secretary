@@ -75,11 +75,14 @@ func (q *request) chatAwaitSourceChoice(env, step, run, state, current M, live *
 			for _, outage := range workflowRecords(review["outages"]) {
 				handled[str(outage, "run_id")] = true
 			}
-			for _, observation := range workflowRecords(state["observations"]) {
+			// Records are copies of the stored JSON: the marked slice is kept.
+			observations := workflowRecords(state["observations"])
+			for _, observation := range observations {
 				if handled[str(observation, "run_id")] {
 					observation["source_choice"] = choice[0]
 				}
 			}
+			state["observations"] = observations
 			delete(state, "source_review")
 			delete(state, "step_batch")
 			if choice[0] == "without_fresh_data" && len(obj(state, "execution_plan")) > 0 {

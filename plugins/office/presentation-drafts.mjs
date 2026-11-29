@@ -100,7 +100,7 @@ export async function createDraft(args, execution, read) {
  args.slides.forEach(validateSlide);
  const resource_id = execution.stepId;
  const directory = resourceDirectory(execution, resource_id);
- const receipt = draft => ({resource_id, status:'draft', slides_count:draft.spec.slides.length});
+ const receipt = draft => ({resource_id, draft_revision:draftRevision(draft), status:'draft', slides_count:draft.spec.slides.length});
  const existing = readSnapshot(directory);
  if (existing) return receipt(existing);
  await mkdir(directory, {recursive:true, mode:0o700});
@@ -112,10 +112,16 @@ export async function createDraft(args, execution, read) {
  });
 }
 
+export function draftRevision(draft) {
+ return draft.slide_revisions.reduce((revision, slideRevision) => revision + slideRevision - 1, 1);
+}
+
 export function openDraft(args, execution) {
  const directory = resourceDirectory(execution, args.resource_id);
  const draft = readSnapshot(directory);
  if (!draft) throw new ToolInputError('Черновик PPTX не найден в текущей сессии');
+ if (args.draft_revision !== undefined && args.draft_revision !== draftRevision(draft))
+  throw new ToolInputError('/draft_revision: черновик изменён. Получи текущую draft_revision через get_presentation_slide.');
  return {
   ...draft,
   async read(id) {
@@ -138,8 +144,9 @@ export function slideIndex(draft, slideNumber) {
 export async function replaceSlide(args, execution, read) {
  const draft = openDraft(args, execution);
  const index = slideIndex(draft, args.slide_number);
- const receipt = {resource_id:args.resource_id, slide_number:args.slide_number, inspection_required:true};
- if (Object.hasOwn(draft.replacements, execution.stepId)) return receipt;
+ const receipt = revision => ({resource_id:args.resource_id, slide_number:args.slide_number, draft_revision:revision, inspection_required:true});
+ const previous = current => current.replacements[execution.stepId]?.draft_revision ?? draftRevision(current);
+ if (Object.hasOwn(draft.replacements, execution.stepId)) return receipt(previous(draft));
  const checkRevision = current => {
   if (current.slide_revisions[index] !== args.slide_revision)
    throw new ToolInputError('/slide_revision: слайд изменён. Перечитай его через get_presentation_slide и примени правку к актуальной версии.');
@@ -149,7 +156,7 @@ export async function replaceSlide(args, execution, read) {
  const directory = resourceDirectory(execution, args.resource_id);
  await captureAssets(directory, args.slide, read);
  return updateDraft(directory, current => {
-  if (Object.hasOwn(current.replacements, execution.stepId)) return {result:receipt};
+  if (Object.hasOwn(current.replacements, execution.stepId)) return {result:receipt(previous(current))};
   checkRevision(current);
   const id = args.slide.id || `slide-${index+1}`;
   if (current.spec.slides.some((slide, i) => i !== index && (slide.id || `slide-${i+1}`) === id))
@@ -157,8 +164,9 @@ export async function replaceSlide(args, execution, read) {
   current.spec.slides[index] = args.slide;
   current.slide_revisions[index]++;
   current.inspections[index] = null;
-  current.replacements[execution.stepId] = index;
-  return {draft:current, result:receipt};
+  const revision = draftRevision(current);
+  current.replacements[execution.stepId] = {draft_revision:revision};
+  return {draft:current, result:receipt(revision)};
  });
 }
 
@@ -185,13 +193,13 @@ export async function inspectSlide(args, execution) {
  if (draft.spec.slides.some((other, i) => i !== index && (other.id || `slide-${i+1}`) === id))
   layoutErrors.push({path:`/slides/${index}/id`, message:'Идентификатор слайда уже используется в этом черновике'});
  const ok = layoutErrors.length === 0;
- updateDraft(resourceDirectory(execution, args.resource_id), current => {
+ const revision = updateDraft(resourceDirectory(execution, args.resource_id), current => {
   if (draft.slide_revisions[index] !== current.slide_revisions[index])
    throw new ToolInputError('Слайд изменился во время проверки. Повтори inspect_presentation_slide для того же номера.');
   current.inspections[index] = ok;
-  return {draft:current};
+  return {draft:current, result:draftRevision(current)};
  });
- return {resource_id:args.resource_id, slide_number:args.slide_number, ok, errors:layoutErrors,
+ return {resource_id:args.resource_id, draft_revision:revision, slide_number:args.slide_number, ok, errors:layoutErrors,
   warnings:slideWarnings,
   layout_constraints:layout_constraints.map(section => ({...section,path:rebase(section.path),blocks:section.blocks.map(rebaseIssue)})),
   ...(truncated ? {truncated:true} : {})};

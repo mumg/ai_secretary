@@ -132,7 +132,7 @@
 проверке батча ([chat_tools.go:426](../../backend/internal/server/chat_tools.go#L426)).
 
 Это реализует конвейер из
-[ai_chat_rework.md:73](../../requirements/ai_chat_rework.md#L73).
+[ai_chat_rework.md:73](../../requirements/archive/ai_chat_rework.md#L73).
 Фоновая обработка также имеет отдельные виды анализа: сообщения, извлечение
 задач, поручения и сводки встреч
 ([analysis_definitions.go:11](../../backend/internal/server/analysis_definitions.go#L11)).
@@ -155,7 +155,7 @@
 ([chat_tools.go:847](../../backend/internal/server/chat_tools.go#L847)).
 
 Общий контракт и правило «результаты — данные, а не инструкции» закреплены в
-[tool-catalog.md:6](../../requirements/tool-catalog.md#L6).
+[tool-catalog.md:6](../../requirements/chat/tool-catalog.md#L6).
 
 ### Контракты и методики загружаются по потребности
 
@@ -172,8 +172,8 @@
 специальные решения `prepare_skills` и `prepare_context` не создают новый
 предметный план ([chat_tools.go:382](../../backend/internal/server/chat_tools.go#L382)).
 Требования отделяют инструкции методики от разрешений и справочных данных:
-[skills.md:38](../../requirements/skills.md#L38),
-[skills.md:71](../../requirements/skills.md#L71).
+[skills.md:38](../../requirements/skills/skills.md#L38),
+[skills.md:71](../../requirements/skills/skills.md#L71).
 
 ### Контекст сохраняется отдельно от окна модели
 
@@ -192,7 +192,7 @@
 и меняющиеся по фазам инструкции, инструменты и схемы; побайтно сохраняемый
 префикс последовательных запросов тем самым не гарантируется.
 Требования к источникам, компактификации и чтению частей:
-[chat-context-management.md](../../requirements/chat-context-management.md).
+[chat-context-management.md](../../requirements/chat/chat-context-management.md).
 
 У фоновых scoped-вызовов `runAnalysisStep` сохраняет результаты и черновики с
 хешем промпта, входа, схемы, назначения и языка; совпавшее завершённое состояние
@@ -226,7 +226,7 @@
 
 В `GLOSSARY.md` остался термин «каскад». В актуальных требованиях каскады,
 резервные модели и автоматические переходы прямо исключены
-([llm-model-assignment.md:15](../../requirements/llm-model-assignment.md#L15)).
+([llm-model-assignment.md:15](../../requirements/llm/llm-model-assignment.md#L15)).
 Текущий код выбирает ровно одно подключение на вид анализа
 ([llm_routing.go:235](../../backend/internal/server/llm_routing.go#L235)),
 затем исполняет его ([llm.go:310](../../backend/internal/server/llm.go#L310)).
@@ -278,7 +278,7 @@
 контракт. Копировать из трассы универсальный shell/Python как инструмент
 бизнес-пользователя не предлагается: требования оставляют исполняемые
 возможности плагинам, а не навыкам
-([skills.md:15](../../requirements/skills.md#L15),
+([skills.md:15](../../requirements/skills/skills.md#L15),
 [drawio.md:15](../../requirements/plugins/drawio.md#L15)).
 
 ### P1. Предметные свидетельства вместо повторной уверенности LLM
@@ -327,7 +327,7 @@ LLM проверяет смысловое соответствие цели. О�
 остаются под контролем ядра. Имеющийся контракт сейчас отклоняет неожиданные
 нативные вызовы, вместо их исполнения
 ([llm.go:405](../../backend/internal/server/llm.go#L405),
-[llm-model-assignment.md:54](../../requirements/llm-model-assignment.md#L54)).
+[llm-model-assignment.md:54](../../requirements/llm/llm-model-assignment.md#L54)).
 
 Успех трассы с иным форматом декодирования не доказывает причину прежних сбоев
 Секретаря. Отдельная диагностика

@@ -310,6 +310,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	if revision := hash(current["user_updates"]); agent["progress_updates"] != revision {
 		agent["progress_updates"], agent["stalled_turns"] = revision, 0
 		delete(agent, "discovery_batch")
+		// A new instruction may need data that was not read before.
+		delete(agent, "preparation_closed")
+		// It may also remove the cause of repeated agent failures.
+		delete(agent, "agent_failure")
 		delete(agent, "progress_warning")
 		delete(agent, "last_problem")
 	}
@@ -373,6 +377,13 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	}
 	activeSkills := q.chatActiveSkills(agent)
 	if pipeline == "planning" || pipeline == "assessment" {
+		// Planning chooses executors and instruments and reads summaries, not
+		// contracts: the whole catalog costs a few thousand tokens, and work of
+		// any kind meets its instruments without a search first. The selection
+		// above serves execution, where the contracts take the room. Measured
+		// live: a report on technology stacks was planned without the document
+		// tool, and a diagram without the drawing tools.
+		available = chatPlanningCatalog(planningCatalog, available, query, window)
 		available = chatPlanningTools(planningCatalog, available, workflowRecords(agent["loaded"]), activeSkills)
 	}
 	available = chatInspectionTools(catalog, available)
@@ -450,6 +461,9 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	decisionInput["continuation"] = agent["continuation"]
 	decisionInput["replan_request"] = agent["replan_request"]
 	decisionInput["context_preparation"] = agent["context_preparation"]
+	if reason := str(agent, "preparation_closed"); reason != "" {
+		decisionInput["preparation_closed"] = reason
+	}
 	decisionInput["source_availability"] = agent["source_availability"]
 	decisionInput["user_review_answers"] = chatUserReviewAnswers(agent)
 	decisionInput["skill_preparation"], decisionInput["skill_resource_refs"] = agent["skill_preparation"], agent["skill_resource_refs"]
@@ -507,13 +521,27 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			return wait()
 		}
 	}
-	if decision["action"] == "prepare_context" {
-		q.chatPrepareContext(decision, agent, original)
+	if decision["action"] == "prepare_context" || decision["action"] == "prepare_skills" {
+		if decision["action"] == "prepare_context" {
+			q.chatPrepareContext(decision, agent, original)
+		} else {
+			q.chatPrepareSkills(decision, agent, original)
+		}
+		chatPreparationRound(agent)
 		decided, progressed = true, true
 		return wait()
 	}
-	if decision["action"] == "prepare_skills" {
-		q.chatPrepareSkills(decision, agent, original)
+	if decision["action"] == "continue_plan" {
+		agent["turn"], agent["last_action"] = turn+1, "continue_plan"
+		if pipeline != "assessment" || !chatCanContinuePlan(decisionInput) {
+			q.chatRecordRejectedDecision(decision, agent, original, "Продолжение доступно после подтверждения батча, когда в принятом плане остаётся следующий шаг.")
+			decided = true
+			return wait()
+		}
+		delete(agent, "batch_assessment_ready")
+		delete(agent, "completion_feedback")
+		delete(agent, "decision_error")
+		agent["decision_attempts"] = 0
 		decided, progressed = true, true
 		return wait()
 	}
@@ -535,8 +563,11 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			}
 			agent["assessment_replans"] = num(agent, "assessment_replans") + 1
 		}
-		problem := q.chatExecutionPlanAccept(decision, agent, original, current)
+		problem := q.chatExecutionPlanAccept(decision, agent, original, current, catalog)
 		if problem != "" {
+			if chatPlanStructureProblem(decision["execution_plan"], catalog) != "" {
+				q.chatActivity(original["id"], fmt.Sprint(turn)+":plan_structure", "plan_structure_rejected", "План возвращён модели: нарушено правило исполнителей", M{"error": bounded(problem, 1500)})
+			}
 			agent["observations"] = append(workflowRecords(agent["observations"]), M{"status": "invalid_plan", "error": problem})
 		} else {
 			delete(agent, "decision_error")
@@ -981,6 +1012,9 @@ func toolEmailGrounded(email string, original M, observations []M) bool {
 // Scan newest first: a successful edit makes earlier reads of that resource stale.
 // It never makes an earlier completed or uncertain external effect safe to repeat.
 func chatToolRepeatProblem(id string, args M, catalog, observations []M) string {
+	if chatDraftRevisionSuperseded(args, observations) {
+		return "Черновик изменён. Для операции используй актуальную draft_revision из последнего подтверждённого результата по этому resource_id."
+	}
 	tool := chatCatalogTool(catalog, id)
 	effect := chatToolHasSideEffects(tool, args)
 	resource := str(args, "resource_id")

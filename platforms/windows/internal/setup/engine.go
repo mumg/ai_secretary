@@ -247,7 +247,6 @@ func (e *Engine) configure(proposed Options) {
 	check(e.WaitURL(fmt.Sprintf("http://127.0.0.1:%d/health/ready", o.APIPort)))
 	check(installBundledPluginPackages(fmt.Sprintf("http://127.0.0.1:%d", o.APIPort), filepath.Join(e.Root, "plugins"), e.HTTPClient))
 	check(installPluginPackages(fmt.Sprintf("http://127.0.0.1:%d", o.APIPort), o.PluginFiles, e.HTTPClient))
-	check(installBundledSkillPackages(fmt.Sprintf("http://127.0.0.1:%d", o.APIPort), filepath.Join(e.Root, "plugins"), e.HTTPClient))
 	if o.PublicHost != "" {
 		check(CreateCertificates(e.Data))
 		check(writeAtomic(filepath.Join(e.Data, "Caddyfile"), []byte(CaddyConfig(e.Data, o))))

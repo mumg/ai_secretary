@@ -221,7 +221,11 @@ func (q *request) pluginPreviewOutput(plugin, step, run, body M) M {
 		q.exec(`INSERT INTO chat_preview_pages(preview_id,page_key,position,title,notes,image_file_id) VALUES($1,$2,$3,$4,$5,$6)`, id, page["key"], positions[i], str(page, "title"), str(page, "notes"), saved["id"])
 	}
 	output := workflowClone(obj(step, "input"))
-	obj(output, "context")["tool_result"] = q.previewPublic(row)
+	result := q.previewPublic(row)
+	for key, value := range pick(obj(body, "result"), "resource_id", "draft_revision") {
+		result[key] = value
+	}
+	obj(output, "context")["tool_result"] = result
 	return output
 }
 func (q *request) chatPreviewContext(original M) []M {

@@ -215,11 +215,25 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	} {
 		saved := runTool("create_"+sample.tool, sample.args)
 		if sample.format == "pptx" {
-			resource := saved["resource_id"]
+			resource, revision := saved["resource_id"], saved["draft_revision"]
 			if checked := runTool("inspect_presentation_slide", M{"resource_id": resource, "slide_number": 1}); !boolean(checked, "ok") {
 				t.Fatal("PPTX draft did not pass inspection", checked)
 			}
-			saved = runTool("save_presentation", M{"resource_id": resource, "filename": "synthetic.pptx"})
+			saved = runTool("save_presentation", M{"resource_id": resource, "draft_revision": revision, "filename": "synthetic.pptx"})
+			firstSave := saved
+			slide := runTool("get_presentation_slide", M{"resource_id": resource, "slide_number": 1})
+			updated := obj(slide, "slide")
+			workflowRecords(updated["blocks"])[0]["text"] = "Synthetic corrected content"
+			replacement := runTool("put_presentation_slide", M{"resource_id": resource, "slide_number": 1, "slide_revision": slide["slide_revision"], "slide": updated})
+			checked := runTool("inspect_presentation_slide", M{"resource_id": resource, "slide_number": 1})
+			if !boolean(checked, "ok") || num(replacement, "draft_revision") != num(checked, "draft_revision") || num(replacement, "draft_revision") <= num(firstSave, "draft_revision") {
+				t.Fatal("Updated slide never reached an inspected revision", checked, replacement)
+			}
+			saved = runTool("save_presentation", M{"resource_id": resource, "draft_revision": checked["draft_revision"], "filename": "synthetic.pptx"})
+			shown := runTool("preview_presentation", M{"resource_id": resource, "draft_revision": saved["draft_revision"]})
+			if str(firstSave, "id") == str(saved, "id") || num(saved, "draft_revision") != num(shown, "draft_revision") || len(workflowRecords(shown["pages"])) != 1 {
+				t.Fatal("Fresh export and preview did not use the same revised draft", saved, shown)
+			}
 		}
 		if saved["storage_kind"] != "temporary" || str(saved, "download_url") == "" {
 			t.Fatal("Office output not saved", saved)
@@ -302,7 +316,7 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	if checked := runTool("inspect_presentation_slide", M{"resource_id": resource, "slide_number": 1}); !boolean(checked, "ok") {
 		t.Fatal("Styled draft failed inspection", checked)
 	}
-	styled := runTool("save_presentation", M{"resource_id": resource, "filename": "synthetic-styled.pptx"})
+	styled := runTool("save_presentation", M{"resource_id": resource, "draft_revision": styledDraft["draft_revision"], "filename": "synthetic-styled.pptx"})
 	styledRead := runTool("read_presentation", M{"file_id": styled["id"]})
 	if len(workflowRecords(styledRead["images"])) != 1 {
 		t.Fatal("Skill image did not reach Office presentation", styledRead)

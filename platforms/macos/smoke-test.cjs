@@ -64,11 +64,7 @@ async function main() {
     for (const id of ['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'office', 'plantuml', 'mermaid'])
       assert.ok(plugins.items.some(plugin => plugin.id === id && plugin.package_sha256), `Bundled plugin missing: ${id}`);
     const skills = await fetch(`${origin}/api/v1/admin/skills`).then(r => r.json());
-    for (const id of ['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops', 'skill-creator'])
-      assert.ok(skills.items.some(skill => skill.id === id), `Bundled skill missing: ${id}`);
-    const presentation = skills.items.find(skill => skill.id === 'mts-presentation');
-    assert.ok(presentation?.enabled);
-    assert.equal(presentation.dependencies.available, true);
+    assert.deepEqual(skills.items, [], 'Clean installation must not install skills automatically');
     assert.equal((await fetch(`${origin}/health/ready`).then(r => r.json())).status, 'ready');
     assert.equal(await services.sql(c, "SELECT to_regclass('chat_session_compactions') IS NOT NULL;", 'improver'), 't');
     const components = await fetch(`${origin}/api/v1/admin/workflow-components`).then(r => r.json());

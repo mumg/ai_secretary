@@ -34,7 +34,7 @@ export LOCAL_WEB_ONLY=true
 
 Новые запросы обрабатывает пайплайн Секретаря с подключением к модели из настроек
 приложения. Сохранённые ходы Go Harness продолжаются с прежней конфигурацией.
-[Требования к обработке запросов](../requirements/chat-engine.md).
+[Требования к обработке запросов](../requirements/chat/chat-engine.md).
 
 ## Сборка и проверки
 
@@ -151,12 +151,13 @@ Python-реализация сервера, Alembic-скрипты и завис
 API: `/api/v1/rag/search`, `/api/v1/rag/documents/{id}`, `/api/v1/rag/folders`,
 `/api/v1/rag/projects/suggest`, `/api/v1/memory`. Область без выбранного проекта
 означает общее пространство. Предложения проектов не меняют принадлежность
-материала автоматически. MCP-интерфейс описан отдельно в `requirements/MCP.md`.
+материала автоматически. MCP-интерфейс описан отдельно в `requirements/integrations/MCP.md`.
 
 ### Подключение LM Studio и других моделей
 
-В настройках анализа доступны `ollama`, `openai`, `lmstudio` и
-`openai_compatible`. Для последних двух ключ необязателен. Модель выбирается
+Типы подключения к серверам инференса описаны в
+[требованиях назначения LLM](../requirements/llm/llm-model-assignment.md#api-серверов-инференса).
+В LM Studio модель выбирается
 из `/v1/models` либо вводится вручную, без ограничения одним семейством моделей.
 LM Studio использует `/v1/chat/completions`, включая потоковые ответы и
 `response_format` с JSON Schema. Адрес по умолчанию в интерфейсе —
@@ -171,7 +172,7 @@ LM Studio использует `/v1/chat/completions`, включая поток
 
 ## Исполнение поручений AI-чата по плану
 
-Требования: [ai_chat_rework.md](../requirements/ai_chat_rework.md).
+Требования: [ai_chat_rework.md](../requirements/archive/ai_chat_rework.md).
 Инструментальное поручение выполняется по сохранённому плану `execution_plan`,
 каждый шаг которого исполняет модель. JavaScript-программы (Program Mode),
 Goja VM, леджер воспроизведения и узел workflow `core.chat_program` удалены.
@@ -191,7 +192,7 @@ Goja VM, леджер воспроизведения и узел workflow `core.
 
 Контракт `finish=verify` / `finish=plan_next_batch`, проверка достижений,
 продолжение по новым данным, ошибки, согласования и переходы фаз описаны в
-[требованиях AI-чата](../requirements/ai_chat_rework.md).
+[требованиях AI-чата](../requirements/archive/ai_chat_rework.md).
 
 Назначения LLM: `chat_program_plan` (оценка и планирование),
 `chat_program_step` (шаг плана) и `chat_program_final` (итоговая оценка).

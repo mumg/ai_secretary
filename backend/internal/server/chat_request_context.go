@@ -116,6 +116,7 @@ func (q *request) chatGoalReview(original, current, understanding M, context []M
 		input["conversation_memory"] = q.chatDecisionContext(row)
 		input["current_previews"] = q.chatPreviewContext(row)
 		input["working_context"] = q.chatContextIndex(row)
+		input["editor_changes"] = q.chatEditorChanges(row)
 	}
 	// Reuse only a successful scope check against the same evidence and method.
 	// Time-relative requests are rechecked on a new local calendar day.

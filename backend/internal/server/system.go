@@ -374,6 +374,8 @@ func (s *Server) systemRoutes() {
 		if openAICompatible(str(cfg, "provider")) {
 			base = openAIBaseURL(base)
 			path = "/models"
+		} else {
+			base = ollamaBaseURL(base)
 		}
 		var req *http.Request
 		var err error
@@ -895,6 +897,8 @@ func (s *Server) llmConnectionStatus(parent context.Context, cfg M, label string
 		path = "/models"
 		field = "data"
 		id = "id"
+	} else {
+		base = ollamaBaseURL(base)
 	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()

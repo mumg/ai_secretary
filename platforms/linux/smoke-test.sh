@@ -25,9 +25,7 @@ cd "$work"
 "$appimage" --appimage-extract >/dev/null
 test -f squashfs-root/resources/server/release.json
 test -f squashfs-root/resources/plugins/plugins.json
-test -f squashfs-root/resources/plugins/merge-request-review.zip
-test -f squashfs-root/resources/plugins/skills.json
-test -f squashfs-root/resources/plugins/mts-presentation.zip
+test ! -e squashfs-root/resources/plugins/skills.json
 for plugin in jira confluence mts_link gitlab office plantuml mermaid drawio; do
   test -f "squashfs-root/resources/plugins/$plugin.secretary-plugin"
 done
@@ -55,13 +53,13 @@ for endpoint, expected in [('/health/live', {'status': 'ok', 'version': version}
     with urlopen(f'http://127.0.0.1:{port}{endpoint}', timeout=10) as response:
         actual = json.load(response)
     assert all(actual.get(key) == value for key, value in expected.items()), actual
-for endpoint, expected in [
-    ('admin/plugins', {'jira_resources', 'confluence_resources', 'mts_link_meetings',
-                       'gitlab_resources', 'office', 'plantuml', 'mermaid', 'drawio'}),
-    ('admin/skills', {'mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops', 'skill-creator'}),
-]:
-    with urlopen(f'http://127.0.0.1:{port}/api/v1/{endpoint}', timeout=10) as response:
-        actual = {item['id'] for item in json.load(response)['items']}
-    assert expected <= actual, (endpoint, expected - actual)
+assert not list(Path('squashfs-root/resources/plugins').glob('*.zip'))
+with urlopen(f'http://127.0.0.1:{port}/api/v1/admin/plugins', timeout=10) as response:
+    actual = {item['id'] for item in json.load(response)['items']}
+expected = {'jira_resources', 'confluence_resources', 'mts_link_meetings',
+            'gitlab_resources', 'office', 'plantuml', 'mermaid', 'drawio'}
+assert expected <= actual, expected - actual
+with urlopen(f'http://127.0.0.1:{port}/api/v1/admin/skills', timeout=10) as response:
+    assert json.load(response)['items'] == []
 print(f'Linux desktop smoke passed for {version}')
 PY

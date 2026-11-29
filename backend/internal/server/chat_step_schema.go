@@ -325,6 +325,10 @@ func chatStepGenerationSchema(base json.RawMessage, ids []string, input M, name 
 		properties := obj(branch, "properties")
 		action := str(obj(properties, "action"), "const")
 		switch action {
+		case "continue_plan":
+			if phase != "assessment" || !chatCanContinuePlan(input) {
+				continue
+			}
 		case "batch":
 			if phase != "execution" {
 				continue
@@ -402,10 +406,17 @@ func chatStepGenerationSchema(base json.RawMessage, ids []string, input M, name 
 					branch["required"] = append(required, "replan_reason")
 				}
 			}
-		case "prepare_skills":
-			obj(properties, "calls")["items"] = chatSkillPreparationCallSchema()
-		case "prepare_context":
-			obj(properties, "calls")["items"] = chatContextPreparationCallSchema()
+		case "prepare_skills", "prepare_context":
+			// Repeated or exhausted preparation is closed: the decision is
+			// taken with the data at hand.
+			if str(input, "preparation_closed") != "" {
+				continue
+			}
+			if action == "prepare_skills" {
+				obj(properties, "calls")["items"] = chatSkillPreparationCallSchema()
+			} else {
+				obj(properties, "calls")["items"] = chatContextPreparationCallSchema()
+			}
 		default:
 			continue
 		}

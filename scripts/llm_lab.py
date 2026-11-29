@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated source-tree LLM lab. See docs/llm-headless-lab.md."""
+"""Isolated source-tree LLM lab. See docs/development/llm-headless-lab.md."""
 from __future__ import annotations
 
 import argparse

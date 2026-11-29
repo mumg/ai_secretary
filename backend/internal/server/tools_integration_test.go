@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -487,8 +488,14 @@ func TestToolCatalogTextSearchDoesNotUseEmbeddings(t *testing.T) {
 			t.Fatal("text search lost exact tool match", result)
 		}
 		result = q.searchTools("подтверждение действия", 0)
-		if result["mode"] != "lexical" || len(workflowRecords(result["items"])) != len(q.toolCatalog()) {
-			t.Fatal("text search failed to return the available catalog")
+		// Without a limit the search is bounded and relevant; it no longer
+		// returns the whole catalog.
+		items := workflowRecords(result["items"])
+		if result["mode"] != "lexical" || len(items) == 0 || len(items) > toolSearchDefaultLimit || result["total"] != len(q.toolCatalog()) {
+			t.Fatal("text search must return a bounded list of matching tools", len(items), result["total"])
+		}
+		if !slices.ContainsFunc(items, func(item M) bool { return str(item, "id") == "core.review" }) {
+			t.Fatal("text search lost the matching tool")
 		}
 		if calls.Load() != 0 {
 			t.Fatal("text search called the embedding service")

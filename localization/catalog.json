@@ -5698,5 +5698,45 @@
   "Скачать файл": {
     "en": "Download file",
     "zh": "下载文件"
+  },
+  "Режим рассуждений модели": {
+    "en": "Model reasoning mode",
+    "zh": "模型推理模式"
+  },
+  "По типу запроса": {
+    "en": "By request type",
+    "zh": "按请求类型"
+  },
+  "Включено": {
+    "en": "On",
+    "zh": "开启"
+  },
+  "Выключено": {
+    "en": "Off",
+    "zh": "关闭"
+  },
+  "Общий режим для поддерживаемых моделей. Настройки отдельных подключений и типов запросов имеют приоритет.": {
+    "en": "Default for supported models. Settings for individual connections and request types take priority.",
+    "zh": "适用于支持此功能的模型。单个连接和请求类型的设置优先。"
+  },
+  "Важное": {
+    "en": "Important",
+    "zh": "重要事项"
+  },
+  "Важные задачи, письма, итоги встреч и поручения появляются во вкладке «Важное». Условия отметки можно задать в «Инструкциях AI».": {
+    "en": "Important tasks, emails, meeting outcomes, and assignments appear in the Important tab. Set marking rules in AI Instructions.",
+    "zh": "重要的任务、邮件、会议纪要和交办事项会显示在“重要事项”标签页。可在“AI 指令”中设置标记规则。"
+  },
+  "Важных записей пока нет.": {
+    "en": "No important items yet.",
+    "zh": "暂无重要事项。"
+  },
+  "Отмечать важное при анализе": {
+    "en": "Mark important items during analysis",
+    "zh": "分析时标记重要事项"
+  },
+  "Письмо": {
+    "en": "Email",
+    "zh": "邮件"
   }
 }

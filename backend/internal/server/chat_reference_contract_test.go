@@ -26,7 +26,7 @@ func TestChatDiscoveryKeepsSiblingContextContracts(t *testing.T) {
 	if preview == nil || chatCatalogTool(available, "synthetic_office:read_presentation") == nil {
 		t.Fatal("a broad search loses its sibling preview or file reader")
 	}
-	args := M{"resource_id": "00000000-0000-4000-8000-000000000001"}
+	args := M{"resource_id": "00000000-0000-4000-8000-000000000001", "draft_revision": 1}
 	if !workflowValidateSchema(obj(preview, "input_schema"), args) {
 		t.Fatal("preview contract rejects its draft resource identifier")
 	}

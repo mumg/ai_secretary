@@ -105,7 +105,7 @@ func testDiagramPreviewComposition(t *testing.T, provider, source string) {
 	if result := waitArtifactTestRun(t, s, inspection); !boolean(result, "ok") {
 		t.Fatal("Diagram presentation did not pass inspection", result)
 	}
-	run = previewRun(t, s, turn, str(office, "id")+":save_presentation", M{"resource_id": resourceID, "filename": "diagram-composition.pptx"})
+	run = previewRun(t, s, turn, str(office, "id")+":save_presentation", M{"resource_id": resourceID, "draft_revision": 1, "filename": "diagram-composition.pptx"})
 	file := waitArtifactTestRun(t, s, run)
 	var deck []byte
 	policyJob(t, s, func(q *request) {

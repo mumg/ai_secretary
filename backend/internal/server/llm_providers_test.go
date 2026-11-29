@@ -10,7 +10,7 @@ import (
 )
 
 func TestCompatibleModelProviders(t *testing.T) {
-	for _, provider := range []string{"lmstudio", "openai_compatible"} {
+	for _, provider := range []string{"lmstudio", "openai_compatible", "vllm", "llama_cpp_external"} {
 		t.Run(provider, func(t *testing.T) {
 			s := testServer(t)
 			model := "sample/text-instruct"

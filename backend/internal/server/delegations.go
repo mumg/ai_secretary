@@ -107,6 +107,8 @@ func (s *Server) delegationRoutes() {
 	s.route("GET /api/v1/delegations/{id}", false, func(q *request) any {
 		d := q.get("delegations", q.id("id"))
 		delete(d, "search_vector")
+		d["important"] = objectImportant(d)
+		delete(d, "manual_important")
 		d["source_messages"] = q.conversationActionSources("delegation", d["id"])
 		d["history"] = q.rows("SELECT * FROM delegation_history WHERE delegation_id=$1 ORDER BY created_at,id", d["id"])
 		return d
@@ -381,12 +383,16 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 		if event["direction"] == "OUTGOING" || meetingDelegationSource(event) {
 			// Replies can refer to existing work; only an explicit new assignment creates a record.
 			if target != nil {
+				if target["source_event_id"] == event["id"] {
+					q.updateDelegationImportance(target, c)
+				}
 				if len(q.rows("SELECT id FROM delegation_history WHERE delegation_id=$1 AND source_event_id=$2", target["id"], event["id"])) == 0 {
 					current := q.one("SELECT * FROM delegations WHERE id=$1 FOR UPDATE", target["id"])
 					at, last := timestamp(event["occurred_at"]), timestamp(current["last_content_event_at"])
 					if at != nil {
 						changes := M{}
 						if last == nil || at.After(*last) {
+							q.copyAnalyzedImportance(changes, c)
 							for _, key := range []string{"description", "expected_result"} {
 								if str(c, key) != "" {
 									changes[key] = c[key]
@@ -482,13 +488,18 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 			for _, d := range existing {
 				if (strings.EqualFold(str(d, "title"), clean(str(c, "title"))) || (d["source_event_id"] == event["id"] && str(d, "evidence") == evidence)) && str(d, "assignee_email") == email && (email != "" || str(d, "assignee_name") == name) {
 					duplicate = true
+					if d["source_event_id"] == event["id"] {
+						q.updateDelegationImportance(d, c)
+					}
 					applied(d["id"])
 				}
 			}
 			if duplicate {
 				continue
 			}
-			d := q.createDelegation(M{"title": bounded(clean(str(c, "title")), 500), "description": c["description"], "expected_result": c["expected_result"], "assignee_name": name, "assignee_email": email, "due_at": q.normalizeDue(c["due_at"]), "source_event_id": event["id"], "evidence": evidence, "confidence": c["confidence"], "status": "ASSIGNED", "last_content_event_at": event["occurred_at"], "last_status_event_at": event["occurred_at"]})
+			values := M{"title": bounded(clean(str(c, "title")), 500), "description": c["description"], "expected_result": c["expected_result"], "assignee_name": name, "assignee_email": email, "due_at": q.normalizeDue(c["due_at"]), "source_event_id": event["id"], "evidence": evidence, "confidence": c["confidence"], "status": "ASSIGNED", "last_content_event_at": event["occurred_at"], "last_status_event_at": event["occurred_at"]}
+			q.copyAnalyzedImportance(values, c)
+			d := q.createDelegation(values)
 			q.insert("delegation_history", M{"delegation_id": d["id"], "source_event_id": event["id"], "new_status": "ASSIGNED", "actor": "AI", "explanation": evidence})
 			existing = append(existing, d)
 			applied(d["id"])
@@ -513,7 +524,9 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 					transferStatus = "IN_PROGRESS"
 				}
 				q.insert("delegation_history", M{"delegation_id": target["id"], "source_event_id": event["id"], "old_status": current["status"], "new_status": transferStatus, "old_assignee_name": current["assignee_name"], "old_assignee_email": current["assignee_email"], "new_assignee_name": name, "new_assignee_email": email, "actor": "AI", "explanation": evidence})
-				q.update("delegations", target["id"], M{"assignee_name": name, "assignee_email": email, "status": transferStatus, "last_content_event_at": event["occurred_at"], "last_status_event_at": event["occurred_at"]})
+				changes := M{"assignee_name": name, "assignee_email": email, "status": transferStatus, "last_content_event_at": event["occurred_at"], "last_status_event_at": event["occurred_at"]}
+				q.copyAnalyzedImportance(changes, c)
+				q.update("delegations", target["id"], changes)
 				applied(target["id"])
 				continue
 			}
@@ -538,8 +551,18 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 				continue
 			}
 			q.insert("delegation_history", M{"delegation_id": target["id"], "source_event_id": event["id"], "old_status": current["status"], "new_status": status, "actor": "AI", "explanation": evidence})
-			q.update("delegations", target["id"], M{"status": status, "last_status_event_at": event["occurred_at"]})
+			changes := M{"status": status, "last_status_event_at": event["occurred_at"]}
+			q.copyAnalyzedImportance(changes, c)
+			q.update("delegations", target["id"], changes)
 			applied(target["id"])
 		}
+	}
+}
+
+func (q *request) updateDelegationImportance(delegation, candidate M) {
+	changes := M{}
+	q.copyAnalyzedImportance(changes, candidate)
+	if value, ok := changes["ai_important"]; ok {
+		q.exec("UPDATE delegations SET ai_important=$2,updated_at=now() WHERE id=$1 AND ai_important IS DISTINCT FROM $2", delegation["id"], value)
 	}
 }

@@ -44,6 +44,24 @@ func liveConnectionServer(t *testing.T) *Server {
 	})
 	row := M(call(t, s, "POST", "/api/v1/admin/llm/connections", M{"label": "Synthetic live test", "provider": profile.Provider, "base_url": profile.BaseURL, "model": profile.Model, "api_key": profile.APIKey, "settings": profile.Settings, "enabled": true}, 201).(map[string]any))
 	policyJob(t, s, func(q *request) { q.selectDefaultLLMConnection(str(row, "id"), false) })
+	// The application reads the server's window with the chat processor's
+	// maintenance loop. The live suites run the same loop, so a decision sees
+	// the real window and offers what the installed application would offer.
+	s.processChatServerWindows(t.Context())
+	windows, stopWindows := context.WithCancel(t.Context())
+	t.Cleanup(stopWindows)
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-windows.Done():
+				return
+			case <-ticker.C:
+				s.processChatServerWindows(windows)
+			}
+		}
+	}()
 	t.Logf("Connected model: %s; isolated test data", profile.Model)
 	return s
 }

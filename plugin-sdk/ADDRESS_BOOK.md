@@ -1,6 +1,6 @@
 # Address-book provider SDK
 
-Behavior and security requirements: [address-book.md](../requirements/address-book.md).
+Behavior and security requirements: [address-book.md](../requirements/communications/address-book.md).
 The executable wire schema is [address-book.schema.json](address-book.schema.json).
 
 Declare the read-only permission and a verified module in the package manifest

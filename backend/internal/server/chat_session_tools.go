@@ -76,7 +76,7 @@ func (q *request) startSessionChatTool(original, current, state, env, step, run,
 // exported, use the renderer paired with that actual export.
 func (q *request) chatContinueDraftDisplay(original, current, resource M, catalog []M) (string, M) {
 	toolID, resourceID := str(resource, "preview_tool_id"), str(resource, "resource_id")
-	if toolID == "" || !validUUID(resourceID) {
+	if toolID == "" || !validUUID(resourceID) || len(obj(resource, "current_source_file")) > 0 {
 		return "", nil
 	}
 	previews := q.wfRows(`WITH previous AS (

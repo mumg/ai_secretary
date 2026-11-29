@@ -77,6 +77,16 @@ func (q *request) mergeTasks(primaryID, duplicateID string) M {
 	q.exec(`UPDATE reminders SET task_id=$1,enabled=enabled AND $3,updated_at=now() WHERE task_id=$2`, primaryID, duplicateID, primary["status"] != "COMPLETED" && primary["status"] != "CANCELLED")
 	q.exec(`UPDATE tasks SET merged_into_id=$1 WHERE merged_into_id=$2`, primaryID, duplicateID)
 	q.update("tasks", duplicateID, M{"merged_into_id": primaryID, "merged_at": q.now(), "status": "CANCELLED", "viewed_at": q.now()})
+	importance := M{}
+	if boolean(duplicate, "ai_important") && !boolean(primary, "ai_important") {
+		importance["ai_important"] = true
+	}
+	if primary["manual_important"] == nil && duplicate["manual_important"] != nil {
+		importance["manual_important"] = duplicate["manual_important"]
+	}
+	if len(importance) > 0 {
+		q.update("tasks", primaryID, importance)
+	}
 	// Make primary and inherited source conversations explicit context links too.
 	for _, source := range q.taskSourceCards(primaryID) {
 		kind, id := "event", str(source, "id")

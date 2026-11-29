@@ -420,9 +420,8 @@ var
 begin
   if CurStep = ssPostInstall then begin
     Root := ExpandConstant('{app}');
-    if not FileExists(Root + '\plugins\plugins.json') or
-       not FileExists(Root + '\plugins\skills.json') then
-      RaiseException('A bundled plugin or skill manifest is missing.');
+    if not FileExists(Root + '\plugins\plugins.json') then
+      RaiseException('The bundled plugin manifest is missing.');
     { The setup helper installs every bundled package from its manifest. }
     if PluginList <> '' then begin
       PluginListFile := ExpandConstant('{tmp}\ai-secretary-plugin-list.txt');

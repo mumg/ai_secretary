@@ -61,7 +61,7 @@ python3 scripts/reset_macos_local.py --yes
 | `proxy` | Caddy с HTTPS/mTLS, если настроен публичный домен |
 
 Окно приложения также зарегистрировано для открытия при входе. Подробности
-поведения: [автозапуск и завершение](../../requirements/macos-startup.md).
+поведения: [автозапуск и завершение](../../requirements/platforms/macos-startup.md).
 Журнал открытия окна и готовности сервера — `logs/desktop.log`.
 
 Они запускаются **после входа пользователя**, перезапускаются при сбое и
@@ -108,7 +108,7 @@ open -na 'AI Secretary' --args --remove-services
 службу, а фоновой работе не нужен запущенный Electron или смонтированный DMG.
 Закройте Electron, замените `.app` новой версией и запустите: перед миграцией
 приложение останавливает службы и выполняет миграцию существующей базы.
-Порядок обновления описан в [требованиях](../../requirements/local-updates.md).
+Порядок обновления описан в [требованиях](../../requirements/platforms/local-updates.md).
 При ошибке миграции старые API/worker не запускаются автоматически.
 Обновление major-версии PostgreSQL требует отдельной миграции.
 
@@ -151,7 +151,7 @@ node platforms/macos/smoke-test.cjs 'dist/macos/mac-universal/AI Secretary.app/C
 
 Для локального обновления из `devel` запускайте
 `python3 platforms/macos/build.py --development`. Правила идентификаторов
-и обновления описаны в [требованиях к локальным обновлениям](../../requirements/local-updates.md).
+и обновления описаны в [требованиях к локальным обновлениям](../../requirements/platforms/local-updates.md).
 
 Результат: `dist/macos/AI-Secretary-<version>-mac-universal.dmg` и `SHA256SUMS`.
 Версия берётся из корневого `version` и должна совпадать с `platforms/macos/package.json`,
@@ -277,4 +277,4 @@ python3 platforms/macos/build.py
 Ollama можно установить позже из **Настройки → Модель → Локальная Ollama**.
 Установка выполняется в профиль пользователя после инспекции компьютера;
 модель загружается отдельно и проверяется до переключения рабочего LLM.
-[Сценарий, требования и пользовательский LaunchAgent](../../requirements/OLLAMA.md).
+[Сценарий, требования и пользовательский LaunchAgent](../../requirements/llm/OLLAMA.md).

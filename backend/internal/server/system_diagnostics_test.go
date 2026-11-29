@@ -368,6 +368,20 @@ func TestSystemDiagnosticsReportsEffectivePauseAndUnknownSchema(t *testing.T) {
 	if unsupported.Status != "unsupported" || unsupported.Reason != "schema_unsupported" || unsupported.Metrics != nil {
 		t.Fatal("unknown schema was assumed compatible", unsupported)
 	}
+	pending := s.DiagnoseLocal(context.Background(), "", selfdiag.Request{Action: "snapshot", CheckIDs: []string{"database", "queues"}})
+	done := diagnosticAwait(t, s, "local_executor", pending)
+	if done.Snapshot == nil || len(done.Snapshot.Checks) != 2 {
+		t.Fatal(done)
+	}
+	database, queues := done.Snapshot.Checks[0], done.Snapshot.Checks[1]
+	if database.ID != "database" || database.Status != "unsupported" || database.Reason != "schema_unsupported" ||
+		len(database.Metrics) != 2 || database.Metrics["connected"] != 1 || database.Metrics["schema_revision"] != 9999 {
+		t.Fatal("snapshot lost successful PostgreSQL connection or schema metadata", database)
+	}
+	if queues.ID != "queues" || queues.Status != "unavailable" || queues.Reason != "dependency_unavailable" ||
+		len(queues.BlockedBy) != 1 || queues.BlockedBy[0] != "database" || queues.Metrics != nil {
+		t.Fatal("snapshot ran a dependent check on an unknown schema", queues)
+	}
 }
 
 func TestSystemDiagnosticsManagedDesktopLayout(t *testing.T) {

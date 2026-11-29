@@ -213,11 +213,19 @@ func (s *Server) pluginEditorRoutes() {
 			fail(422, "Editor validation returned invalid bytes")
 		}
 		parameters := M{"filename": file["filename"], "destination": file["storage_kind"], "project_id": file["project_id"], "file_id": file["id"]}
-		if boolean(body, "save_copy") {
+		saveCopy := boolean(body, "save_copy")
+		if saveCopy {
 			delete(parameters, "file_id")
 		}
 		saved := q.saveToolFileMedia(p, parameters, data, nil, true, e.MediaType)
+		marked := must(q.db.Exec(q.Context, "UPDATE plugin_editor_versions SET saved_by_user=true WHERE file_id=$1", saved["id"]))
+		if marked.RowsAffected() == 0 {
+			fail(409, "Редактор изменился. Откройте файл заново.")
+		}
 		q.exec("INSERT INTO chat_session_files(session_id,file_id) SELECT session_id,$2 FROM chat_session_files WHERE file_id=$1 ON CONFLICT DO NOTHING", file["id"], saved["id"])
+		if !saveCopy {
+			q.chatPublishEditorArtifactRevision(saved)
+		}
 		return saved
 	})
 	// Assets contain no user data. A sandboxed (opaque-origin) frame may read only

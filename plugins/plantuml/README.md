@@ -79,5 +79,5 @@ allowing reads of only its entrypoint and verify the packaged manifest and hashe
 
 Transport and lifecycle references:
 [tool integration](../../plugin-sdk/TOOLS.md),
-[preview behavior](../../requirements/chat-previews.md),
+[preview behavior](../../requirements/chat/chat-previews.md),
 [tool packages](../../requirements/plugins/tool-packages.md).

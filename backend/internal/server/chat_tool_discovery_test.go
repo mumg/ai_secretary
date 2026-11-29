@@ -25,18 +25,17 @@ func TestDynamicChatDiscoversAddressBookAfterInitialTools(t *testing.T) {
 		}
 		switch calls.Add(1) {
 		case 1:
-			for _, id := range []string{chatToolSearchID, "core.skills.search", "core.skills.read"} {
-				if !fixtureDeclaresChatTool(input, id) {
-					t.Error("initial declaration missing", id)
+			// Planning is offered the whole catalog: the address book is there
+			// from the start, and a search for it still works.
+			for _, toolID := range []string{chatToolSearchID, "core.skills.search", "core.skills.read", "core.address_book.search"} {
+				if !fixtureDeclaresChatTool(input, toolID) {
+					t.Error("initial declaration missing", toolID)
 				}
-			}
-			if fixtureDeclaresChatTool(input, "core.address_book.search") || fixtureDeclaresChatTool(input, "function:"+id) {
-				t.Error("initial catalog exposed a subject or unrelated tool")
 			}
 			return M{"action": "search", "query": "address_book.search"}
 		case 2:
 			tool := chatCatalogTool(workflowRecords(input["tools"]), "core.address_book.search")
-			if str(tool, "name") == "" || fixtureDeclaresChatTool(input, "function:"+id) {
+			if str(tool, "name") == "" {
 				t.Error("discovery did not provide the requested planning contract")
 			}
 			return M{"action": "call", "tool_id": "core.address_book.search", "arguments": M{"query": "Лидия Примерная"}}

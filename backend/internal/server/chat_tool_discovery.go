@@ -325,6 +325,30 @@ func chatMergeTools(first, second []M, limit int) []M {
 	return items
 }
 
+// chatPlanningCatalog is what planning and assessment are offered. The whole
+// catalog is offered while it takes a small share of the window: with
+// descriptions when they fit, otherwise by identifier and name, which still
+// tell the planner what every instrument does. Measured with six plugins and
+// an unknown window: descriptions took 12 500 tokens against a limit of 6 000,
+// names 5 000. A larger catalog keeps the execution selection and adds what
+// matches the request, one match being enough.
+func chatPlanningCatalog(catalog, selected []M, query string, window int) []M {
+	limit := max(6000, window/8)
+	if llmTokenSize(chatDecisionTools(catalog, "planning", M{}, M{})) <= limit {
+		return catalog
+	}
+	brief := make([]M, 0, len(catalog))
+	for _, tool := range catalog {
+		tool = copyMap(tool)
+		tool["brief"] = true
+		brief = append(brief, tool)
+	}
+	if llmTokenSize(chatDecisionTools(brief, "planning", M{}, M{})) <= limit {
+		return brief
+	}
+	return chatMergeTools(selected, chatMatchingTools(catalog, query, toolSearchMaxLimit, 1), len(catalog))
+}
+
 func chatDiscoveredToolsFirst(catalog, ranked, discovered []M) []M {
 	// The last explicit search is more specific than lexical guesses for an
 	// earlier plan step. Keep its first current contract callable even when

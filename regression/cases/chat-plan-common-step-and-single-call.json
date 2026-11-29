@@ -1,0 +1,17 @@
+{
+  "id": "chat-plan-common-step-and-single-call",
+  "kind": "chat_plan_common_step_and_single_call",
+  "status": "implemented",
+  "condition": "Live lab on the devx connection of the installed application (2026-11-29), synthetic requests. For a ten-slide deck the model wrote the final preview as an agent holding the preview call and the slide tools after the fan-out over the slides: neither the parent's common step nor an assignment per object, since the number of a slide is an instrument's only when every instrument of the assignment has it. For simple requests (read a known cell, list links of a diagram page) the model wrote the single read as an agent with that one instrument. On both profiles the model also wrote the reading apart from the change that consumes it (the inspection of a diagram apart from its repair, the inspection of the attachments apart from attaching them); on the devx connection the planning-modes suite did not fit the twenty-minute limit of the lab, each decision taking fifty to a hundred seconds with twenty thousand characters of reasoning.",
+  "reported_behavior": "The user asked to run the live suites on the profiles of the installed application and to fix what fails. On devx the agent-planning suite counted 11 agents instead of 10, and two scenarios of the planning-modes suite expected the parent's single call and got an agent. The server checked the opposite direction only: rows of parent steps, plans without agents, shared steps, assignments without numbers.",
+  "expected_behavior": "An assignment that mixes a call over the whole object with instruments of separate objects, without the number of an object and without fan_out, is returned to the model with the rule to make the common action a step of the parent; the one assignment without a number is returned the same way when other assignments of the plan already bind their numbers. An assignment with a single instrument that nothing depends on and that depends on nothing is returned with the rule that one call bringing the user's result is the parent's step; a conditional call, an instrument needing the number of an object and a source of other assignments stay. A plan returned twice for the same rule is taken as the model wrote it, with an entry in the execution journal. An assignment that only reads, whose result exactly one assignment uses, is returned with the rule to hand the reading to that assignment; a reading several assignments use and a reading nothing uses stay. The live planning-modes suite accepts one assignment that holds the readings of the evidence and the conditional calls together, as the requirement groups them, provided it holds both. After the return the devx model wrote the preview as a step of the parent with its call declared.",
+  "checks": [
+    "TestChatPlanUnnumberedAssignmentBesideNumbered",
+    "TestChatPlanSingleCallAssignment",
+    "TestChatPlanInsistedStructureIsAccepted",
+    "TestChatPlanIndexAssignmentProblem",
+    "TestChatPlanReadingPhaseAssignment"
+  ],
+  "validation": "Unit and database checks on 2026-11-29; live lab on both profiles: see regression/README.md.",
+  "automated_live_check": "TestLiveChatPlanningModes"
+}

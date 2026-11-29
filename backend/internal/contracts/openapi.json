@@ -2309,6 +2309,8 @@
                     "type": "string",
                     "enum": [
                       "ollama",
+                      "vllm",
+                      "llama_cpp_external",
                       "openai",
                       "lmstudio",
                       "openai_compatible",
@@ -3995,11 +3997,15 @@
                     },
                     "outgoing_draft_only": {
                       "type": "boolean"
+                    },
+                    "important_enabled": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "timezone",
-                    "outgoing_draft_only"
+                    "outgoing_draft_only",
+                    "important_enabled"
                   ],
                   "type": "object",
                   "title": "Response Ui Config Api V1 Ui Config Get"
@@ -7574,18 +7580,82 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [
-                  "text"
-                ],
+                "minProperties": 1,
                 "properties": {
                   "text": {
                     "type": "string",
                     "maxLength": 32000
+                  },
+                  "important_enabled": {
+                    "type": "boolean"
                   }
                 }
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/important": {
+      "get": {
+        "summary": "List items marked important manually or by analysis",
+        "parameters": [
+          {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 200}},
+          {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Important items in reverse chronological order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items", "offset", "limit", "has_more"],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["kind", "id", "title", "preview", "occurred_at"],
+                        "properties": {
+                          "kind": {"enum": ["task", "event", "result", "delegation"]},
+                          "id": {"type": "string", "format": "uuid"},
+                          "title": {"type": "string"},
+                          "preview": {"type": "string"},
+                          "occurred_at": {"type": "string", "format": "date-time"}
+                        }
+                      }
+                    },
+                    "offset": {"type": "integer"},
+                    "limit": {"type": "integer"},
+                    "has_more": {"type": "boolean"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/important/{kind}/{id}": {
+      "put": {
+        "summary": "Set the owner's importance decision for an object",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "schema": {"enum": ["task", "event", "result", "delegation"]}},
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ObjectImportance"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Saved importance",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ObjectImportance"}}}
+          },
+          "404": {"description": "Object unavailable for marking"},
+          "422": {"description": "Invalid importance value"}
         }
       }
     },
@@ -8612,6 +8682,12 @@
             "minimum": 4096,
             "maximum": 131072
           },
+          "server_context_length": {
+            "type": "integer",
+            "minimum": 4096,
+            "maximum": 4194304,
+            "description": "Context window of the model server in tokens, for a compatible connection whose model list does not report it. 0 or omitted: the reported window, or the bounded follow-the-input budget."
+          },
           "max_output_tokens": {
             "type": "integer",
             "minimum": 0,
@@ -8690,6 +8766,8 @@
           "provider": {
             "enum": [
               "ollama",
+              "vllm",
+              "llama_cpp_external",
               "openai",
               "lmstudio",
               "openai_compatible",
@@ -8730,6 +8808,8 @@
           "provider": {
             "enum": [
               "ollama",
+              "vllm",
+              "llama_cpp_external",
               "openai",
               "lmstudio",
               "openai_compatible",
@@ -10103,8 +10183,14 @@
         ],
         "title": "EventIngest"
       },
+      "ObjectImportance": {
+        "type": "object",
+        "required": ["important"],
+        "properties": {"important": {"type": "boolean"}}
+      },
       "EventRead": {
         "properties": {
+          "important": {"type": "boolean"},
           "id": {
             "type": "string",
             "format": "uuid",
@@ -10809,6 +10895,7 @@
       },
       "MeetingResultDetail": {
         "properties": {
+          "important": {"type": "boolean"},
           "id": {
             "type": "string",
             "format": "uuid",
@@ -12586,6 +12673,7 @@
       },
       "TaskRead": {
         "properties": {
+          "important": {"type": "boolean"},
           "id": {
             "type": "string",
             "format": "uuid",
@@ -13086,6 +13174,7 @@
       "DelegationRead": {
         "type": "object",
         "properties": {
+          "important": {"type": "boolean"},
           "id": {
             "type": "string"
           },

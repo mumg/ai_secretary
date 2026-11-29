@@ -100,19 +100,34 @@ func TestLiveModelPlansScopedAgents(t *testing.T) {
 		name, query string
 		tools       []string
 		facts       M
+		objects     int
 	}{
-		{"deck", "Оформи материал в презентацию из десяти слайдов и покажи готовую презентацию.", []string{"office:create_presentation", "office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"material": "Этапы учебного проекта: цель, команда, требования, прототип, тестирование, пилот, обучение, запуск, поддержка, итоги."}},
-		{"single", "На первом слайде перенеси подпись в правый нижний угол и покажи результат.", []string{"office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"resource_id": "00000000-0000-4000-8000-000000000001", "slides_count": 10}},
-		{"products", "Собери техстек всех продуктов и укажи источники.", []string{"core.knowledge.list", "core.knowledge.read", "core.knowledge.extract"}, M{"inventory": []M{{"product": "Лазурь", "documents": []string{"Архитектура Лазури", "Эксплуатация Лазури"}}, {"product": "Янтарь", "documents": []string{"Платформа Янтаря", "Сервисы Янтаря"}}, {"product": "Гранит", "documents": []string{"Сервисы Гранита", "Хранилище Гранита"}}}}},
+		{"deck", "Оформи материал в презентацию из десяти слайдов и покажи готовую презентацию.", []string{"office:create_presentation", "office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"material": "Этапы учебного проекта: цель, команда, требования, прототип, тестирование, пилот, обучение, запуск, поддержка, итоги."}, 10},
+		{"single", "На первом слайде перенеси подпись в правый нижний угол и покажи результат.", []string{"office:inspect_presentation_slide", "office:get_presentation_slide", "office:put_presentation_slide", "office:preview_presentation"}, M{"resource_id": "00000000-0000-4000-8000-000000000001", "slides_count": 10}, 0},
+		{"products", "Собери техстек всех продуктов и укажи источники.", []string{"core.knowledge.list", "core.knowledge.read", "core.knowledge.extract"}, M{"inventory": []M{{"product": "Лазурь", "documents": []string{"Архитектура Лазури", "Эксплуатация Лазури"}}, {"product": "Янтарь", "documents": []string{"Платформа Янтаря", "Сервисы Янтаря"}}, {"product": "Гранит", "documents": []string{"Сервисы Гранита", "Хранилище Гранита"}}}}, 0},
 		{"jira", "Прикрепи схему.drawio и схему.png к задаче DEMO-17 и переведи её в «Готово к проверке».", []string{"jira:jira_issue_get", "jira:jira_issue_attach", "jira:jira_issue_transitions", "jira:jira_issue_transition"}, M{
 			"issue":                 M{"key": "DEMO-17", "status": "Открыто"},
 			"available_transitions": []M{{"id": "21", "to": "В работе"}, {"id": "41", "to": "В ожидании"}},
 			"files":                 []M{{"name": "схема.drawio", "file_id": "00000000-0000-4000-8000-000000000001"}, {"name": "схема.png", "file_id": "00000000-0000-4000-8000-000000000002"}},
-		}},
+		}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			policyJob(t, s, func(q *request) {
 				catalog := q.toolCatalog()
+				// The office contracts as the acceptance sees them: the tool
+				// schemas give an assignment its stable inputs.
+				var office []M
+				raw, err := os.ReadFile("../../../plugins/office/tools.json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(raw, &office); err != nil {
+					t.Fatal(err)
+				}
+				for _, tool := range office {
+					tool["id"] = "office:" + str(tool, "id")
+				}
+				catalog = append(catalog, office...)
 				if tc.name == "jira" {
 					raw, err := os.ReadFile("../../../plugins/jira/tools.json")
 					if err != nil {
@@ -139,7 +154,8 @@ func TestLiveModelPlansScopedAgents(t *testing.T) {
 				agent, original := M{}, M{"query": tc.query}
 				input["available_skills"] = q.chatSkillCandidates(original, tc.query, 8)
 				var decision M
-				for round := 0; round < 6; round++ {
+				returns := 0
+				for round := 0; round < 8; round++ {
 					input["active_skills"] = q.chatActiveSkills(agent)
 					input["skill_preparation"] = agent["skill_preparation"]
 					choice, err := q.analysisValue(AnalysisRequest{Purpose: "chat_program_plan", Schema: "ChatStepPlan", Reasoning: true, Prompt: chatPipelinePrompt("planning", input), Input: input})
@@ -150,10 +166,25 @@ func TestLiveModelPlansScopedAgents(t *testing.T) {
 					switch choice["action"] {
 					case "prepare_skills":
 						q.chatPrepareSkills(choice, agent, original)
+						chatPreparationRound(agent)
+						if reason := str(agent, "preparation_closed"); reason != "" {
+							input["preparation_closed"] = reason
+						}
 						continue
 					case "prepare_context":
 						q.chatPrepareContext(choice, agent, original)
 						input["context_preparation"] = append([]M{tc.facts}, workflowRecords(agent["context_preparation"])...)
+						chatPreparationRound(agent)
+						if reason := str(agent, "preparation_closed"); reason != "" {
+							input["preparation_closed"] = reason
+						}
+						continue
+					}
+					// As at acceptance: a shared single-call step belongs to the
+					// parent, and stable inputs follow from the tool contracts.
+					if problem := liveReturnedPlan(decision, catalog, tc.objects); problem != "" && returns < 2 {
+						returns++
+						liveReturnPlan(input, problem)
 						continue
 					}
 					break

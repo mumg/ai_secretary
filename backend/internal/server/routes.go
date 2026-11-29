@@ -18,6 +18,7 @@ func (s *Server) routes() {
 	s.delegationRoutes()
 	s.adminRoutes()
 	s.archiveRoutes()
+	s.importanceRoutes()
 	s.mobileReplicaRoutes()
 	s.externalRoutes()
 	s.pluginRoutes()

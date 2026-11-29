@@ -1,0 +1,9 @@
+{
+  "id": "chat-diagnostics-schema-compatibility",
+  "kind": "support_schema_compatibility",
+  "status": "implemented",
+  "condition": "A synthetic installation upgrades PostgreSQL to application schema 0134. The chat requests a read-only system snapshot including database and queues.",
+  "reported_behavior": "Diagnostics reject schema 0134, block database-dependent checks and omit successful connection evidence. The chat reports that PostgreSQL is unavailable.",
+  "expected_behavior": "Run reviewed database checks on real revisions 0132 through 0134. For a genuinely unsupported revision, return only successful connection and revision observations for the database and skip dependent aggregates. The chat describes the diagnostic compatibility limit separately from PostgreSQL availability.",
+  "checks": ["TestDiagnosticSchemaRangeCoversCurrentMigrations", "TestSystemDiagnosticsHistoricalSchemaMatrix", "TestSystemDiagnosticsCatalogWorkflowAndStrictSchema", "TestSystemDiagnosticsReportsEffectivePauseAndUnknownSchema"]
+}

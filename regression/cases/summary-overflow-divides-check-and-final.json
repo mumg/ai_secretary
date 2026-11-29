@@ -1,0 +1,21 @@
+{
+  "id": "summary-overflow-divides-check-and-final",
+  "kind": "summary_overflow_divides_check_and_final",
+  "status": "implemented",
+  "condition": "A conversation summary is requested for a thread that does not fit the window of the model server. Measured live on 2026-11-28 on the local model with a window reduced by a proxy: the whole thread was refused; the pipeline extracted facts from all 40 messages and grouped them; the joint check of the group with its quotations weighed 562 KB against 149 KB for the whole thread (222 KB without neighbourhoods) and was refused twice. Two further live runs failed on single slips of the model that the pipeline treats as fatal: a reference to a fact that was not supplied at the reconcile stage, and a quotation absent from its fragment at the facts stage. In the installed application the pipeline had never run: the window had been enough for every summary so far.",
+  "reported_behavior": "The user asked whether a summary that does not fit the window simply fails without being divided into parts. It did, late: facts were extracted, then the joint check and the final synthesis had a single attempt each, and the request ended with «Модель вернула HTTP 400: запрос превышает ограничения модели» after 44 calls and 4 minutes 42 seconds, with nothing saved.",
+  "expected_behavior": "Quotations of one source are read once in a joint check: overlapping and adjacent ranges are merged. A group whose originals do not fit the stage is reconciled again in two smaller parts, each checked against its own originals; a single fact that does not fit fails instead of being cut. Checked findings that do not fit the final synthesis are condensed part by part, without the text of quotations, and the synthesis is made from the condensations; condensations that do not fit fail. One stage keeps within three fourths of the window known for the server in estimated tokens, or of the default context of 16 384 without one; a stage that does not fit by the estimate is divided without a request, and a refusal divides it the same way. The estimate is consulted only while the metadata leave it half the limit: under heavier metadata every part is sent and divided only when the server refuses it, as before. By the estimate alone no stage fails. Every fact is checked exactly once. An answer of a stage that breaks the rules of the stage (a quotation absent from the fragment, a lost fact, an answer without a verdict), or a generation that looped on repeating text, is asked for once more, kept apart from the first in the checkpoints; a repeated one fails as before. A member of a group that is not an ID of the input refers to no fact: it is left out, with a group left without facts, as long as every fact of the input stays in some group. Measured live: the model listed the message IDs of the conversation metadata as members.",
+  "checks": [
+    "TestDocumentOverflowMergesQuotationRanges",
+    "TestDocumentOverflowDividesJointCheck",
+    "TestDocumentOverflowCondensesFindingsForFinal",
+    "TestDocumentStageBudget",
+    "TestDocumentOverflowHierarchicalNotes",
+    "TestDocumentOverflowCrossBoundaryDecision",
+    "TestProviderContextRefusalRecoversWholeDocument",
+    "TestDocumentOverflowAsksOnceMoreForASlip",
+    "TestDocumentOverflowLeavesOutUnknownMembers",
+    "TestDocumentOverflowLetsTheServerDecideUnderHeavyMetadata"
+  ],
+  "validation": "Unit checks on 2026-11-28. Live, local model, a thread of 40 synthetic messages (149 KB), a local proxy refusing prompts longer than the declared window of 32 768 tokens: two consecutive runs completed the summary (4 104 characters in the second), in 9 min 58 s (62 requests) and 12 min 25 s (68 requests): facts 40, reconcile 3 and 7, verification 13 and 12, condensations 4 and 7, final synthesis 1. The summary lists the stages, dates, owners and budgets of the thread, marks uncertainty and names the one fact that stayed unconfirmed instead of inventing it. Eight earlier runs stopped on the causes recorded in regression/README.md."
+}

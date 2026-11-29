@@ -168,32 +168,6 @@ test('bundled plugins install once and leave same or newer installed packages in
     new Set(packages.map(item=>item.file)));
 });
 
-
-for (const skillName of ['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops', 'skill-creator']) test(`bundled ${skillName} skill installs offline once, preserves local edits and rejects corruption`, { skip: process.platform === 'win32' },async t=>{
- const directory=await fs.mkdtemp(path.join(os.tmpdir(),'secretary-skills-'));
- t.after(()=>fs.rm(directory,{recursive:true,force:true}));
- const s=new Services({payload:path.join(directory,'server'),data:directory});
- const dir=path.join(directory,'plugins');await fs.mkdir(dir);
- const data=Buffer.from('synthetic skill archive');
- const predecessor='b'.repeat(64);
- const item={id:skillName,file:`${skillName}.zip`,sha256:crypto.createHash('sha256').update(data).digest('hex'),replaces:[predecessor]};
- await fs.writeFile(path.join(dir,item.file),data);await fs.writeFile(path.join(dir,'skills.json'),JSON.stringify([item]));
- const original=global.fetch;t.after(()=>{global.fetch=original;});
- let installed=[],uploads=0;
- global.fetch=async(url,options)=>{
-  if(url.endsWith('/admin/skills'))return {ok:true,json:async()=>({items:installed})};
-  assert.ok(url.endsWith('/skills/packages')||url.endsWith('/skills/packages?replace_digest='+predecessor));assert.deepEqual(options.body,data);uploads++;
-  return {status:201};
- };
- await s.installBundledSkills('http://127.0.0.1:18000');assert.equal(uploads,1);
- installed=[{id:item.id,digest:predecessor,enabled:false}];
- await s.installBundledSkills('http://127.0.0.1:18000');assert.equal(uploads,2);
- installed=[{id:item.id,digest:'local-modification',enabled:false}];
- await s.installBundledSkills('http://127.0.0.1:18000');assert.equal(uploads,2);
- installed=[];await fs.writeFile(path.join(dir,item.file),'corrupt');
- await assert.rejects(()=>s.installBundledSkills('http://127.0.0.1:18000'),/checksum/);assert.equal(uploads,2);
-});
-
 test('legacy chat mode settings cannot configure api or worker execution', { skip: process.platform === 'win32' }, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'services-chat-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

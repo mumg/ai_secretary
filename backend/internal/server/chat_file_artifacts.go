@@ -58,6 +58,26 @@ func (q *request) artifactIndex(original M) []M {
  WHERE a.session_id=$1 ORDER BY a.updated_at DESC LIMIT 12`, q.previewSession(original))
 }
 
+// File-backed artifact heads follow editor saves. The previous artifact keeps
+// its original file, model validation and previews.
+func (q *request) chatPublishEditorArtifactRevision(file M) {
+	q.exec(`WITH heads AS (
+ SELECT a.id,a.current_revision,r.file_id,r.request_id,r.skill_refs
+ FROM chat_artifacts a JOIN chat_artifact_revisions r ON r.artifact_id=a.id AND r.revision=a.current_revision
+ JOIN plugin_editor_versions v ON v.file_id=r.file_id
+ JOIN chat_session_files sf ON sf.session_id=a.session_id AND sf.file_id=$1
+ WHERE v.document_id=$2
+ ORDER BY a.id FOR UPDATE OF a
+), added AS (
+ INSERT INTO chat_artifact_revisions(artifact_id,revision,media_type,file_id,source_ref,skill_refs,validation,request_id)
+ SELECT id,current_revision+1,$3,$1,
+   jsonb_build_object('kind','editor_save','file_id',file_id,'artifact_id',id,'revision',current_revision),
+   skill_refs,jsonb_build_object('status','editor_validated','sha256',$4::text),request_id
+ FROM heads RETURNING artifact_id,revision
+) UPDATE chat_artifacts a SET current_revision=added.revision,updated_at=clock_timestamp()
+ FROM added WHERE a.id=added.artifact_id`, file["id"], obj(file, "editor")["document_id"], file["media_type"], file["sha256"])
+}
+
 // A logical ID stays stable; each accepted update appends one immutable
 // snapshot and advances a checked current_revision pointer in the same tx.
 func (q *request) artifactPublish(original M, id string, expected int, title, media string, file, working, source, validation M, skills []M) M {

@@ -26,6 +26,7 @@ var threadTopicsClaimSQL = `SELECT t.*, stats.message_count,stats.is_chat,stats.
                   (t.topic_summary_retry_at IS NULL OR t.topic_summary_retry_at<=now())) OR
                  (t.topic_summary_status='PROCESSING' AND t.updated_at<now()-interval '30 minutes'))
                 AND (t.topic_summary_status<>'PROCESSING' OR t.updated_at<now()-interval '30 minutes')
+                AND NOT ` + processingActiveSQL("thread_topics", "t.id") + `
                 AND NOT EXISTS(SELECT 1 FROM communication_events pending_mail WHERE pending_mail.source_id=t.source_id
  AND pending_mail.thread_external_id=t.thread_external_id AND pending_mail.event_type='email' AND ` + eventBlockingSQL("pending_mail", true) + `)
  AND NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress)
@@ -66,10 +67,11 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 	}
 	var workflowID string
 	_, err = s.job(ctx, func(q *request) bool {
-		thread := q.one("SELECT * FROM conversation_threads WHERE id=$1 AND topic_summary_status='PROCESSING'", threadID)
 		if chat {
+			thread := q.one("SELECT * FROM conversation_threads WHERE id=$1 AND topic_summary_status='PROCESSING'", threadID)
 			q.summarizeChatThread(thread)
 		} else {
+			thread := q.one("SELECT * FROM conversation_threads WHERE id=$1 AND topic_summary_status='PROCESSING' FOR UPDATE", threadID)
 			workflowID = q.workflowStartBackground("thread_topics.requested", "thread_topics", str(thread, "id"), thread)
 		}
 		return true
@@ -92,6 +94,32 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 		slog.Warn("thread topic summary failed", "thread_id", threadID, "attempt", attempts, "error_type", fmt.Sprintf("%T", err))
 	}
 	return true
+}
+
+func (q *request) threadTopicsCurrent(thread M) bool {
+	return boolean(q.one(`SELECT EXISTS(SELECT 1 FROM conversation_threads t
+ CROSS JOIN LATERAL (`+threadSummaryStatisticsSQL+`) stats
+ WHERE t.id=$1 AND t.topic_summary_status IN ('PROCESSING','FAILED','PENDING')
+ AND t.topic_summary_target_version=stats.expected_version AND t.topic_summary_target_count=stats.message_count
+ AND stats.expected_version=$2 AND stats.message_count=$3) AS current`,
+		thread["id"], thread["topic_summary_target_version"], thread["topic_summary_target_count"]), "current")
+}
+
+func (q *request) requireCurrentThreadTopics(thread M) {
+	if !q.threadTopicsCurrent(thread) {
+		fail(409, "Набор писем изменился во время анализа переписки")
+	}
+}
+
+func (q *request) retireThreadTopicsWorkflow(run, thread M) {
+	q.workflowCancel(run, true)
+	// Do not reset a successor snapshot or undo a user cancellation.
+	q.exec(`UPDATE conversation_threads SET topic_summary_status='PENDING',topic_summary_attempts=0,
+ topic_summary_error=NULL,topic_summary_retry_at=NULL,updated_at=now() WHERE id=$1
+ AND topic_summary_status IN ('PROCESSING','FAILED')
+ AND topic_summary_target_version=$2 AND topic_summary_target_count=$3`,
+		thread["id"], thread["topic_summary_target_version"], thread["topic_summary_target_count"])
+	q.exec("SELECT pg_notify('improver_processing_wake','')")
 }
 
 func threadMessageParts(events []M) ([]M, map[string]string) {
@@ -150,6 +178,7 @@ func (q *request) analyzeThreadTopics(thread M) M {
 	overview := ""
 	seen := map[string]bool{}
 	for batchIndex, batch := range threadMessageBatches(parts) {
+		q.requireCurrentThreadTopics(thread)
 		current := map[string]bool{}
 		for _, part := range batch {
 			current[str(part, "event_id")] = true
@@ -202,6 +231,7 @@ func (q *request) analyzeThreadTopics(thread M) M {
 			}
 		}
 	}
+	q.requireCurrentThreadTopics(thread)
 	return M{"overview": bounded(overview, 8000), "topics": topics, "changes": changes}
 }
 

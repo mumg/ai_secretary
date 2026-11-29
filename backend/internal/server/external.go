@@ -74,6 +74,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 	seen := map[string]bool{}
 	result := M{"source_id": id, "created": 0, "updated": 0, "unchanged": 0, "closed_missing": 0, "items": []M{}}
 	now := q.now()
+	markImportant := importanceEnabled(q.settings())
 	changed := false
 	for _, value := range items {
 		raw, ok := value.(map[string]any)
@@ -138,6 +139,14 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 					"action": "updated", "status": "NEW", "active": true})
 				continue
 			} else if assignedDelta && str(task, "status") != "COMPLETED" {
+				if markImportant && (task["title"] != m["title"] || task["description"] != m["description"]) && assignment["object_type"] != "merge_request" {
+					description := str(m, "description")
+					if description == "" {
+						description = str(m, "title")
+					}
+					q.update("communication_events", event["id"], M{"subject": m["title"], "body": description,
+						"content_hash": digest, "analysis_state": "PENDING", "analysis_error": nil, "analysis_attempts": 0, "next_analysis_at": nil})
+				}
 				task = q.updateTask(task["id"], M{"title": m["title"], "description": m["description"],
 					"due_at": m["due_at"]})
 				changed = true
@@ -192,6 +201,9 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 				len(extractResourceReferences(str(m, "title")+"\n"+str(ev, "body")+"\n"+str(m, "source_url"), q.activeResourceRules())) > 0 {
 				ev["analysis_state"] = "PENDING"
 				ev["analysis_result"] = M{"external_task": true, "context_pending": true}
+			}
+			if markImportant && !boolean(m, "defer_task") && m["object_type"] != "merge_request" && m["status"] != "COMPLETED" && m["status"] != "CANCELLED" {
+				ev["analysis_state"] = "PENDING"
 			}
 			if event == nil {
 				action = "created"
