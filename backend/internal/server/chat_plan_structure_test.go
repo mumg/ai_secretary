@@ -341,10 +341,11 @@ func TestChatPlanningSkillView(t *testing.T) {
 // the statement, the executing steps keep the method and its manual.
 func TestPlanningReadsMethodBriefInsteadOfFullText(t *testing.T) {
 	s := testServer(t)
+	const manualPath = "references/quick-start.md"
 	full := "# Учебная методика\n## Подробности\nМного правил оформления и проверки каждого слайда."
 	brief := "1. Создать черновик. 2. Отдельный агент на каждый слайд."
 	markdown := "---\nname: synthetic-deck\ndescription: Synthetic deck method\nmetadata:\n  version: \"1.0.0\"\n  secretary:\n    plan_brief: >-\n      " + brief + "\n---\n" + full + "\n"
-	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": []byte(markdown), "references/quick-start.md": []byte("Длинное руководство со всеми подробностями оформления.")}), "", 201)
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": []byte(markdown), manualPath: []byte("Длинное руководство со всеми подробностями оформления.")}), "", 201)
 	turn := chatContextFixture(t, s, "", "Оформи материал в презентацию из десяти слайдов и покажи.", false)
 	artifactTestJob(t, s, func(q *request) {
 		state := M{}
@@ -363,7 +364,17 @@ func TestPlanningReadsMethodBriefInsteadOfFullText(t *testing.T) {
 		if got := q.chatPlanningBrief(str(active[0], "id"), str(active[0], "digest")); got != brief {
 			t.Fatalf("planning brief = %q, want %q", got, brief)
 		}
-		if _, problem := q.chatPrepareSkillCall(M{"tool_id": "core.skills.read_file", "arguments": M{"file_id": workflowRecords(loaded["files"])[0]["id"], "limit": 16000}}, state, turn); problem != "" {
+		var manualID string
+		for _, file := range workflowRecords(loaded["files"]) {
+			if str(file, "path") == manualPath {
+				manualID = str(file, "id")
+				break
+			}
+		}
+		if manualID == "" {
+			t.Fatalf("the installed method does not list %s", manualPath)
+		}
+		if _, problem := q.chatPrepareSkillCall(M{"tool_id": "core.skills.read_file", "arguments": M{"file_id": manualID, "limit": 16000}}, state, turn); problem != "" {
 			t.Fatal(problem)
 		}
 		resources := q.chatSkillResourceContext(state["skill_resource_refs"], active)

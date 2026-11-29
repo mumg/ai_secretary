@@ -10,7 +10,7 @@ on:
         type: boolean
         default: true
       publish:
-        description: 'Опубликовать проверенный DMG в ai_secretary_releases'
+        description: 'Опубликовать проверенный DMG в Releases основного репозитория'
         type: boolean
         default: false
 
@@ -58,8 +58,12 @@ jobs:
       MACOS_REQUIRE_SIGNING: ${{ needs.prepare.outputs.signed }}
     runs-on: [self-hosted, macOS, ARM64, ai-secretary-macos]
     timeout-minutes: 120
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Use Python 3.13 installed on the Mac runner
         run: |
           /opt/homebrew/opt/python@3.13/bin/python3 --version
@@ -134,7 +138,7 @@ jobs:
       - name: Publish tested DMG
         if: needs.prepare.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           release_version="$(tr -d '\r\n' < version)"

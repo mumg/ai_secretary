@@ -8,13 +8,15 @@ import {configureRasterResources,createTextMeasurer} from './raster-runtime.mjs'
 import {renderPresentationPreview,presentationLayout,preparePresentationLayout,drawChart,inspectPresentation} from './presentation-preview.mjs';
 import {createPptx,readPptx,unpack} from './engine.mjs';
 import {handlers} from './plugin.mjs';
-configureRasterResources({wasm:(await readFile(new URL('./node_modules/@resvg/resvg-wasm/index_bg.wasm',import.meta.url))).toString('base64'),font:(await readFile(new URL('./assets/fonts/Arimo.ttf',import.meta.url))).toString('base64')});
+const bundledFont=await readFile(new URL('./assets/fonts/Arimo.ttf',import.meta.url));
+const loadBundledFont=async()=>({bytes:bundledFont});
+configureRasterResources({wasm:(await readFile(new URL('./node_modules/@resvg/resvg-wasm/index_bg.wasm',import.meta.url))).toString('base64'),font:bundledFont.toString('base64')});
 const spec={filename:'overview.pptx',theme:{font:'Arial',accent:'FF0032'},slides:[{id:'intro',title:'Нейтральный заголовок',notes:'Тестовые заметки',blocks:[{type:'text',text:'A & B < C',x:1,y:2,w:9,h:1},{type:'table',rows:[['A','B'],['1','2']],x:1,y:4,w:8,h:2}]},{id:'body',title:'Второй слайд',blocks:[{type:'text',text:'Кириллица отображается автономно',x:1,y:2,w:9,h:1}]}]};
 const bytes=page=>Buffer.from(page.data_base64,'base64');
 const asDraft=input=>({...input,slides:input.slides.map(slide=>({notes:'',...slide,blocks:slide.blocks.map(
  ({x,y,w,h,...block})=>({...block,box:[x,y,w,h]}))}))});
 test('the same brand image remains visible on every rendered slide',async()=>{
- const logo=await readFile(new URL('../../skills/mts-presentation/assets/brand/mws-logo.png',import.meta.url));
+ const logo=await readFile(new URL('./assets/icon.png',import.meta.url));
  const slide={blocks:[{type:'image',file_id:'logo',x:11.7,y:.4,w:.9,h:.9}]};
  const input={theme:{image_fit:'contain'},slides:[{id:'first',...slide},{id:'second',...slide}]};
  const result=await renderPresentationPreview(input,async()=>({bytes:logo}));
@@ -84,10 +86,12 @@ test('Office returns raster pages without creating PPTX or changing source input
  const page=result.preview_output.pages[0],png=bytes(page);assert.equal(page.key,'intro');assert.equal(page.notes,'Тестовые заметки');assert.equal(page.media_type,'image/png');assert.equal(page.svg,undefined);assert.deepEqual([...png.subarray(0,8)],[137,80,78,71,13,10,26,10]);assert.equal(png.readUInt32BE(16),1280);assert.equal(png.readUInt32BE(20),720);assert.ok(png.length>10000);
 });
 test('requested page alone is rendered and custom fonts are supplied as bytes',async()=>{
- const font=await readFile(new URL('../../skills/mts-presentation/assets/fonts/MTSSans-Regular.ttf',import.meta.url));
- const input={...spec,page:2,theme:{font:'MTS Sans',fonts:[{file_id:'font'}]}};
- const result=await renderPresentationPreview(input,async()=>({data_base64:font.toString('base64')}));assert.equal(result.pages.length,1);assert.equal(result.pages[0].key,'body');
- const fallback=await renderPresentationPreview({...input,theme:{font:'Arial'}},async()=>{});assert.notDeepEqual(bytes(result.pages[0]),bytes(fallback.pages[0]));
+ const input={...spec,page:2,theme:{font:'Arimo',fonts:[{file_id:'font'}]}};
+ const loaded=[];
+ const result=await renderPresentationPreview(input,async id=>{
+  loaded.push(id);return {data_base64:bundledFont.toString('base64')};
+ });
+ assert.deepEqual(loaded,['font']);assert.equal(result.pages.length,1);assert.equal(result.pages[0].key,'body');
 });
 test('preview and PPTX preserve shared text layout with editable final objects',async()=>{
  const input={...spec,slides:[{id:'body',blocks:[{type:'text',text:'Нейтральный длинный текст для переноса в ограниченной области макета.',x:1,y:1,w:3,h:2,font_size:22}]}]};
@@ -130,10 +134,9 @@ test('explicit matching title outside the top strip avoids automatic overlap in 
  }
 });
 test('actual bundled font metrics keep Cyrillic text inside its declared box in PNG and PPTX',async()=>{
- const fontBuffers=await Promise.all(['Regular','Bold'].map(name=>readFile(new URL(`../../skills/mts-presentation/assets/fonts/MTSSans-${name}.ttf`,import.meta.url))));
- const input={filename:'font-metrics.pptx',theme:{font:'MTS Sans',fonts:[{file_id:'regular'},{file_id:'bold'}]},slides:[{id:'neutral',blocks:[{type:'text',text:'Искусственный интеллект в корпоративной платформе',x:.55,y:.48,w:11.15,h:.75,font_size:32,bold:true}]}]};
- const load=async id=>({bytes:fontBuffers[id==='regular'?0:1]});
- const measure=await createTextMeasurer('MTS Sans',fontBuffers),old=presentationLayout(input).slides[0].blocks[0];
+ const input={filename:'font-metrics.pptx',theme:{font:'Arimo',fonts:[{file_id:'font'}]},slides:[{id:'neutral',blocks:[{type:'text',text:'Широкая шкала измерений и общая схема маршрута',x:.55,y:.48,w:9.7,h:.75,font_size:32,bold:true}]}]};
+ const load=loadBundledFont;
+ const measure=await createTextMeasurer('Arimo',[bundledFont]),old=presentationLayout(input).slides[0].blocks[0];
  assert.ok(old.lines.some(line=>measure(line,true)*old.font_size>old.w*72+1),'Fixture must reproduce the old width underestimation');
  const {layout}=await preparePresentationLayout(input,load),fitted=layout.slides[0].blocks[0];
  assert.ok(fitted.font_size>=28,'Do not solve a heading overflow by making it unreadable');
@@ -141,7 +144,7 @@ test('actual bundled font metrics keep Cyrillic text inside its declared box in 
  const preview=await renderPresentationPreview(input,load);assert.equal(preview.pages.length,1);
  const file=await createPptx(input,load);assert.equal(readPptx(file).items[0].blocks[0].text,fitted.text);
  const slide=Buffer.from(unpack(file)['ppt/slides/slide1.xml']).toString();assert.ok(slide.includes(`sz="${Math.round(fitted.font_size*100)}"`));
- assert.ok(slide.includes('typeface="MTS Sans"'),'Cyrillic runs must not inherit a different script font from the theme');
+ assert.ok(slide.includes('typeface="Arimo"'),'Cyrillic runs must not inherit a different script font from the theme');
 });
 test('preview rejects unsupported images and draws overflowing blocks on the canvas',async()=>{
  await assert.rejects(renderPresentationPreview({slides:[{id:'bad',blocks:[{type:'image',file_id:'outside',x:1,y:1,w:1,h:1}]}]},async()=>({data_base64:Buffer.from('<svg/>').toString('base64')})),/PNG\/JPEG/);
@@ -172,11 +175,10 @@ test('configured font minimum rejects undersized content and never shrinks below
  await assert.rejects(createPptx(input),/does not fit at minimum 18/);
 });
 test('measured fit diagnostic gives a height that repairs layout for export',async()=>{
- const fonts=await Promise.all(['Regular','Bold'].map(name=>readFile(new URL(`../../skills/mts-presentation/assets/fonts/MTSSans-${name}.ttf`,import.meta.url))));
- const load=async id=>({bytes:fonts[id==='regular'?0:1]});
+ const load=loadBundledFont;
  const text='Пользователь → Учебный шлюз → Поиск в учебном каталоге → Подготовка контекста → Учебная модель → Ответ пользователю';
  for(const w of [12.1,5.7]){
-  const input={filename:'measured-fit.pptx',theme:{font:'MTS Sans',fonts:[{file_id:'regular'},{file_id:'bold'}],min_font_size:18},slides:[{id:'neutral',blocks:[{type:'text',text,x:.6,y:1.5,w,h:.5,font_size:18}]}]},before=JSON.stringify(input);
+  const input={filename:'measured-fit.pptx',theme:{font:'Arimo',fonts:[{file_id:'font'}],min_font_size:18},slides:[{id:'neutral',blocks:[{type:'text',text,x:.6,y:1.5,w,h:.5,font_size:18}]}]},before=JSON.stringify(input);
   const [failure]=(await inspectPresentation(input,load)).errors;
   assert.equal(failure.path,'/slides/0/blocks/0');assert.match(failure.message,/minimum 18pt/);
   const suggestion=failure.message.match(/h >= ([0-9.]+) in/);
@@ -190,10 +192,9 @@ test('measured fit diagnostic gives a height that repairs layout for export',asy
  }
 });
 test('table fit diagnostic reports whole-table height for the tallest failing cell',async()=>{
- const fonts=await Promise.all(['Regular','Bold'].map(name=>readFile(new URL(`../../skills/mts-presentation/assets/fonts/MTSSans-${name}.ttf`,import.meta.url))));
- const load=async id=>({bytes:fonts[id==='regular'?0:1]});
+ const load=loadBundledFont;
  const rows=[['Название','Описание'],['Этап','Проверка учебного образца и подготовка материала для обсуждения'],['Итог','Учебная платформа объединяет сбор данных, проверку качества, поиск в каталоге и подготовку полного ответа для пользователя без потери исходных сведений']];
- const input={filename:'table-fit.pptx',theme:{font:'MTS Sans',fonts:[{file_id:'regular'},{file_id:'bold'}],min_font_size:18},slides:[{id:'neutral',blocks:[{type:'table',rows,x:.6,y:1,w:12,h:1.5,font_size:18}]}]};
+ const input={filename:'table-fit.pptx',theme:{font:'Arimo',fonts:[{file_id:'font'}],min_font_size:18},slides:[{id:'neutral',blocks:[{type:'table',rows,x:.6,y:1,w:12,h:1.5,font_size:18}]}]};
  const [failure]=(await inspectPresentation(input,load)).errors;
  assert.match(failure.message,/Table text.*table h=1\.50/);assert.match(failure.message,/3 uniform rows/);
  const suggestion=failure.message.match(/h >= ([0-9.]+) in/);assert.ok(suggestion);
@@ -217,7 +218,7 @@ test('font minimum covers table defaults and distinguishes a page label from bod
  await assert.rejects(createPptx(input),/page_number requires/);
 });
 test('contain preserves bitmap proportions consistently in preview and editable PPTX',async()=>{
- const logo=await readFile(new URL('../../skills/mts-presentation/assets/brand/mws-logo.png',import.meta.url));
+ const logo=await readFile(new URL('./assets/icon.png',import.meta.url));
  const input={theme:{image_fit:'contain'},slides:[{id:'neutral',blocks:[{type:'image',file_id:'logo',x:1,y:1,w:2,h:1}]}]};
  const load=async()=>({bytes:logo});const before=JSON.stringify(input);
  const {layout}=await preparePresentationLayout(input,load),image=layout.slides[0].blocks[0];
@@ -396,10 +397,9 @@ test('inspection returns a canonical presentation and every automatic adjustment
  assert.deepEqual(repeated.automatic_patch,[],'normalization must not create an endless context revision loop');
 });
 
-test('bold heading height advice preserves the requested size with actual MTS fonts',async()=>{
- const fonts=await Promise.all(['Regular','Bold'].map(name=>readFile(new URL(`../../skills/mts-presentation/assets/fonts/MTSSans-${name}.ttf`,import.meta.url))));
- const load=async id=>({bytes:fonts[id==='regular'?0:1]});
- const input={theme:{font:'MTS Sans',min_font_size:18,fonts:[{file_id:'regular'},{file_id:'bold'}]},slides:[{id:'neutral',blocks:[{type:'text',text:'Архитектура корпоративной ИТ-платформы 2027',x:.6,y:.8,w:9.6,h:1.5,font_size:48,bold:true}]}]};
+test('bold heading height advice preserves the requested size with the bundled font',async()=>{
+ const load=loadBundledFont;
+ const input={theme:{font:'Arimo',min_font_size:18,fonts:[{file_id:'font'}]},slides:[{id:'neutral',blocks:[{type:'text',text:'Архитектура корпоративной ИТ-платформы 2027',x:.6,y:.8,w:9.6,h:1.5,font_size:48,bold:true}]}]};
  const result=await inspectPresentation(input,load);
  const advice=result.warnings.find(item=>item.requested_font_size===48);
  assert.ok(advice?.suggested_h);

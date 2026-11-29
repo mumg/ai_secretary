@@ -365,7 +365,7 @@ foreach($Folder in $Folders | Select-Object -Unique) {
   try {$Info=Get-ShortcutInfo $Link.FullName} catch {continue}
   $Owned=Inside $Info.TargetPath $Config.root
   foreach($Data in $Config.data) {if(Inside $Info.TargetPath $Data){$Owned=$false}}
-  if($Info.TargetPath -eq 'https://github.com/mumg/ai_secretary_releases/releases' -and (Split-Path $Folder -Leaf) -in @('AI Secretary','AI Секретарь','AI 秘书')) {$Owned=$true}
+  if($Info.TargetPath -in @('https://github.com/mumg/ai_secretary/releases','https://github.com/mumg/ai_secretary_releases/releases') -and (Split-Path $Folder -Leaf) -in @('AI Secretary','AI Секретарь','AI 秘书')) {$Owned=$true}
   if($Owned){Remove-Item -LiteralPath $Link.FullName -Force}
  }
 }

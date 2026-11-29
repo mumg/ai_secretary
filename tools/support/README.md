@@ -60,7 +60,7 @@ uploaded to the run. A separate Linux job tests the private operator Unix socket
 and rejects public operator requests. After both jobs pass, the workflow verifies
 the source commit, version and all six file hashes again, then stages only the
 Windows client EXE and licenses in a separate public directory. Only these files
-and their SHA256SUMS are published to `mumg/ai_secretary_releases`, under the unique tag
+and their SHA256SUMS are published to Releases in `mumg/ai_secretary`, under the unique tag
 `windows-support-vVERSION-COMMIT`. Manual runs can disable publication with the
 `publish` input. Operator executables, the relay, their hashes, source files and
 the internal artifact manifest remain private. The publisher rejects known

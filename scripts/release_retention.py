@@ -1,7 +1,7 @@
 """Verify published artifacts before retaining one stable release of its type.
 
-Run only in GitHub Actions. All writes target the public release repository;
-source repository tags and history are never modified.
+Run only in the source repository's GitHub Actions. Retention updates releases
+and preserves Git tags.
 """
 from __future__ import annotations
 import hashlib
@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import urllib.request
 
-REPO = 'mumg/ai_secretary_releases'
+REPO = 'mumg/ai_secretary'
 TYPES = ('windows-support', 'windows-cleaner', 'remote-macos', 'remote-windows',
          'remote-linux', 'linux-desktop', 'macos', 'windows', 'android')
 PRIMARY = {'macos', 'windows', 'linux-desktop'}
@@ -57,11 +57,30 @@ def published(item):
 
 
 def available(asset):
-    request=urllib.request.Request(asset['browser_download_url'],method='HEAD',headers={'User-Agent':'AI-Secretary-release-verifier'})
-    with urllib.request.urlopen(request,timeout=60) as response:
-        if response.status!=200:raise ValueError('Release asset is not downloadable')
-        length=response.headers.get('Content-Length')
-        if length is not None and int(length)!=asset['size']:raise ValueError('Release asset download size mismatch')
+    asset_id = asset['id']
+    if type(asset_id) is not int or asset_id <= 0:
+        raise ValueError('Invalid release asset ID')
+    request = urllib.request.Request(
+        f'https://api.github.com/repos/{REPO}/releases/assets/{asset_id}',
+        headers={'Accept': 'application/octet-stream', 'Range': 'bytes=0-0',
+                 'User-Agent': 'AI-Secretary-release-verifier'},
+    )
+    # GitHub can redirect to a signed download URL on another host.
+    request.add_unredirected_header('Authorization', f'Bearer {os.environ["GH_TOKEN"]}')
+    with urllib.request.urlopen(request, timeout=60) as response:
+        if response.status not in (200, 206) or response.headers.get_content_type() in (
+            'application/json', 'application/vnd.github+json', 'text/html',
+        ):
+            raise ValueError('Release asset is not downloadable')
+        if response.status == 206:
+            if response.headers.get('Content-Range') != f'bytes 0-0/{asset["size"]}':
+                raise ValueError('Release asset download size mismatch')
+        else:
+            length = response.headers.get('Content-Length')
+            if length is not None and int(length) != asset['size']:
+                raise ValueError('Release asset download size mismatch')
+        if not response.read(1):
+            raise ValueError('Release asset download is empty')
 
 
 def verify(item, head=available):
@@ -130,7 +149,7 @@ def retain(tag,expected_sha=None,allow_missing=False):
     # No deletion can occur before every artifact of the replacement is verified.
     verify(target)
     for item in obsolete:
-        gh('release','delete',item['tag_name'],'--repo',REPO,'--cleanup-tag','--yes')
+        gh('release','delete',item['tag_name'],'--repo',REPO,'--yes')
     remaining=releases()
     actual={x['tag_name'] for x in remaining if published(x) and identity(x['tag_name']) and identity(x['tag_name'])[0]==target_type[0]}
     if actual!={tag}:raise ValueError('Concurrent publication changed the retained release set')
@@ -158,6 +177,8 @@ def automatic_tag(workflow,sha):
 
 if __name__=='__main__':
     if os.environ.get('GITHUB_ACTIONS')!='true':raise SystemExit('Release verification and cleanup run only in GitHub Actions')
+    if os.environ.get('GITHUB_REPOSITORY') != REPO:
+        raise SystemExit('Release verification and cleanup require the source repository')
     tag=os.environ.get('RELEASE_TAG','').strip()
     sha=None if tag else os.environ.get('RELEASE_SOURCE_SHA','')
     retain(tag or automatic_tag(os.environ.get('RELEASE_WORKFLOW',''),sha),sha,allow_missing=not bool(tag))

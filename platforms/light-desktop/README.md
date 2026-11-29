@@ -27,7 +27,7 @@ x86_64 используйте `--platform linux` с Go, Node.js, Python, `fakero
 
 CI проверяет Remote отдельно от основного приложения. Теги `macos-vX.Y.Z` и
 `windows-vX.Y.Z` автоматически запускают сборку и публикацию соответствующего
-Remote-клиента в `mumg/ai_secretary_releases` под тегами
+Remote-клиента в Releases основного репозитория `mumg/ai_secretary` под тегами
 `remote-macos-vX.Y.Z` и `remote-windows-vX.Y.Z`. Те же публикации можно запустить
 отдельными тегами `remote-macos-vX.Y.Z` и `remote-windows-vX.Y.Z` либо вручную
 из `main`. Перед публикацией проверяются версия, SHA-256 и идентификатор

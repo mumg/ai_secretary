@@ -61,7 +61,7 @@ Source: "{param:CONFIGFILE|}"; DestDir: "{app}"; DestName: "secretary-config.jso
 Name: "{commondesktop}\AI {cm:Texte97f94f593}"; Filename: "{app}\desktop\AI Secretary.exe"; IconFilename: "{app}\secretary.ico"; AppUserModelID: "net.muratov.secretary.desktop"
 Name: "{group}\AI {cm:Texte97f94f593}"; Filename: "{app}\desktop\AI Secretary.exe"; IconFilename: "{app}\secretary.ico"; AppUserModelID: "net.muratov.secretary.desktop"
 Name: "{group}\{cm:Text0f43fab963}"; Filename: "{app}\desktop\AI Secretary.exe"; Parameters: "--settings"; IconFilename: "{app}\secretary.ico"; AppUserModelID: "net.muratov.secretary.desktop"
-Name: "{group}\{cm:Text445ed9ac5d}"; Filename: "https://github.com/mumg/ai_secretary_releases/releases"
+Name: "{group}\{cm:Text445ed9ac5d}"; Filename: "https://github.com/mumg/ai_secretary/releases"
 Name: "{group}\{cm:Text860db1a699}"; Filename: "{uninstallexe}"
 
 [Run]

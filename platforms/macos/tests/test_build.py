@@ -105,5 +105,5 @@ class BundledComponentsTests(unittest.TestCase):
                     build.verify_bundled_plugins(root)
                 extra.unlink()
             (root / 'jira.secretary-plugin').write_bytes(b'corrupt')
-            with self.assertRaisesRegex(ValueError, 'checksum'):
+            with self.assertRaisesRegex(ValueError, 'Invalid bundled plugin: jira_resources'):
                 build.verify_bundled_plugins(root)
