@@ -49,8 +49,12 @@ jobs:
     needs: prepare
     runs-on: [self-hosted, macOS, ARM64, ai-secretary-macos]
     timeout-minutes: 120
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.0'
@@ -129,7 +133,7 @@ jobs:
       - name: Publish AI Secretary Remote for macOS
         if: needs.prepare.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(tr -d '\r\n' < version)"

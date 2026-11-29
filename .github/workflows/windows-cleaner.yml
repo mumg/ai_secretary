@@ -30,8 +30,12 @@ jobs:
   build-test-publish:
     runs-on: windows-2022
     timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.0'
@@ -72,16 +76,16 @@ jobs:
           path: dist/windows/cleaner/*
           if-no-files-found: error
       - name: Publish tested cleaner
-        if: github.event_name == 'push' || inputs.publish
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(tr -d '\r\n' < version)"
           short="${GITHUB_SHA:0:12}"
           bash scripts/publish_github_release.sh "windows-cleaner-v${version}-${short}" \
             "Windows Cleaner ${version} (${short})" \
-            "Автономное удаление AI Secretary для Windows x64 с сохранением базы, настроек, сертификатов и моделей. Работает без повреждённого деинсталлятора. Запустите EXE вне папки установленной программы, подтвердите права администратора и удаление. Проверено на Windows Server 2022. Исходный код приложения не публикуется." \
+            "Автономное удаление AI Secretary для Windows x64 с сохранением базы, настроек, сертификатов и моделей. Работает без повреждённого деинсталлятора. Запустите EXE вне папки установленной программы, подтвердите права администратора и удаление. Проверено на Windows Server 2022." \
             "dist/windows/cleaner/AI-Secretary-Cleaner-${version}-${short}-windows-x64.exe" \
             dist/windows/cleaner/SHA256SUMS

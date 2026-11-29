@@ -53,8 +53,12 @@ jobs:
     needs: prepare
     runs-on: ${{ inputs.hosted && 'windows-2022' || fromJSON('["self-hosted", "Windows", "X64", "ai-secretary-windows"]') }}
     timeout-minutes: 90
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Expose Git archive tools
         shell: pwsh
         run: |
@@ -105,7 +109,7 @@ jobs:
         if: needs.prepare.outputs.publish == 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(tr -d '\r\n' < version)"

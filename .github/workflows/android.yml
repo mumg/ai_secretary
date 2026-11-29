@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Опубликовать подписанный APK в ai_secretary_releases'
+        description: 'Опубликовать подписанный APK в Releases основного репозитория'
         type: boolean
         default: true
 
@@ -36,9 +36,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/android-v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: [self-hosted, Linux, X64, ai-secretary-linux]
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -88,7 +90,7 @@ jobs:
         run: bash scripts/install-gh-linux.sh
       - name: Publish versioned release
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.metadata.outputs.tag }}
           VERSION: ${{ steps.metadata.outputs.version }}
           CODE: ${{ steps.metadata.outputs.code }}

@@ -68,7 +68,7 @@ async function main() {
     assert.equal((await fetch(`${origin}/health/ready`).then(r => r.json())).status, 'ready');
     assert.equal(await services.sql(c, "SELECT to_regclass('chat_session_compactions') IS NOT NULL;", 'improver'), 't');
     const components = await fetch(`${origin}/api/v1/admin/workflow-components`).then(r => r.json());
-    assert.ok(components.items.some(component => component.id === 'core.chat_context.list_messages'));
+    assert.ok(components.items.some(component => component.id === 'core.system.diagnose'));
     assert.equal(await services.sql(c, "SELECT extname FROM pg_extension WHERE extname='vector';", 'improver'), 'vector');
     const rag = await fetch(`${origin}/api/v1/rag/status`).then(r => r.json());
     assert.equal(rag.vector_available, true);

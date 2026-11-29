@@ -52,7 +52,7 @@ Go-бинарники, PostgreSQL 17 и Caddy остаются общими дл
 ## Установка
 
 Скачайте `AI-Secretary-Setup-<version>-windows-x64.exe` из
-[GitHub Releases](https://github.com/mumg/ai_secretary_releases/releases) и запустите
+[GitHub Releases](https://github.com/mumg/ai_secretary/releases) и запустите
 с правами администратора. Сборка EXE и smoke-тест установки выполняются workflow
 **Windows installer - AI Secretary Windows**. Публичные релизы создаются отдельным тегом или ручным
 запуском с `publish`; проверочная сборка после подготовки версии не сохраняет EXE.

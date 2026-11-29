@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from email.message import Message
+from urllib.request import HTTPRedirectHandler
 from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -49,6 +51,27 @@ class ReleaseRetentionTests(unittest.TestCase):
         item,gh=self.fixture_assets('windows-v1.0.0',['normal.exe','with-embeddinggemma-2.exe'])
         with patch.object(r,'gh',side_effect=gh):r.verify(item,lambda a:None)
 
+    def test_private_asset_availability_authenticates_only_to_the_github_api(self):
+        headers = Message()
+        headers['Content-Type'] = 'application/octet-stream'
+        headers['Content-Range'] = 'bytes 0-0/42'
+        with patch.dict(os.environ, {'GH_TOKEN': 'synthetic-token'}), \
+             patch.object(r.urllib.request, 'urlopen') as open_url:
+            response = open_url.return_value.__enter__.return_value
+            response.status = 206
+            response.headers = headers
+            response.read.return_value = b'x'
+            r.available({'id': 17, 'size': 42})
+        request = open_url.call_args.args[0]
+        self.assertEqual(request.full_url, 'https://api.github.com/repos/mumg/ai_secretary/releases/assets/17')
+        self.assertEqual(request.get_header('Authorization'), 'Bearer synthetic-token')
+        redirected = HTTPRedirectHandler().redirect_request(
+            request, None, 302, 'Found', {}, 'https://release-assets.example.test/signed',
+        )
+        self.assertIsNone(redirected.get_header('Authorization'))
+        self.assertEqual(redirected.get_header('Range'), 'bytes=0-0')
+        response.read.assert_called_once_with(1)
+
     def test_cleanup_runs_only_after_verification_and_preserves_other_types(self):
         old,new,other=map(release,('macos-v1.0.0','macos-v1.0.1','windows-v1.0.0'));events=[]
         with patch.object(r,'releases',side_effect=[[old,new,other],[new,other]]),\
@@ -58,7 +81,7 @@ class ReleaseRetentionTests(unittest.TestCase):
         self.assertEqual(events[0],('verify',new['tag_name']))
         deleted=[e for e in events if e[:2]==('release','delete')]
         self.assertEqual(len(deleted),1);self.assertEqual(deleted[0][2],old['tag_name'])
-        self.assertIn('--cleanup-tag',deleted[0]);self.assertIn(r.REPO,deleted[0])
+        self.assertNotIn('--cleanup-tag',deleted[0]);self.assertIn(r.REPO,deleted[0])
         self.assertEqual(events[-1],('release','edit',new['tag_name'],'--repo',r.REPO,'--latest'))
 
     def test_failed_verification_keeps_previous_release(self):
