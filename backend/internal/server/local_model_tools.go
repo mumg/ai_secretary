@@ -10,20 +10,16 @@ import (
 var localModelLogCursor = regexp.MustCompile(`^[a-f0-9-]{36}:[0-9]{1,16}$`)
 
 func localModelToolComponents() []M {
-	diagnose := toolObject(M{
-		"action":       M{"type": "string", "enum": []string{"snapshot", "poll", "logs"}},
-		"operation_id": M{"type": "string", "format": "uuid"},
-		"cursor":       M{"type": "string", "pattern": localModelLogCursor.String(), "maxLength": 53},
-	}, "action")
-	diagnose["if"] = M{"properties": M{"action": M{"const": "poll"}}}
-	diagnose["then"] = M{"required": []string{"operation_id"}}
-	restart := toolObject(M{
-		"target":      M{"type": "string", "enum": []string{"embedding", "generation", "all"}},
-		"model_id":    M{"type": "string", "maxLength": 100, "pattern": "^[a-z0-9.-]+$"},
-		"require_gpu": M{"type": "boolean", "description": "true, если требуется подтверждённая работа на GPU"},
-	}, "target", "require_gpu")
-	restart["if"] = M{"required": []string{"model_id"}}
-	restart["then"] = M{"properties": M{"target": M{"const": "generation"}}}
+	diagnose := M{"type": "object", "oneOf": []M{
+		toolObject(M{"action": M{"const": "snapshot"}}, "action"),
+		toolObject(M{"action": M{"const": "logs"}, "cursor": M{"type": "string", "pattern": localModelLogCursor.String(), "maxLength": 53}}, "action"),
+		toolObject(M{"action": M{"const": "poll"}, "operation_id": M{"type": "string", "format": "uuid"}}, "action", "operation_id"),
+	}}
+	gpu := M{"type": "boolean", "description": "Требуется работа на GPU"}
+	restart := M{"type": "object", "oneOf": []M{
+		toolObject(M{"target": M{"const": "generation"}, "require_gpu": gpu, "model_id": M{"type": "string", "maxLength": 100, "pattern": "^[a-z0-9.-]+$"}}, "target", "require_gpu"),
+		toolObject(M{"target": M{"type": "string", "enum": []string{"embedding", "all"}}, "require_gpu": gpu}, "target", "require_gpu"),
+	}}
 	result := []M{}
 	for _, item := range []struct {
 		id, name, description, instructions string

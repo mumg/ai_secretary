@@ -67,7 +67,9 @@ test('Office contracts expose filled padded text consistently for preview and ex
   for(const type of ['text','bullets']){
    const block=slide.properties.blocks.items.anyOf.find(b=>b.properties.type.const===type);
    assert.equal(block.properties.fill?.pattern,'^[0-9A-Fa-f]{6}$');
-   assert.equal(block.properties.padding?.minimum,0);assert.equal(block.properties.padding?.maximum,1);
+   assert.equal(block.properties.padding.type,'number');
+   assert.equal(block.properties.padding.minimum,id==='create_presentation'?0:undefined);
+   assert.equal(block.properties.padding.maximum,id==='create_presentation'?1:undefined);
   }
  }
 });
@@ -293,7 +295,7 @@ test('inspection passes a corrected layout and reports a reduced font with the h
  const fixed=await inspectPresentation(input);
  assert.equal(fixed.ok,true);assert.deepEqual(fixed.warnings,[]);
 });
-test('a PowerPoint draft can be repaired slide by slide and saved once checked',async t=>{
+test('saving a draft is independent of inspection results and later slide edits',async t=>{
  const api=handlers(),scopeDirectory=await mkdtemp(path.join(tmpdir(),'office-draft-'));
  t.after(()=>rm(scopeDirectory,{recursive:true,force:true}));
  const context={workspace:{scopeDirectory}},execution={...context,stepId:randomUUID()};
@@ -310,6 +312,8 @@ test('a PowerPoint draft can be repaired slide by slide and saved once checked',
  await assert.rejects(api.get_presentation_slide(args,{workspace:{scopeDirectory:path.join(scopeDirectory,'other')}}),/не найден в текущей сессии/);
  const broken=await api.inspect_presentation_slide(args,context);
  assert.equal(broken.ok,false);
+ assert.equal(broken.score,60);
+ assert.equal(broken.slide_revision,1);
  assert.ok(broken.errors.some(item=>item.other_path==='/slides/0/blocks/1'));
  assert.equal(broken.automatic_patch,undefined);
  const overlappingPreview=await api.preview_presentation(args,context);
@@ -318,22 +322,23 @@ test('a PowerPoint draft can be repaired slide by slide and saved once checked',
  assert.equal(overlappingPreview.preview_output.pages[0].media_type,'image/png');
  assert.equal((await api.inspect_presentation_slide({...args,slide_number:2},context)).ok,true);
  const save={resource_id,filename:'neutral.pptx'};
- await assert.rejects(api.save_presentation(save,context),/inspect_presentation_slide/);
+ assert.equal(readPptx((await api.save_presentation(save,context)).binary_output.bytes).total,2);
  const corrected=structuredClone(get.slide);
  corrected.blocks[1].box[1]=3;
  const edit={...context,stepId:randomUUID()};
  await api.put_presentation_slide({...args,slide_revision:get.slide_revision,slide:corrected},edit);
  assert.deepEqual((await api.get_presentation_slide({...args,slide_number:2},context)).slide,second);
- await assert.rejects(api.save_presentation(save,context),/inspect_presentation_slide/);
- assert.equal((await api.inspect_presentation_slide(args,context)).ok,true);
+ assert.equal(readPptx((await api.save_presentation(save,context)).binary_output.bytes).total,2);
+ assert.equal((await api.inspect_presentation_slide(args,context)).score,100);
  const changed=structuredClone(corrected);
- changed.blocks[1].box[1]=4;
+ changed.blocks[1].box=[13,1,6,1];
  const latest=await api.get_presentation_slide(args,context);
  await api.put_presentation_slide({...args,slide_revision:latest.slide_revision,slide:changed},{...context,stepId:randomUUID()});
  await api.put_presentation_slide({...args,slide_revision:get.slide_revision,slide:corrected},edit);
  assert.deepEqual((await api.get_presentation_slide(args,context)).slide,changed);
- await assert.rejects(api.save_presentation(save,context),/inspect_presentation_slide/);
- assert.equal((await api.inspect_presentation_slide(args,context)).ok,true);
+ assert.equal(readPptx((await api.save_presentation(save,context)).binary_output.bytes).total,2);
+ const outside=await api.inspect_presentation_slide(args,context);
+ assert.equal(outside.ok,false);assert.equal(outside.score,80);
  const result=await api.save_presentation(save,context);
  const file=readPptx(result.binary_output.bytes);
  assert.equal(file.total,2);
@@ -445,7 +450,7 @@ test('preview keeps a 32pt cover as drafted and inspection enforces the 48pt min
  const {preview_output}=await api.preview_presentation(args,execution);
  assert.deepEqual(bytes(preview_output.pages[0]),bytes((await renderPresentationPreview({...optional,page:1})).pages[0]));
  assert.deepEqual((await api.get_presentation_slide(args,execution)).slide,input.slides[0]);
- await assert.rejects(api.save_presentation({resource_id,filename:'neutral.pptx'},execution),/inspect_presentation_slide/);
+ assert.equal(readPptx((await api.save_presentation({resource_id,filename:'neutral.pptx'},execution)).binary_output.bytes).total,2);
  spec.slides[0].blocks[0].font_size=48;
  spec.slides[0].blocks[0].h=.2;
  const cramped=await inspectPresentation(spec);
@@ -475,7 +480,7 @@ test('repeat save and preview use the corrected draft revision under the same na
  await assert.rejects(api.save_presentation(oldArgs,operation()),/draft_revision/);
  await assert.rejects(api.preview_presentation({resource_id,draft_revision:initial.draft_revision},operation()),/draft_revision/);
  const args={...oldArgs,draft_revision:edited.draft_revision};
- await assert.rejects(api.save_presentation(args,operation()),/inspect_presentation_slide/);
+ assert.equal(readPptx((await api.save_presentation(args,operation())).binary_output.bytes).total,2);
  const check=await api.inspect_presentation_slide({resource_id,slide_number:1},operation());
  assert.equal(check.ok,true);
  assert.equal(check.draft_revision,edited.draft_revision);

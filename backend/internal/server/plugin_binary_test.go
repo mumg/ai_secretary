@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func binaryToolFixture(t *testing.T) (*Server, M) {
@@ -200,4 +201,66 @@ func TestBinaryToolUpgradeRemovesFileGrantsWithoutDisabling(t *testing.T) {
 			t.Fatal(row)
 		}
 	})
+}
+
+func TestChatStopCancelsOwnedPluginLeaseAndNestedContext(t *testing.T) {
+	s, plugin := binaryToolFixture(t)
+	start := func() (string, M) {
+		turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Synthetic ownership check"}, 202).(map[string]any))
+		var childID string
+		policyJob(t, s, func(q *request) {
+			q.workflowSeed()
+			def := q.workflowDefinition("builtin.chat")
+			env := M{"date": q.now(), "source": M{}, "sender": nil, "participants": []any{}, "title": "Synthetic workflow", "original": M{}, "context": M{}}
+			rootGraph := workflowLinear([]string{"core.trigger", "core.finish"})
+			root := q.workflowStart(def, rootGraph, rootGraph.Nodes[0].ID, env, newID(), "live", "chat", str(turn, "id"), "", nil)
+			graph := workflowLinear([]string{"core.trigger", str(plugin, "id") + ":create", "core.finish"})
+			graph.Nodes[1].Parameters = M{"filename": "synthetic.txt"}
+			child := q.workflowStart(def, graph, graph.Nodes[0].ID, env, newID(), "live", "event", newID(), "", root["id"])
+			childID = str(child, "id")
+			if q.workflowChatRequestID(child) != str(turn, "id") {
+				t.Fatal("child did not inherit chat ownership")
+			}
+		})
+		s.drainWorkflow(t.Context(), childID)
+		step := obj(ragReaderInvoke(t, s, plugin, "workflow:component-claim", M{}, 200), "step")
+		if step["run_id"] != childID || step["watch_cancel"] != true {
+			t.Fatal("missing cancellation scope", step)
+		}
+		return str(turn, "id"), M{"step_id": step["id"], "lease_token": step["lease_token"]}
+	}
+	first, firstLease := start()
+	second, secondLease := start()
+	firstCtx, endFirst := s.chatCancellationContext(t.Context(), first)
+	defer endFirst()
+	secondCtx, endSecond := s.chatCancellationContext(t.Context(), second)
+	defer endSecond()
+	active := func(lease M) bool {
+		return boolean(ragReaderInvoke(t, s, plugin, "workflow:component-status", lease, 200), "active")
+	}
+	if !active(firstLease) || !active(secondLease) {
+		t.Fatal("new leases inactive")
+	}
+	listed := M(call(t, s, "GET", "/api/v1/chat/requests/"+first+"/execution", nil, 200).(map[string]any))
+	visible := false
+	for _, step := range workflowRecords(listed["active"]) {
+		if step["id"] == firstLease["step_id"] {
+			visible = true
+		}
+	}
+	if !visible {
+		t.Fatal("nested plugin operation missing from chat execution")
+	}
+	stopped := M(call(t, s, "POST", "/api/v1/chat/requests/"+first+"/control", M{"action": "cancel"}, 200).(map[string]any))
+	if len(workflowRecords(stopped["active"])) != 0 {
+		t.Fatal("cancelled steps still active")
+	}
+	select {
+	case <-firstCtx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("chat execution survived Stop")
+	}
+	if active(firstLease) || !active(secondLease) || secondCtx.Err() != nil {
+		t.Fatal("Stop crossed chat ownership boundary")
+	}
 }

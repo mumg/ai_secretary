@@ -36,7 +36,8 @@ type AnalysisRequest struct {
 	Prompt          string
 	Input           any
 	Schema          string
-	schemaInput     any // Original input for domain-specific reference constraints during synthesis.
+	batchTrace      *chatBatchTrace // Retain this turn’s exchange until tool dispatch accepts or rejects it.
+	schemaInput     any             // Original input for domain-specific reference constraints during synthesis.
 	routingSelected func(string) error
 	routing         *llmRoutingAdmission
 	reservation     *llmReservedSlot

@@ -1,7 +1,7 @@
 import {runToolWorker,ToolInputError} from '../../plugin-sdk/tools.mjs';
 import * as office from './engine.mjs';
 import {renderPresentationPreview} from './presentation-preview.mjs';
-import {createDraft,draftLayout,draftRevision,openDraft,slideIndex,replaceSlide,inspectSlide,requireInspectedSlides} from './presentation-drafts.mjs';
+import {createDraft,draftLayout,draftRevision,openDraft,slideIndex,replaceSlide,inspectSlide} from './presentation-drafts.mjs';
 
 // Pure transformations. The host supplies bytes and stores output bytes; this
 // plugin never lists, reads or writes host files and has no configuration.
@@ -40,9 +40,8 @@ export function handlers() {
  result.save_presentation=wrap(async(args,io,execution)=>{
   if(!args.filename?.toLowerCase().endsWith('.pptx'))throw new ToolInputError('/filename: требуется имя файла с расширением .pptx');
   const draft=openDraft(args,execution);
-  requireInspectedSlides(draft);
   const report={};
-  const output=io.save(await office.createPptx(draftLayout(draft.spec),draft.read,report));
+  const output=io.save(await office.createPptx(draftLayout(draft.spec),draft.read,report,execution.signal,{preview:true}));
   return {...output,format:'pptx',resource_id:args.resource_id,draft_revision:draftRevision(draft),
    ...(draft.spec.theme?.font?{viewing_requirements:[`Для просмотра PPTX нужен установленный шрифт ${draft.spec.theme.font}. Шрифты в PPTX не встроены.`]}:{}),
    ...(report.font_adjustments?{font_adjustments:report.font_adjustments}:{})};
@@ -51,7 +50,7 @@ export function handlers() {
   const draft=openDraft(args,execution);
   if(args.slide_number!==undefined)slideIndex(draft,args.slide_number);
   return {resource_id:args.resource_id,draft_revision:draftRevision(draft),
-   preview_output:await renderPresentationPreview({...draftLayout(draft.spec),page:args.slide_number},draft.read)};
+   preview_output:await renderPresentationPreview({...draftLayout(draft.spec),page:args.slide_number},draft.read,execution.signal)};
  });
  result.extract_image=wrap(async(args,io)=>{
   if(!/\.(png|jpe?g)$/i.test(args.filename)||!/\.(png|jpe?g)$/i.test(args.part)||/\.png$/i.test(args.filename)!==/\.png$/i.test(args.part))throw new Error('Expected PNG/JPEG filename');

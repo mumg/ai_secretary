@@ -56,6 +56,10 @@ func llmChatRequest(cfg M, messages []M, schema json.RawMessage, strict bool, lo
 				payload["reasoning_effort"] = "medium"
 			}
 		}
+		if !thinking && boolean(cfg, "explicit_template_off") {
+			obj(payload, "chat_template_kwargs")["reasoning_effort"] = "off"
+			delete(payload, "reasoning_effort")
+		}
 	}
 	if len(schema) != 0 {
 		jsonSchema := M{"name": "response", "schema": schema}
@@ -65,6 +69,18 @@ func llmChatRequest(cfg M, messages []M, schema json.RawMessage, strict bool, lo
 		payload["response_format"] = M{"type": "json_schema", "json_schema": jsonSchema}
 	}
 	return openAIBaseURL(base) + "/chat/completions", payload, reasoningSent
+}
+
+// Inspect the provider's error message, not choices or echoed request fields.
+func llmTemplateOffConflict(status int, payload M, body []byte) bool {
+	if (status != 400 && status != 422 && status != 500) || obj(payload, "chat_template_kwargs")["enable_thinking"] != false {
+		return false
+	}
+	var response struct {
+		Error struct{ Message string }
+	}
+	return json.Unmarshal(body, &response) == nil &&
+		strings.Contains(strings.ToLower(response.Error.Message), "conflicting thinking settings: enable_thinking=false with reasoning_effort=")
 }
 
 func copyLLMOptions(target, cfg M, keys ...string) {

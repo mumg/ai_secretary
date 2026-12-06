@@ -103,6 +103,7 @@ func (q *request) chatActivity(id any, key, kind, title string, details M) {
 	if !validUUID(toString(id)) {
 		return
 	}
+	q.historyEvent(id, "chat.activity", M{"key": key, "kind": kind, "title": title, "details": details})
 	if len(workflowJSON(details)) > 32000 {
 		size := len(workflowJSON(details))
 		details = pick(details, "state", "tool_id", "review_id", "revision")
@@ -113,12 +114,17 @@ func (q *request) chatActivity(id any, key, kind, title string, details M) {
 func toString(v any) string { s, _ := v.(string); return s }
 func (q *request) chatExecution(id string) M {
 	row := q.get("chat_requests", id)
-	steps := q.wfRows(`SELECT s.id,s.node_id,s.state,s.next_at,s.operation->>'kind' AS operation_kind,r.graph,r.id AS run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE r.object_type='chat' AND r.object_id=$1 ORDER BY s.created_at,s.id`, id)
+	const owned = `WITH RECURSIVE owned(id) AS (
+		SELECT id FROM wf_runs WHERE object_type='chat' AND object_id=$1
+		UNION SELECT r.id FROM wf_runs r JOIN owned o ON r.parent_id=o.id
+	) `
+	steps := q.wfRows(owned+`SELECT s.id,s.node_id,s.state,s.next_at,r.graph FROM owned
+		JOIN wf_runs r ON r.id=owned.id JOIN wf_steps s ON s.run_id=r.id
+		WHERE r.state NOT IN ('COMPLETED','FAILED','REJECTED','CANCELLED')
+		AND s.state NOT IN ('COMPLETED','FAILED','REJECTED','SKIPPED','CANCELLED')
+		ORDER BY s.created_at,s.id`, id)
 	active := []M{}
 	for _, step := range steps {
-		if step["state"] == "COMPLETED" || step["state"] == "SKIPPED" {
-			continue
-		}
 		node, _ := workflowDecode(step["graph"]).node(str(step, "node_id"))
 		if node.Type == "builtin.chat.answer" || node.Type == "core.finish" || node.Type == "core.trigger" {
 			continue
@@ -137,7 +143,7 @@ func (q *request) chatExecution(id string) M {
 		}
 		active = append(active, item)
 	}
-	reviews := q.wfRows(`SELECT w.id,w.title,w.description,w.choice,w.revision,w.state FROM wf_reviews w JOIN wf_runs r ON r.id=w.run_id WHERE r.object_type='chat' AND r.object_id=$1 AND w.state='PENDING' ORDER BY w.created_at`, id)
+	reviews := q.wfRows(owned+`SELECT w.id,w.title,w.description,w.choice,w.revision,w.state FROM wf_reviews w JOIN owned o ON o.id=w.run_id WHERE w.state='PENDING' ORDER BY w.created_at`, id)
 	return M{"control_state": row["control_state"], "status": row["status"], "plan": row["agent_plan"], "activity": q.rows(`SELECT id,kind,title,details,created_at FROM chat_activity WHERE request_id=$1 ORDER BY id`, id), "active": active, "reviews": reviews, "updates": row["user_updates"]}
 }
 func (s *Server) chatExecutionRoutes() {

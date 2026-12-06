@@ -65,6 +65,13 @@ func (q *request) chatStoreArtifact(original M, id, title string, value M) M {
 }
 
 func (q *request) chatStoreObservation(original, observation M) {
+	result := obj(observation, "result")
+	if result["score"] != nil && num(result, "slide_revision") > 0 && num(result, "slide_number") > 0 {
+		if advice := q.chatSlideRepairAdvice(str(original, "id"), str(observation, "tool_id"), result); advice != "" {
+			observation["repair_guidance"] = advice
+		}
+	}
+	q.historyEvent(original["id"], "tool.result", observation)
 	if !validUUID(str(observation, "run_id")) || len(obj(observation, "artifact")) > 0 {
 		return
 	}

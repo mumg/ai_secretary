@@ -33,6 +33,7 @@ type replay struct {
 	reply       Reply
 }
 type job struct {
+	done    chan struct{}
 	owner   string
 	session *session
 	cancel  context.CancelFunc
@@ -306,6 +307,9 @@ func (e *Engine) Execute(ctx context.Context, owner, key string, r Request) (out
 	case "check":
 		var found bool
 		for _, d := range catalog.Checks {
+			if d.StableID != "" && d.StableID == r.CheckID && r.Target == 0 {
+				d.ID, d.Target = d.StableID, 0
+			}
 			if d.ID == r.CheckID && d.Target == r.Target {
 				selected = []Definition{d}
 				found = true
@@ -394,6 +398,9 @@ func (e *Engine) Execute(ctx context.Context, owner, key string, r Request) (out
 	counts := map[string]int{}
 	for _, d := range selected {
 		id := checkKey(d.ID, d.Target)
+		if d.StableID != "" {
+			id = d.StableID
+		}
 		counts[id]++
 		allowedCalls := max(1, min(d.MaxCalls, e.options.Limits.Checks))
 		if d.Kind == "probe" {
@@ -411,7 +418,7 @@ func (e *Engine) Execute(ctx context.Context, owner, key string, r Request) (out
 	jobCtx, cancel := context.WithCancel(s.ctx)
 	expiry := e.now().Add(time.Duration(e.options.Limits.RetentionSeconds) * time.Second)
 	reply := Reply{Version: 1, Status: "ok", Reason: "scheduled", DiagnosticID: s.id, JobID: id, State: "queued", ExpiresAt: &expiry, RetryAfterMS: 500}
-	j := &job{owner: owner, session: s, cancel: cancel, reply: reply, expires: expiry}
+	j := &job{done: make(chan struct{}), owner: owner, session: s, cancel: cancel, reply: reply, expires: expiry}
 	e.jobs[id] = j
 	if expiry.After(s.retain) {
 		s.retain = expiry
@@ -421,9 +428,57 @@ func (e *Engine) Execute(ctx context.Context, owner, key string, r Request) (out
 		s.requests[key] = replay{fingerprint, reply}
 	}
 
-	go e.run(jobCtx, j, r, catalog, selected, baseline, current, logCursor)
+	go func() {
+		defer close(j.done)
+		defer cancel()
+		e.run(jobCtx, j, r, catalog, selected, baseline, current, logCursor)
+	}()
 	return reply
 }
+
+// ExecuteAndWait is the tool boundary. The executor owns the work until it
+// finishes or its caller stops. A replay joins the same job by operation key.
+func (e *Engine) ExecuteAndWait(ctx context.Context, owner, key string, r Request) Reply {
+	if ctx.Err() != nil {
+		return failure("unavailable", "cancelled")
+	}
+	reply := e.Execute(ctx, owner, key, r)
+	if reply.Catalog != nil {
+		for i := range reply.Catalog.Checks {
+			d := &reply.Catalog.Checks[i]
+			if d.StableID != "" {
+				d.ID, d.Target, d.SourceSlot = d.StableID, 0, 0
+			}
+		}
+	}
+	if reply.JobID == "" || (reply.State != "queued" && reply.State != "running") {
+		return reply
+	}
+	e.mu.Lock()
+	j := e.jobs[reply.JobID]
+	e.mu.Unlock()
+	if j == nil || j.owner != owner {
+		return failure("unavailable", "job_expired")
+	}
+	select {
+	case <-ctx.Done():
+		j.cancel()
+		return failure("unavailable", "cancelled")
+	case <-j.done:
+	}
+	if !e.allowed(owner) {
+		return failure("permission_denied", "permission_denied")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.jobs[reply.JobID] != j {
+		return failure("unavailable", "job_expired")
+	}
+	result := j.reply
+	result.JobID, result.RetryAfterMS = "", 0
+	return result
+}
+
 func (e *Engine) capabilities(owner string, r Request, c Catalog) Reply {
 	c.ToolVersion = 1
 	c.Permissions = DiagnosticPermissions{Read: true, Repairs: false}

@@ -47,6 +47,7 @@ func chatModelWaitNext(operation M, attempt int, now time.Time) (M, time.Duratio
 
 func (q *request) chatModelWaitNotice(run M, detail string, delay time.Duration, expired bool) {
 	id := run["object_id"]
+	q.historyEvent(id, "llm.wait", M{"error": detail, "delay_seconds": delay.Seconds(), "expired": expired})
 	live := &chatLiveWriter{server: q.server, ctx: q.Context, id: id}
 	if expired {
 		q.exec(`UPDATE chat_requests SET status='PENDING',control_state='PAUSED',error=$2,next_attempt_at=NULL,updated_at=now() WHERE id=$1 AND control_state<>'CANCELLED'`, id, detail)

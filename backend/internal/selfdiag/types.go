@@ -25,6 +25,7 @@ type Metric struct {
 	Unit string `json:"unit"`
 }
 type Definition struct {
+	StableID         string            `json:"-"`
 	PackageID        string            `json:"package_id,omitempty"`
 	PackageVersion   string            `json:"package_version,omitempty"`
 	FunctionID       string            `json:"function_id,omitempty"`

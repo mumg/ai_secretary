@@ -49,7 +49,7 @@ func TestSystemDiagnosticsCatalogWorkflowAndStrictSchema(t *testing.T) {
 			t.Fatal("valid arguments refused", args)
 		}
 	}
-	for _, args := range []M{{"action": "snapshot", "url": "https://synthetic.invalid"}, {"action": "check", "check_id": "database", "sql": "SELECT secret"}, {"action": "logs", "role": "../../private"}, {"action": "snapshot", "check_ids": []string{"llm_probe"}, "apply": true}} {
+	for _, args := range []M{{"action": "poll", "job_id": newID()}, {"action": "cancel", "job_id": newID()}, {"action": "snapshot", "url": "https://synthetic.invalid"}, {"action": "check", "check_id": "database", "sql": "SELECT secret"}, {"action": "logs", "role": "../../private"}, {"action": "snapshot", "check_ids": []string{"llm_probe"}, "apply": true}} {
 		if workflowValidateSchema(schema, args) {
 			t.Fatal("unsafe arguments accepted", args)
 		}
@@ -78,7 +78,10 @@ func TestSystemDiagnosticsCatalogWorkflowAndStrictSchema(t *testing.T) {
 		}
 		pending = obj(env, "context")["tool_result"].(selfdiag.Reply)
 	})
-	done := diagnosticAwait(t, s, "chat:synthetic-diagnostic-chat", pending)
+	done := pending
+	if done.State != "completed" || done.JobID != "" || done.RetryAfterMS != 0 {
+		t.Fatal("expected final tool result", done)
+	}
 	if done.Snapshot == nil || len(done.Snapshot.Checks) != 2 {
 		t.Fatal(done)
 	}
@@ -407,5 +410,29 @@ func TestSystemDiagnosticsManagedDesktopLayout(t *testing.T) {
 	storage := host.Check(context.Background(), selfdiag.Definition{ID: "storage"})
 	if storage.Metrics["logs_present"] != 1 || storage.Metrics["models_present"] != 1 {
 		t.Fatal("managed storage directories were not found", storage)
+	}
+}
+
+func TestDiagnosticChatActionGrammar(t *testing.T) {
+	schema := systemDiagnosticInputSchema()
+	branches := workflowRecords(schema["oneOf"])
+	for range branches {
+		schema["oneOf"] = branches
+		wire := chatToolArgumentBoundary(schema)
+		if len(workflowRecords(wire["anyOf"])) != len(branches) || wire["allOf"] != nil {
+			t.Fatal("actions must compile as direct alternatives", wire)
+		}
+		if !workflowValidateSchema(wire, M{"action": "capabilities"}) || workflowValidateSchema(wire, M{"action": "check"}) || workflowValidateSchema(wire, M{"action": "cancel"}) {
+			t.Fatal("diagnostic action discriminator or required field lost", wire)
+		}
+		for _, contract := range []M{schema, wire} {
+			for _, id := range []string{"api", "plugin_a123", "llm_1af2"} {
+				if !workflowValidateSchema(contract, M{"action": "check", "check_id": id}) ||
+					workflowValidateSchema(contract, M{"action": "check", "check_id": id, "target": 139, "catalog_revision": 1}) {
+					t.Fatal("check must accept exactly one catalog identifier", id)
+				}
+			}
+		}
+		branches = append(branches[1:], branches[0])
 	}
 }

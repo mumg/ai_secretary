@@ -140,7 +140,7 @@ fieldset.wide { grid-column: 1 / -1; }
 legend { padding: 0 7px; font-family: var(--font-wide); font-weight: 700; font-size: 12px; letter-spacing: .4px; text-transform: uppercase; }
 label { display: block; margin: 12px 0; font-size: 13px; font-weight: 600; }
 label small { color: var(--muted); font-weight: 450; }
-input, select, textarea { width: 100%; margin-top: 6px; padding: 10px 14px; color: var(--text); background: var(--field); border: 1px solid var(--field-stroke); border-radius: var(--radius-m); outline: none; }
+input:where(:not([type="checkbox"], [type="radio"])), select, textarea { width: 100%; margin-top: 6px; padding: 10px 14px; color: var(--text); background: var(--field); border: 1px solid var(--field-stroke); border-radius: var(--radius-m); outline: none; }
 input:focus, select:focus, textarea:focus { border-color: transparent; outline: 2px solid var(--accent); outline-offset: -2px; }
 input::placeholder, textarea::placeholder { color: var(--muted); }
 textarea { resize: vertical; font-family: var(--font-mono); font-size: 12px; }
@@ -246,7 +246,7 @@ dialog::backdrop { background: var(--backdrop); }
 .icon-button { padding: 0; flex-shrink: 0; line-height: 1; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: var(--radius-m); background: transparent; font-size: 24px; }
 .form-stack { margin-top: 20px; }
 .toggle { display: flex; align-items: center; gap: 9px; }
-.toggle input { width: auto; margin: 0; accent-color: var(--accent); }
+.toggle input:is([type="checkbox"], [type="radio"]) { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--accent); }
 .form-error { margin-top: 18px; padding: 11px 13px; border: 0; border-radius: var(--radius-m); color: var(--danger-text); background: var(--tint-danger); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .form-error:focus { outline: 3px solid color-mix(in srgb, var(--danger) 18%, transparent); }
 .form-error[hidden] { display: none; }

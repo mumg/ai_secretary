@@ -7,16 +7,16 @@ func (q *request) chatRestoreContinuation(original, agent M) bool {
 	if !validUUID(str(original, "id")) || agent["continuation_restored_from"] != nil {
 		return false
 	}
-	rows := q.rows(`SELECT p.id,p.session_id,p.query,p.status,p.error,p.agent_plan,p.user_updates,
- COALESCE((SELECT s.input#>'{context,tool_agent}' FROM wf_steps s JOIN wf_runs w ON w.id=s.run_id
+	rows := q.rows(`SELECT p.id,p.session_id,p.query,p.status,p.control_state,p.context_valid,p.error,p.agent_plan,p.user_updates,
+ CASE WHEN p.context_valid THEN COALESCE((SELECT s.input#>'{context,tool_agent}' FROM wf_steps s JOIN wf_runs w ON w.id=s.run_id
  WHERE w.object_type='chat' AND w.object_id=p.id::text AND w.parent_id IS NULL AND w.mode='live'
  AND jsonb_typeof(s.input#>'{context,tool_agent}')='object' ORDER BY s.updated_at DESC,s.id LIMIT 1),
  (SELECT w.output#>'{context,tool_agent}' FROM wf_runs w WHERE w.object_type='chat' AND w.object_id=p.id::text
  AND w.parent_id IS NULL AND w.mode='live' AND jsonb_typeof(w.output#>'{context,tool_agent}')='object'
- ORDER BY w.updated_at DESC,w.id LIMIT 1),'{}'::jsonb) AS agent
+ ORDER BY w.updated_at DESC,w.id LIMIT 1),'{}'::jsonb) END AS agent
  FROM chat_task_states t JOIN chat_requests c ON c.id=t.request_id
  JOIN chat_requests p ON p.id=t.parent_request_id
- WHERE c.id=$1 AND c.session_id=p.session_id AND p.context_valid
+ WHERE c.id=$1 AND c.session_id=p.session_id AND (p.context_valid OR p.control_state='CANCELLED')
  AND p.status IN ('COMPLETED','FAILED') AND (p.created_at,p.id)<(c.created_at,c.id)`, original["id"])
 	if len(rows) == 0 {
 		return false
@@ -87,7 +87,7 @@ func (q *request) chatRestoreContinuation(original, agent M) bool {
 			if ancestor != id {
 				continue
 			}
-			if sourceRows := q.rows("SELECT id,query FROM chat_requests WHERE id=$1 AND session_id=$2 AND context_valid", id, parent["session_id"]); len(sourceRows) == 1 {
+			if sourceRows := q.rows("SELECT id,query FROM chat_requests WHERE id=$1 AND session_id=$2 AND (context_valid OR control_state='CANCELLED')", id, parent["session_id"]); len(sourceRows) == 1 {
 				originalSource = sourceRows[0]
 			}
 			break

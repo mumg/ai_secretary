@@ -83,7 +83,7 @@ func Parse(raw []byte) (Request, error) {
 		if id == "" {
 			continue
 		}
-		if len(id) > 64 || strings.IndexFunc(id, func(c rune) bool { return c != '_' && (c < 'a' || c > 'z') }) >= 0 {
+		if len(id) > 64 || strings.IndexFunc(id, func(c rune) bool { return c != '_' && (c < 'a' || c > 'z') && (c < '0' || c > '9') }) >= 0 {
 			return r, errors.New("invalid diagnostic arguments")
 		}
 	}

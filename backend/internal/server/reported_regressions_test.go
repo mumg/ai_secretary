@@ -337,6 +337,18 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestContinuationMessageIdCannotMasqueradeAsArtifact(t)
 				return
 			}
+			if tc.Kind == "chat_stopped_plan_continuation" {
+				TestStoppedPlanAvailableAfterSourceInvalidation(t)
+				return
+			}
+			if tc.Kind == "chat_tool_action_union_order" {
+				TestDiagnosticChatActionGrammar(t)
+				return
+			}
+			if tc.Kind == "chat_goal_review_thinking_conflict" {
+				TestGoalReviewRecoversFromConflictingTemplateDefaults(t)
+				return
+			}
 			if tc.Kind == "chat_program_autonomous_tool_repair" {
 				TestChatSchemaDiagnosticSelectsActualBlockType(t)
 				return

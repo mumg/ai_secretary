@@ -33,6 +33,8 @@
 
 ## Диагностика и отчёты
 
+- [Аудит API инструментов чата, плагинов и MCP](diagnostics/tool-api-review-2026-12-06.md)
+
 - **Чат и контекст.** [Бизнес-приёмка](diagnostics/chat-business-acceptance-2026-11-15.md), [переполнение контекста](diagnostics/chat-context-overflow.md), [проверка сохранения контекста](diagnostics/context-save-validation-target.md), [таблица технологий](diagnostics/technology-table-chat.md).
 - **LLM и артефакты.** [Конвейер артефактов](diagnostics/llm-artifact-pipeline.md), [семантическое планирование](diagnostics/semantic-orchestration-2026-11-18.md), [сравнение протоколов](diagnostics/llm-protocol-ab.md), [цепочка событий](diagnostics/llm-event-history-chain.md), [паттерны C4](diagnostics/c4llm-secretary-llm-patterns.md).
 - **Плагины и интерфейс.** [Приёмка GitLab](diagnostics/gitlab-acceptance-2026-10-14.md), [повтор запроса draw.io](diagnostics/drawio-llm-replay.md), [предпросмотр страниц draw.io](diagnostics/drawio-preview-page-union.md), [контекстное меню](diagnostics/desktop-context-menu.md).

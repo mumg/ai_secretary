@@ -1,0 +1,9 @@
+{
+  "id": "chat-goal-review-thinking-conflict",
+  "kind": "chat_goal_review_thinking_conflict",
+  "status": "implemented",
+  "initial_condition": "Чат готовит учебную презентацию. Шаблон модели отклоняет уровень medium при выборе навыка и сообщает о поддержке low, high и xhigh. Следующий этап требует проверки цели без рассуждений.",
+  "reported_behavior": "После согласования плана клиент отправляет ChatGoalReview с enable_thinking=false без явного reasoning_effort. Шаблон применяет high и возвращает HTTP 500 из-за конфликта настроек. Повторы с теми же параметрами завершаются одинаково, затем чат ставит запрос на паузу.",
+  "expected_behavior": "Проверка цели использует совместимый с подключением режим. Если модель не поддерживает запрошенный режим, чат объясняет причину и сохраняет план без длительных повторов неизменённого запроса.",
+  "validation": "TestGoalReviewRecoversFromConflictingTemplateDefaults"
+}

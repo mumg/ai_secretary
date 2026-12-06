@@ -5,6 +5,53 @@ import (
 	"testing"
 )
 
+func TestStoppedPlanAvailableAfterSourceInvalidation(t *testing.T) {
+	s := testServer(t)
+	parent := chatContextFixture(t, s, "", "Подготовь учебный документ.", false)
+	policyJob(t, s, func(q *request) {
+		q.chatActivity(parent["id"], "plan", "execution_plan_created", "План", M{"steps": []M{
+			{"id": "draft", "title": "Создать черновик"}, {"id": "check", "title": "Проверить поля"}, {"id": "save", "title": "Сохранить документ"},
+		}})
+		q.chatActivity(parent["id"], "draft", "execution_step_completed", "Черновик готов", M{"step_id": "draft"})
+		q.chatActivity(parent["id"], "check", "execution_step_completed", "Нужна правка", M{"step_id": "check", "success": false})
+		q.exec(`UPDATE chat_requests SET answer='STALE_SOURCE_BODY',user_updates='[{"text":"Оставь две страницы"}]' WHERE id=$1`, parent["id"])
+	})
+	if err := s.stopChat(t.Context(), str(parent, "id")); err != nil {
+		t.Fatal(err)
+	}
+	policySQL(t, s, "UPDATE chat_requests SET context_valid=false WHERE id=$1", parent["id"])
+	current := chatContextFixture(t, s, str(parent, "session_id"), "Продолжи", false)
+	other := chatContextFixture(t, s, "", "Продолжи", false)
+	policyJob(t, s, func(q *request) {
+		history := workflowRecords(q.chatSessionHistory(current))
+		if len(history) != 3 || history[0]["content"] != parent["query"] || history[1]["content"] != "Оставь две страницы" ||
+			!strings.Contains(str(history[2], "content"), "Сохранить документ") || strings.Contains(string(workflowJSON(history)), "STALE_SOURCE_BODY") {
+			t.Fatal("Stopped dialogue lost its goal, correction or remaining work", history)
+		}
+		tasks := q.chatPriorTasks(current)
+		if len(tasks) != 1 || tasks[0]["request_id"] != parent["id"] {
+			t.Fatal("Stopped task missing from routing candidates", tasks)
+		}
+		q.chatRememberTaskSelection(current, M{"continuation_request_id": parent["id"]})
+		agent := M{}
+		if !q.chatRestoreContinuation(current, agent) {
+			t.Fatal("Selected stopped task was not restored")
+		}
+		task := obj(obj(agent, "continuation"), "task_state")
+		steps := workflowRecords(task["plan"])
+		if task["goal"] != parent["query"] || !boolean(task, "source_context_stale") || len(steps) != 3 ||
+			steps[0]["state"] != "done" || steps[1]["state"] != "failed" || steps[2]["state"] != "pending" {
+			t.Fatal("Stopped plan lost step states", task)
+		}
+		if source := q.chatReadMessage(current, M{"request_id": parent["id"], "field": "query"}); source["text"] != parent["query"] {
+			t.Fatal("Cannot read the original user request")
+		}
+		if len(q.chatSessionHistory(other)) != 0 || len(q.chatPriorTasks(other)) != 0 {
+			t.Fatal("Stopped task entered a different conversation")
+		}
+	})
+}
+
 func failedContinuationFixture(t *testing.T) (*Server, M, M) {
 	t.Helper()
 	s := testServer(t)

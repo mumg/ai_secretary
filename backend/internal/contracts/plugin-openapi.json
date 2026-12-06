@@ -3586,6 +3586,59 @@
         "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol. For file_transport=binary the host supplies bounded binary_inputs keyed by explicit file_id arguments. It omits the workflow envelope and destination/project routing. No file browsing or plugin settings are required. Hosted workspace_files processors receive workspace root, per-call input copies, output and cache directories and a scope_directory for related calls instead of inline binary_inputs. Only this installation workspace is writable."
       }
     },
+    "/api/v1/plugins/{plugin}/workflow:component-status": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "workflow_component_status",
+        "summary": "Check whether a claimed operation is still active",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "step_id",
+                  "lease_token"
+                ],
+                "properties": {
+                  "step_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current activity of this plugin and lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "active"
+                  ],
+                  "properties": {
+                    "active": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/plugins/{plugin}/workflow:component-complete": {
       "post": {
         "tags": [

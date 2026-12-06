@@ -86,7 +86,7 @@ func (q *request) chatContinueDraftDisplay(original, current, resource M, catalo
 	 JOIN wf_runs parent ON parent.id=r.parent_id AND parent.parent_id IS NULL AND parent.definition_id='builtin.chat'
 	 JOIN wf_steps s ON s.run_id=r.id AND s.node_id='step-1' AND s.state='COMPLETED'
 	 WHERE c.session_id=$1 AND (c.created_at,c.id)<($2::timestamptz,$3::uuid)
-	   AND c.context_valid AND r.mode='live' AND r.graph#>>'{nodes,1,parameters,resource_id}'=$4
+	   AND (c.context_valid OR c.control_state='CANCELLED') AND r.mode='live' AND r.graph#>>'{nodes,1,parameters,resource_id}'=$4
 	)
 	SELECT p.* FROM previous call JOIN chat_previews p ON p.operation_id=call.id
 	WHERE p.session_id=$1 AND call.tool_id=$5 AND call.parameters=jsonb_build_object('resource_id',$4::text)

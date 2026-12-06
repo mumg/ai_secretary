@@ -1,4 +1,4 @@
-import { createSignedTransport } from './index.mjs';
+import { createSignedTransport, withComponentCancellation } from './index.mjs';
 import { createFileWorkspace } from './workspace.mjs';
 
 // Explicitly opt in only for validation messages safe to show to the caller.
@@ -30,14 +30,18 @@ export async function runToolWorker({ transport, handlers, signal, onError = () 
         else if (step.mode !== 'live') completion = { error: 'External tool cannot execute in simulation', outcome_unknown: false };
         else {
           try {
-            const workspace = step.workspace ? createFileWorkspace(step.workspace) : null;
-            const result = await handler(step.parameters, { operationId: step.operation_id, stepId: step.id, leaseToken: step.lease_token, binaryInputs: step.binary_inputs, workspace, signal });
-            if (!result || typeof result !== 'object' || Array.isArray(result)) throw new TypeError('Tool result must be an object');
-            if (step.file_transport === 'binary') {
-              const {binary_output, preview_output, file_output, ...value} = result;
-              const file = workspace && binary_output ? await workspace.writeOutput(binary_output.bytes || Buffer.from(binary_output.data_base64, 'base64')) : file_output;
-              completion = {result: value, outputs: [0], ...(file ? {file_output:file} : binary_output ? {binary_output} : {}), ...(preview_output ? {preview_output} : {})};
-            } else completion = { output: { ...step.input, context: { ...step.input.context, tool_result: result } }, outputs: [0] };
+            completion = await withComponentCancellation(step, transport, signal, async stepSignal => {
+              const workspace = step.workspace ? createFileWorkspace(step.workspace, stepSignal) : null;
+              const result = await handler(step.parameters, { operationId: step.operation_id, stepId: step.id, leaseToken: step.lease_token, binaryInputs: step.binary_inputs, workspace, signal: stepSignal });
+              stepSignal?.throwIfAborted();
+              if (!result || typeof result !== 'object' || Array.isArray(result)) throw new TypeError('Tool result must be an object');
+              if (step.file_transport === 'binary') {
+                const {binary_output, preview_output, file_output, ...value} = result;
+                const file = workspace && binary_output ? await workspace.writeOutput(binary_output.bytes || Buffer.from(binary_output.data_base64, 'base64')) : file_output;
+                return {result: value, outputs: [0], ...(file ? {file_output:file} : binary_output ? {binary_output} : {}), ...(preview_output ? {preview_output} : {})};
+              }
+              return { output: { ...step.input, context: { ...step.input.context, tool_result: result } }, outputs: [0] };
+            });
           } catch (error) {
             completion = { error: error instanceof ToolInputError ? `Invalid tool input: ${error.message}` : 'Tool execution failed; inspect the provider before repeating an external action', outcome_unknown: error?.outcomeUnknown !== false };
             onError(error);

@@ -186,3 +186,53 @@ func TestLLMErrorCaptureLimitAndRetention(t *testing.T) {
 		t.Fatal("retention did not remove old capture")
 	}
 }
+
+func TestChatRejectedDiagnosticCallRetainsModelExchange(t *testing.T) {
+	s := testServer(t)
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		return M{"action": "call", "tool_id": "core.system.diagnose", "arguments": M{"action": "check"}}
+	})
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Проверь состояние учебной системы"}, 202).(map[string]any))
+	s.processChat(t.Context())
+	pumpToolWorkflow(t, s, 20)
+	policyJob(t, s, func(q *request) {
+		rows := q.rows(`SELECT e.exchange, a.details FROM chat_activity a JOIN llm_error_exchanges e
+ ON e.id=(a.details->>'llm_exchange_id')::bigint
+ WHERE a.request_id=$1 AND a.kind='batch_rejected' AND e.outcome='tool_call_rejected' ORDER BY a.id`, turn["id"])
+		if len(rows) == 0 {
+			t.Fatal("tool rejection missing from execution history or LLM error journal")
+		}
+		x := obj(rows[0], "exchange")
+		d := obj(x, "dispatch")
+		var grammar M
+		wire := obj(obj(obj(x, "request"), "response_format"), "json_schema")
+		if num(x, "http_status") != 200 || !strings.Contains(str(x, "output"), "check") ||
+			json.Unmarshal([]byte(str(d, "wire_schema_json")), &grammar) != nil || len(grammar) == 0 || hash(grammar) != hash(wire["schema"]) {
+			t.Fatal("wire decision, grammar or HTTP status lost")
+		}
+		rejected := workflowRecords(d["rejected_calls"])
+		if d["chat_request_id"] != turn["id"] || len(rejected) != 1 || obj(rejected[0], "arguments")["action"] != "check" ||
+			!strings.Contains(str(rejected[0], "error"), "check_id") || len(obj(rejected[0], "input_schema")) == 0 {
+			t.Fatal("dispatch evidence missing or attributed to a different turn")
+		}
+	})
+}
+
+func TestChatWireVerdictUsesOriginalDiscriminatedUnion(t *testing.T) {
+	grammar := `{"type":"object","allOf":[{"anyOf":[{"properties":{"action":{"const":"list"}},"required":["action"]},{"properties":{"action":{"const":"stop"}},"required":["action","job_id"]}]}]}`
+	for _, tc := range []struct{ schema, output, want string }{
+		{grammar, `{"action":"stop"}`, "wire_schema_violation"},
+		{grammar, `{"action":"list"}`, "wire_schema_valid"},
+		{grammar, `{"action":"stop","job_id":"example"}`, "wire_schema_valid"},
+		{grammar, `prefix {"action":"list"}`, "invalid_json"},
+		{grammar, "", "missing_evidence"},
+		{`{"$ref":"urn:missing"}`, `{}`, "schema_unavailable"},
+	} {
+		if got := chatWireVerdict(tc.schema, tc.output); got != tc.want {
+			t.Errorf("chatWireVerdict(%q, %q) = %q, want %q", tc.schema, tc.output, got, tc.want)
+		}
+	}
+}

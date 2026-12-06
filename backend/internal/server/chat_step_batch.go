@@ -29,6 +29,7 @@ const chatStepPrompt = `Исполнение: если execution_plan ещё н�
 Донасыщение: prepare_skills вызывает известные ядерные функции чтения навыков и файлов; prepare_context читает память и рабочий контекст. Они сохраняют план и текущий шаг. Если шаг невозможно выполнить из-за подтверждённого препятствия, верни answer с completion.status=blocked и конкретной причиной. После проверки последнего шага ядро запрашивает итог по всей цели: answer с achieved по фактам либо новый execution_plan с replan_reason для недостающего.
 Изменяющий инструмент выполняется, только если требуемый им флаг (requires_permission) установлен в контексте чата проверкой понимания поручения по явной просьбе пользователя; иначе вызов отклоняется с названием инструмента и флага. Внутренние действия (рабочая память, предпросмотр, временные файлы) флага не требуют. Для согласования конкретных параметров используй require_review или core.review.
 decision_error означает отказ схемы или проверки решения до исполнения: разбери previous_response вместе с message и исправь указанное нарушение в текущем шаге.
+Если инспектор вернул score, оцени прогресс по версиям одного слайда. При указании repair_guidance об остановке оставь последнюю версию, включи замечания в итог и переходи к запрошенному показу или экспорту.
 Рабочий черновик, сохранённый пользовательский файл и предпросмотр подтверждаются отдельными результатами. Для показа используй инструмент с preview_format из фактического каталога; чтение документа возвращает данные, но не показывает страницы. Инструментам с context_id/context_revision передавай ссылку на сохранённую запись рабочего контекста вместо повторения всего содержимого. files содержит метаданные реально загруженных или созданных файлов; их id подходит для file_id. ID записи памяти нельзя передавать как file_id или использовать для download_url; ссылку бери только из результата инструмента. Шаг показа не может состоять из ответа без вызова инструмента показа.
 input.artifacts — словарь ссылок на результаты завершённых шагов по execution_step_id (step_artifacts): id, revision, path и structure сохранённой записи. Для полного сохранённого ответа используй core.execution.result с run_id из observations. Не придумывай ключи и идентификаторы.
 При продолжении continuation содержит выбранное прежнее поручение: исходную цель, прежний execution_plan с прогрессом и последний отказ. Используй уже восстановленные active_skills и ссылки artifacts. Предыдущий план является контекстом: при просьбе продолжить планируй только оставшуюся работу, без автоматического повтора прежних изменений.
@@ -113,9 +114,23 @@ func chatDraftRevisionSuperseded(args M, observations []M) bool {
 
 // chatStepBatchAccept starts the calls of one batch for the current step.
 // A returned problem means the decision was rejected before any call started.
-func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M, catalog []M, live *chatLiveWriter, key string) string {
+func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M, catalog []M, live *chatLiveWriter, key string, trace *chatBatchTrace) (batchProblem string) {
 	original := obj(env, "original")
 	state := obj(agent, "execution_plan")
+	var rejected []M
+	defer func() {
+		if batchProblem == "" && len(rejected) == 0 {
+			return
+		}
+		step := chatExecutionPlanCurrent(state)
+		details := M{"chat_request_id": original["id"], "batch_key": key, "plan_revision": state["revision"],
+			"planned_step": pick(step, "id", "title", "expected_result", "tool_id"), "submitted_step_id": decision["execution_step_id"],
+			"batch_error": batchProblem, "rejected_calls": rejected}
+		exchangeID := trace.saveRejection(details)
+		q.chatActivity(original["id"], key+":rejection", "batch_rejected", "Отклонены вызовы инструментов", M{
+			"step_id": decision["execution_step_id"], "batch_key": key, "llm_exchange_id": exchangeID,
+			"rejected_call_count": len(rejected), "batch_error": bounded(batchProblem, 1000)})
+	}()
 	if len(state) == 0 {
 		return "Сначала сформируй и прими полный execution_plan через action=plan"
 	}
@@ -208,6 +223,8 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 		frame, problem := q.chatStartTool(actual, env, step, run, seen, key+fmt.Sprint(":", i), current, true)
 		if problem != "" {
 			invalid++
+			rejected = append(rejected, M{"call_number": i + 1, "tool_id": call["tool_id"], "arguments": actual["arguments"],
+				"error": problem, "input_schema": chatCatalogTool(catalog, str(call, "tool_id"))["input_schema"]})
 			agent["last_problem"] = problem
 			observations = append(observations, M{"tool_id": call["tool_id"], "arguments": call["arguments"], "status": "invalid_call", "error": problem, "execution_step_id": decision["execution_step_id"]})
 			continue

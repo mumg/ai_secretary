@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import tls from 'node:tls';
-import { createSignedTransport } from './sdk/index.mjs';
+import { createSignedTransport, fetchWithSignal } from './sdk/index.mjs';
 import { runToolWorker } from './sdk/tools.mjs';
 import { conferenceTools } from './tools.mjs';
 import { MTSChatSocket, selectedChatProjects, syncChats } from './chat.mjs';
@@ -316,7 +316,7 @@ async function main() {
   const sendConversations = createSignedTransport({ ...common, resource: 'conversations' });
   const status = createSignedTransport({ ...common, resource: 'status' });
   const toolHandler = id => async (args, execution) => {
-    const provider = new MTSLink(loadConfig(await readFile(configFile,'utf8')),context);
+    const provider = new MTSLink(loadConfig(await readFile(configFile,'utf8')),context,fetchWithSignal(execution.signal));
     await provider.init();
     return conferenceTools(provider,preciseJSON)[id](args,execution);
   };

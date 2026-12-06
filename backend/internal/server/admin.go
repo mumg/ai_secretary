@@ -344,6 +344,8 @@ func (s *Server) adminRoutes() {
 		delete(nextModel, "max_parallel_requests")
 		delete(previousModel, "thinking_mode")
 		delete(nextModel, "thinking_mode")
+		delete(previousModel, "chat_history_logging")
+		delete(nextModel, "chat_history_logging")
 		if hash(previousModel) != hash(nextModel) || key != "" || boolean(m, "clear_llm_api_key") {
 			q.exec("UPDATE setup_wizard_state SET llm_verified=false,updated_at=now() WHERE id=1")
 		}

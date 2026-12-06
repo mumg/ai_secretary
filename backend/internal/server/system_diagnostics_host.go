@@ -27,9 +27,8 @@ type systemDiagnosticHost struct {
 	applicationLogs *support.LocalHost
 }
 type systemDiagnosticTarget struct {
-	binding        *supportDiagnosticBinding
-	connection     string
-	pluginRevision uint64
+	binding    *supportDiagnosticBinding
+	connection string
 }
 
 var errSystemDiagnostic = errors.New("diagnostic observation unavailable")
@@ -208,7 +207,7 @@ func (h *systemDiagnosticHost) Catalog(ctx context.Context) (selfdiag.Catalog, e
 		for _, binding := range bindings {
 			b := binding
 			f := binding.Public
-			d := selfdiag.Definition{ID: "plugin_check", Version: 1, Name: f.Name, Instructions: f.LLMInstructions, Platform: runtime.GOOS, Placement: c.Placement, Kind: "passive", Dependencies: []string{"database"}, Metrics: metricDefinitions(f.Metrics), Target: f.Slot, SourceSlot: f.SourceSlot, PackageID: f.PackageID, PackageVersion: f.PackageVersion, FunctionID: f.ID, TimeoutSeconds: 60, Cost: "local_read", Supported: true, Available: true, Reason: "available", MaxCalls: 2, Data: systemDiagnosticTarget{binding: &b, pluginRevision: revision}}
+			d := selfdiag.Definition{ID: "plugin_check", StableID: "plugin_" + hash([]string{str(b.Plugin, "id"), f.ID})[:16], Version: 1, Name: f.Name, Instructions: f.LLMInstructions, Platform: runtime.GOOS, Placement: c.Placement, Kind: "passive", Dependencies: []string{"database"}, Metrics: metricDefinitions(f.Metrics), Target: f.Slot, SourceSlot: f.SourceSlot, PackageID: f.PackageID, PackageVersion: f.PackageVersion, FunctionID: f.ID, TimeoutSeconds: 60, Cost: "local_read", Supported: true, Available: true, Reason: "available", MaxCalls: 2, Data: systemDiagnosticTarget{binding: &b}}
 			if binding.Operation == "source_connection" {
 				d.Kind = "probe"
 				d.MaxCalls = 2
@@ -230,7 +229,7 @@ func (h *systemDiagnosticHost) Catalog(ctx context.Context) (selfdiag.Catalog, e
 		signature = append(signature, ids)
 		for i, id := range ids {
 			tool := base["llm_probe"]
-			c.Checks = append(c.Checks, selfdiag.Definition{ID: "llm_probe", Version: 1, Name: "Синтетическая проверка LLM", Instructions: "Fixed synthetic streaming and strict JSON test of this configured model slot. Never switches providers or reads user context. A busy provider is unavailable, not failed.", Platform: runtime.GOOS, Placement: c.Placement, Kind: "probe", Dependencies: []string{"database"}, Metrics: metricDefinitions(tool.Metrics), Target: i + 1, TimeoutSeconds: 60, Cost: "configured_provider_may_charge", SyntheticInput: "Return exactly {support_ok:true}; no user context", Supported: true, Available: true, Reason: "available", MaxCalls: 2, Data: systemDiagnosticTarget{connection: id}})
+			c.Checks = append(c.Checks, selfdiag.Definition{ID: "llm_probe", StableID: "llm_" + hash(id)[:16], Version: 1, Name: "Синтетическая проверка LLM", Instructions: "Fixed synthetic streaming and strict JSON test of this configured model slot. Never switches providers or reads user context. A busy provider is unavailable, not failed.", Platform: runtime.GOOS, Placement: c.Placement, Kind: "probe", Dependencies: []string{"database"}, Metrics: metricDefinitions(tool.Metrics), Target: i + 1, TimeoutSeconds: 60, Cost: "configured_provider_may_charge", SyntheticInput: "Return exactly {support_ok:true}; no user context", Supported: true, Available: true, Reason: "available", MaxCalls: 2, Data: systemDiagnosticTarget{connection: id}})
 		}
 		return nil
 	})
@@ -252,6 +251,14 @@ func (h *systemDiagnosticHost) Check(ctx context.Context, d selfdiag.Definition)
 			o = selfdiag.Observation{Status: "unavailable", Reason: "check_unavailable", CounterAccuracy: "exact"}
 		}
 	}()
+	// The catalog resolves the stable public ID to this exact installation.
+	if target, addressed := d.Data.(systemDiagnosticTarget); addressed {
+		if target.binding != nil {
+			d.ID, d.Target = "plugin_check", target.binding.Public.Slot
+		} else {
+			d.ID = "llm_probe"
+		}
+	}
 	if queries := support.Queries(d.ID); len(queries) > 0 {
 		err := h.read(ctx, func(q *request) error {
 			var raw string
@@ -308,24 +315,21 @@ func (h *systemDiagnosticHost) Check(ctx context.Context, d selfdiag.Definition)
 		if !ok || target.binding == nil {
 			return o
 		}
-		if target.binding.Operation == "source_connection" {
-			var plugin M
-			err := h.read(ctx, func(q *request) error {
-				bindings, revision, _ := q.supportDiagnosticCatalog()
-				if revision != target.pluginRevision {
-					o.Status = "invalid_request"
-					o.Reason = "catalog_revision_changed"
-					return nil
-				}
-				if d.Target > len(bindings) {
-					return errSystemDiagnostic
-				}
-				plugin = q.one("SELECT * FROM plugin_installations WHERE id=$1", target.binding.Plugin["id"])
-				return nil
-			})
-			if err != nil || plugin == nil {
-				return o
+		binding := *target.binding
+		var plugin M
+		err := h.read(ctx, func(q *request) error {
+			plugin = q.one("SELECT * FROM plugin_installations WHERE id=$1 AND package_sha256 IS NOT DISTINCT FROM $2", binding.Plugin["id"], binding.Plugin["package_sha256"])
+			if binding.Operation != "source_connection" {
+				binding.Plugin = plugin
+				value := q.runSupportDiagnostic(binding)
+				result = support.Result{Status: value.Status, Metrics: value.Metrics}
 			}
+			return nil
+		})
+		if err != nil {
+			return o
+		}
+		if binding.Operation == "source_connection" {
 			// Loading the immutable package and running its bounded check handler holds
 			// no database transaction and never calls the mutating status/update route.
 			q := &request{Context: ctx, db: h.server.Pool, server: h.server}
@@ -340,24 +344,6 @@ func (h *systemDiagnosticHost) Check(ctx context.Context, d selfdiag.Definition)
 				result.Metrics["auth_required"] = 1
 			case "unsupported":
 				result.Status = "unsupported"
-			}
-		} else {
-			err := h.read(ctx, func(q *request) error {
-				bindings, revision, _ := q.supportDiagnosticCatalog()
-				if revision != target.pluginRevision {
-					o.Status = "invalid_request"
-					o.Reason = "catalog_revision_changed"
-					return nil
-				}
-				if d.Target > len(bindings) {
-					return errSystemDiagnostic
-				}
-				value := q.runSupportDiagnostic(bindings[d.Target-1])
-				result = support.Result{Status: value.Status, Metrics: value.Metrics}
-				return nil
-			})
-			if err != nil || o.Reason == "catalog_revision_changed" {
-				return o
 			}
 		}
 	case "llm_probe":

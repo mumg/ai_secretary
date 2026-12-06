@@ -27,6 +27,16 @@ func workflowValidateToolParameters(schema, parameters M) bool {
 	for key, value := range parameters {
 		if text, ok := value.(string); ok && strings.HasPrefix(text, "=") {
 			if _, known := properties[key]; !known {
+				// For a closed union the fields are declared on each branch.
+				// Validate the full call against one variant before the runtime
+				// resolves the reference and validates its concrete value.
+				if schema["type"] == "object" && len(schema) == 2 {
+					for _, branch := range workflowRecords(schema["oneOf"]) {
+						if workflowValidateToolParameters(branch, parameters) {
+							return true
+						}
+					}
+				}
 				return false
 			}
 			properties[key] = M{"type": "string", "pattern": "^=(context|original|source|participants|sender|title)(\\.|$)"}

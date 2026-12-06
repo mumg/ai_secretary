@@ -644,8 +644,8 @@
     "id": "create_presentation",
     "name": "Создать черновик презентации",
     "description": "Создаёт черновик из заранее подготовленных слайдов с видимыми блоками, координатами и заметками. Возвращает resource_id черновика.",
-    "instructions": "До первого вызова преобразуй поручение и исходный текст в полный массив slides по заданным правилам оформления. Для каждого слайда заполни blocks всеми видимыми элементами: абзац → text.text, список → bullets.items, таблица → table.rows, изображение или логотип → image.file_id. Для изображения укажи UUID доступного файла. Для каждого блока задай box=[x, y, ширина, высота] в дюймах. В notes отдельно сохрани полный исходный текст, относящийся к слайду. Перед вызовом сверь по заданию число слайдов, видимые тезисы, показатели и графику. Пустой blocks используй только для слайда, который по заданию содержит один заголовок. Результат status=draft и resource_id подтверждает сохранение переданных данных. Следующий шаг — проверить каждый слайд через inspect_presentation_slide с этим resource_id. Результат содержит draft_revision всего черновика.",
-    "version": 7,
+    "instructions": "До первого вызова преобразуй поручение и исходный текст в полный массив slides по заданным правилам оформления. Для каждого слайда заполни blocks всеми видимыми элементами: абзац → text.text, список → bullets.items, таблица → table.rows, изображение или логотип → image.file_id. Для изображения укажи UUID доступного файла. Для каждого блока задай box=[x, y, ширина, высота] в дюймах. В notes отдельно сохрани полный исходный текст, относящийся к слайду. Перед вызовом сверь по заданию число слайдов, видимые тезисы, показатели и графику. Пустой blocks используй только для слайда, который по заданию содержит один заголовок. Результат status=draft и resource_id подтверждает сохранение переданных данных. Результат содержит draft_revision всего черновика.",
+    "version": 8,
     "input_schema": {
       "type": "object",
       "properties": {
@@ -715,7 +715,7 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 10,
-              "description": "Maximum wrapped lines in a slide title; omit for no title line limit. Enforced by inspection, creation and preview."
+              "description": "Maximum wrapped title lines for slide inspection."
             },
             "cover_title_min_font_size": {
               "type": "number",
@@ -1089,8 +1089,8 @@
     "id": "inspect_presentation_slide",
     "name": "Проверить один слайд черновика презентации",
     "description": "Проверяет геометрию одного слайда черновика по resource_id и slide_number. Возвращает ошибки и предупреждения.",
-    "instructions": "Передай resource_id черновика и номер слайда, начиная с 1. ok=true означает, что инспектор не нашёл ошибок геометрии. Отдельно проверь warnings и сверь видимые блоки с заданием. Для правки прочитай слайд через get_presentation_slide, передай его целиком в put_presentation_slide и повтори инспекцию того же номера. Результат содержит draft_revision всего черновика.",
-    "version": 3,
+    "instructions": "Передай resource_id и slide_number. Стремись к score=100. После put_presentation_slide проверь изменённую версию. После трёх правок подряд без улучшения лучшей оценки этого слайда оставь последнюю версию, сообщи score и оставшиеся замечания. Повторное чтение одной slide_revision не является попыткой.",
+    "version": 4,
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1168,6 +1168,16 @@
           "type": "integer",
           "minimum": 1,
           "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Процент выполненных критериев вёрстки слайда."
+        },
+        "slide_revision": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "required": [
@@ -1177,7 +1187,9 @@
         "errors",
         "warnings",
         "layout_constraints",
-        "draft_revision"
+        "draft_revision",
+        "score",
+        "slide_revision"
       ],
       "additionalProperties": false
     },
@@ -1252,9 +1264,9 @@
   {
     "id": "put_presentation_slide",
     "name": "Заменить слайд черновика презентации",
-    "description": "Заменяет один слайд целиком в существующем черновике и сбрасывает результат проверки этого слайда.",
-    "instructions": "Передай тот же resource_id и slide_number, которые использовал в get_presentation_slide, и slide_revision из его результата. При конфликте ревизии снова прочитай слайд и примени правку к актуальной структуре. Объект slide должен содержать все блоки и заметки, включая поля, которых правка не касается. Геометрия блока задаётся в box=[x, y, ширина, высота] в дюймах. При inspection_required=true повтори inspect_presentation_slide для того же слайда. Результат содержит draft_revision всего черновика.",
-    "version": 6,
+    "description": "Заменяет один слайд черновика целиком.",
+    "instructions": "Передай resource_id, slide_number и slide_revision из get_presentation_slide. В slide сохрани все блоки и заметки, включая неизменённые. При конфликте перечитай этот слайд. После замены вызови inspect_presentation_slide для этого номера.",
+    "version": 7,
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1298,9 +1310,7 @@
                         "maxLength": 20000
                       },
                       "font_size": {
-                        "type": "number",
-                        "minimum": 8,
-                        "maximum": 80
+                        "type": "number"
                       },
                       "bold": {
                         "type": "boolean"
@@ -1320,8 +1330,6 @@
                       },
                       "padding": {
                         "type": "number",
-                        "minimum": 0,
-                        "maximum": 1,
                         "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
                       },
                       "box": {
@@ -1356,9 +1364,7 @@
                         "maxItems": 30
                       },
                       "font_size": {
-                        "type": "number",
-                        "minimum": 8,
-                        "maximum": 80
+                        "type": "number"
                       },
                       "fill": {
                         "type": "string",
@@ -1367,8 +1373,6 @@
                       },
                       "padding": {
                         "type": "number",
-                        "minimum": 0,
-                        "maximum": 1,
                         "description": "Внутренний отступ со всех сторон в дюймах, по умолчанию 0. w и h задают внешние границы; текст вписывается в область за вычетом двойного отступа."
                       },
                       "box": {
@@ -1450,9 +1454,7 @@
                         "maxItems": 50
                       },
                       "font_size": {
-                        "type": "number",
-                        "minimum": 8,
-                        "maximum": 40
+                        "type": "number"
                       },
                       "box": {
                         "type": "array",
@@ -1606,13 +1608,13 @@
           "minimum": 1,
           "description": "Порядковый номер слайда, начиная с 1."
         },
-        "inspection_required": {
-          "const": true
-        },
         "draft_revision": {
           "type": "integer",
           "minimum": 1,
           "description": "Ревизия всего черновика. Используй draft_revision из свежего результата по этому черновику."
+        },
+        "inspection_required": {
+          "const": true
         }
       },
       "required": [
@@ -1628,10 +1630,10 @@
   },
   {
     "id": "save_presentation",
-    "name": "Сохранить проверенный черновик в файл PPTX",
-    "description": "Собирает редактируемый файл .pptx из проверенного черновика.",
-    "instructions": "Передай resource_id черновика и filename с расширением .pptx. Перед сохранением сверь слайды с заданием и получи ok=true от inspect_presentation_slide для каждого слайда после его последнего изменения. Результат status=saved содержит id готового файла и download_url. Для проверки собранного файла вызови read_presentation с file_id, равным полю id из этого результата. Для показа макета используй preview_presentation с resource_id. Результат содержит draft_revision всего черновика. Передай актуальную draft_revision. После новой правки используй новую ревизию. Для показа сохранённой презентации используй draft_revision из результата сохранения.",
-    "version": 2,
+    "name": "Сохранить черновик в файл PPTX",
+    "description": "Экспортирует текущую версию черновика в редактируемый файл .pptx.",
+    "instructions": "Передай resource_id, актуальную draft_revision и filename с расширением .pptx. Результат содержит id готового файла и download_url.",
+    "version": 3,
     "input_schema": {
       "type": "object",
       "properties": {

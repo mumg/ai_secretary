@@ -123,7 +123,7 @@ func (c Config) Defaults() Object {
 		"ai_instructions":       "",
 		"server":                Object{"timezone": "Europe/Moscow", "public_url": c.PublicURL, "log_level": Env("LOG_LEVEL", "INFO"), "response_language": "ru"},
 		"calendar":              Object{"country": "RU", "workday_start": "10:00", "workday_end": "17:00", "daily_plan_time": "08:00", "auto_update": true, "weekend_due_policy": "previous_workday", "working_dates": []any{}, "non_working_dates": []any{}},
-		"llm":                   Object{"provider": provider, "base_url": baseURL, "model": model, "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300), "max_parallel_requests": float64(1), "thinking_mode": "auto"},
+		"llm":                   Object{"provider": provider, "base_url": baseURL, "model": model, "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300), "max_parallel_requests": float64(1), "thinking_mode": "auto", "chat_history_logging": false},
 		"embedding":             EmbeddingDefaults(),
 		"worker":                Object{"poll_interval_seconds": float64(60), "batch_size": float64(10), "ranking_interval_seconds": float64(900), "processing_paused": false},
 		"notifications":         Object{"due_soon_minutes": float64(60), "overdue_repeat_hour": float64(10), "mode": "immediate", "quiet_hours_enabled": false, "quiet_start": "22:00", "quiet_end": "08:00", "daily_summary": true},
@@ -316,6 +316,11 @@ func Validate(p Object) error {
 		}
 	}
 	llm := Section(p, "llm")
+	if value, exists := llm["chat_history_logging"]; exists {
+		if _, ok := value.(bool); !ok {
+			return errors.New("invalid LLM chat history logging setting")
+		}
+	}
 	if mode, exists := llm["thinking_mode"]; exists && mode != "auto" && mode != "on" && mode != "off" {
 		return errors.New("invalid LLM thinking mode")
 	}

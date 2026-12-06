@@ -9,6 +9,7 @@ import (
 // claim requires reconciliation; it can never silently create a second meeting.
 func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 	var step, run M
+	var chatID string
 	token := newID()
 	worked, err := s.job(ctx, func(q *request) bool {
 		for _, stale := range q.wfRows(`SELECT s.id,s.run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ` + workflowQueuePredicate(ctx, "r") + ` AND s.state='WAITING_TOOL' AND s.operation->>'kind'='calendar_create' AND s.operation->>'status'='SENDING' AND s.lease_until<now() FOR UPDATE OF r,s SKIP LOCKED`) {
@@ -21,6 +22,7 @@ func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 		}
 		step = rows[0]
 		run = q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, step["run_id"])
+		chatID = q.workflowChatRequestID(run)
 		if !q.workflowActionFresh(run) {
 			q.wfExec(`UPDATE wf_steps SET state='FAILED',error='Условия действия изменились' WHERE id=$1`, step["id"])
 			q.workflowRunState(run)
@@ -40,7 +42,9 @@ func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 	attempted := false
 	result := M{}
 	var usedArgs M
-	_, err = s.job(ctx, func(q *request) bool {
+	executionCtx, stop := s.chatCancellationContext(ctx, chatID)
+	defer stop()
+	_, err = s.job(executionCtx, func(q *request) bool {
 		// A claimed operation is already in flight; pause only blocks new claims.
 		current := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE `+workflowQueuePredicate(ctx, "r")+` AND s.id=$1 AND s.lease_token=$2 AND s.state='WAITING_TOOL' AND r.state NOT IN ('CANCELLED','REJECTED')`, step["id"], token)
 		if len(current) == 0 {

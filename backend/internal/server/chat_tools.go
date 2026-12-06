@@ -42,7 +42,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	current := q.get("chat_requests", str(original, "id"))
 	original["attachments"] = q.chatFileContext(current)
 	original["user_updates"] = current["user_updates"]
-	catalog := slices.DeleteFunc(q.buildToolCatalog(true), func(tool M) bool { return tool["id"] == "core.workflow.save" })
+	catalog := q.buildToolCatalog(true)
 	resources := q.chatPriorToolResources(current)
 	for _, resource := range resources {
 		if toolID := chatDraftPreviewTool(catalog, str(resource, "tool_id"), str(resource, "export_tool_id")); toolID != "" {
@@ -123,6 +123,17 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	wait := func() (string, []int) {
 		if decided && len(obj(agent, "discovery_batch")) == 0 && q.one(`SELECT control_state FROM chat_requests WHERE id=$1`, original["id"])["control_state"] != "PAUSED" {
 			q.chatAgentProgress(original["id"], step["id"], agent, progressed, live)
+		}
+		if decided {
+			if h := q.historyFor(original["id"]); h != nil {
+				observations := workflowRecords(agent["observations"])
+				data := pick(agent, "last_action", "turn", "stalled_turns", "last_problem", "decision_error", "execution_plan", "progress_warning")
+				data["progressed"] = progressed
+				if len(observations) > 0 {
+					data["latest_observation"] = observations[len(observations)-1]
+				}
+				h.event("agent.step", data)
+			}
 		}
 		state, delay := "WAITING_CHILDREN", 30
 		if decided && len(workflowRecords(agent["children"])) == 0 {
@@ -499,9 +510,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		prompt += "\nПолучены новые ответы, данные через чат или замечания проверки понимания (replan_request.reason). Сначала верни action=plan с пересмотренным планом. Учитывай user_review_answers и выполненные действия; прежний батч не продолжается."
 	}
 	var decision M
+	var batchTrace chatBatchTrace
 	{
 		var decisionErr error
-		decision, decisionErr = q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: schema, Prompt: prompt, Reasoning: true, Input: decisionInput, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+		decision, decisionErr = q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: schema, batchTrace: &batchTrace, Prompt: prompt, Reasoning: true, Input: decisionInput, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 			if progress := chatPublicDecisionProgress(text); progress != "" && progress != lastPublicProgress {
 				lastPublicProgress = progress
 				savePublicProgress(progress)
@@ -521,6 +533,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			return wait()
 		}
 	}
+	q.historyEvent(original["id"], "agent.decision", M{"phase": pipeline, "turn": turn, "decision": decision})
 	if decision["action"] == "prepare_context" || decision["action"] == "prepare_skills" {
 		if decision["action"] == "prepare_context" {
 			q.chatPrepareContext(decision, agent, original)
@@ -602,7 +615,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			savePublicProgress(summary)
 			live.publish(chatUpdate{Stage: "decision", Message: summary})
 		}
-		problem := q.chatStepBatchAccept(decision, env, step, run, agent, current, catalog, live, key)
+		problem := q.chatStepBatchAccept(decision, env, step, run, agent, current, catalog, live, key, &batchTrace)
 		if problem != "" {
 			q.chatRecordRejectedDecision(decision, agent, original, problem)
 			agent["decision_attempts"] = num(agent, "decision_attempts") + 1
@@ -762,9 +775,6 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 	if id == "" {
 		return nil, "Вызови опубликованную функцию и передай обязательные аргументы по её схеме."
 	}
-	if id == "core.workflow.save" {
-		return nil, "Процессы настраиваются в разделе «Процессы»."
-	}
 	original := obj(env, "original")
 	agent := obj(obj(env, "context"), "session_turn")
 	if len(agent) == 0 {
@@ -859,6 +869,11 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 			if !toolEmailGrounded(email, original, observations) {
 				return nil, "Сначала найдите адресата или получите адрес от пользователя"
 			}
+		}
+	}
+	if obj(obj(obj(tool, "output_schema"), "properties"), "inspection_required")["const"] == true && num(args, "slide_revision") > 0 {
+		if problem := q.chatSlideRepairAdvice(str(run, "object_id"), id, args); problem != "" {
+			return nil, problem
 		}
 	}
 	if problem := chatToolRepeatProblem(id, args, catalog, observations); problem != "" {
@@ -1007,6 +1022,61 @@ func toolEmailGrounded(email string, original M, observations []M) bool {
 		}
 	}
 	return false
+}
+
+// Consult durable receipts, including delegated calls and earlier plan revisions.
+func (q *request) chatSlideRepairAdvice(requestID, id string, args M) string {
+	rows := q.wfRows(`SELECT output#>'{context,tool_result,score}' AS score,
+			output#>'{context,tool_result,slide_revision}' AS inspected_revision,
+			graph#>'{nodes,1,parameters,slide_revision}' AS base_revision,
+			output#>'{context,tool_result,ok}' AS inspected
+			FROM wf_runs WHERE object_type='chat' AND object_id=$1 AND parent_id IS NOT NULL AND state='COMPLETED'
+			  AND graph#>>'{nodes,1,parameters,resource_id}'=$2 AND graph#>>'{nodes,1,parameters,slide_number}'=$3
+			  AND split_part(graph#>>'{nodes,1,type}',':',1)=$4
+			  AND (output#>>'{context,tool_result,inspection_required}'='true' OR output#>'{context,tool_result,ok}' IS NOT NULL)
+			ORDER BY created_at,id`, requestID, args["resource_id"], fmt.Sprint(args["slide_number"]), strings.SplitN(id, ":", 2)[0])
+	return chatSlideRepairProblem(rows)
+}
+
+// A reread of the same slide revision is not another repair attempt.
+func chatSlideRepairProblem(receipts []M) string {
+	best, last := -1.0, 0.0
+	var editedRevision, inspectedRevision float64
+	stalled := 0
+	for _, row := range receipts {
+		if base := num(row, "base_revision"); base > 0 {
+			editedRevision = max(editedRevision, base+1)
+			continue
+		}
+		revision := num(row, "inspected_revision")
+		if _, ok := row["inspected"].(bool); !ok {
+			continue
+		}
+		if revision == 0 { // Older inspectors did not return a slide revision or score.
+			inspectedRevision = editedRevision
+			continue
+		}
+		if revision <= inspectedRevision {
+			continue
+		}
+		inspectedRevision = revision
+		if row["score"] == nil {
+			continue
+		}
+		last = num(row, "score")
+		if last > best {
+			best, stalled = last, 0
+		} else {
+			stalled++
+		}
+	}
+	if editedRevision > inspectedRevision {
+		return "Слайд записан. Перед следующей правкой проверь его текущую версию инструментом инспекции."
+	}
+	if stalled >= 3 {
+		return fmt.Sprintf("Автоправки этого слайда остановлены: три версии подряд без роста score. Последняя оценка %g%%, лучшая %g%%. Сохрани последнюю версию, выполни запрошенный экспорт или показ и сообщи оставшиеся замечания.", last, best)
+	}
+	return ""
 }
 
 // Scan newest first: a successful edit makes earlier reads of that resource stale.

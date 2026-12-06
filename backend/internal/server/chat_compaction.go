@@ -456,6 +456,7 @@ func (q *request) chatPrepareCompaction(call AnalysisRequest, cfg M) AnalysisReq
 // chatCompactSession prepares the checkpoint for the next turn right after a
 // turn completes, outside the interactive critical path.
 func (q *request) chatCompactSession(latest M) bool {
+	q.historyOwner = str(latest, "id")
 	cfg := q.llmRoute("chat_tools")
 	budget := q.chatCompactionWindow(cfg)
 	language := q.responseLanguage()

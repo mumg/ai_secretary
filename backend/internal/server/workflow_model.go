@@ -129,7 +129,7 @@ func workflowComponent(id, label string, outputs ...string) M {
 	if id == "core.create_task" || id == "core.create_assignment" {
 		component["tool"], component["side_effects"], component["idempotent"] = true, true, false
 		component["output_schema"] = M{"type": "object"}
-		component["llm_instructions"] = "Создаёт задачу или поручение по явному запросу пользователя. Используй фактический контекст объекта и подтверждённые адреса. Результат — созданная запись. Не считай создание поручения отправкой сообщения исполнителю: для связи нужен отдельный инструмент. При необходимости согласования задай require_review."
+		component["llm_instructions"] = "Создаёт задачу или поручение по явному запросу пользователя. Используй фактический контекст объекта и подтверждённые адреса. Результат — созданная запись. Не считай создание поручения отправкой сообщения исполнителю: для связи нужен отдельный инструмент. Для согласования используй core.review."
 	}
 	if id == "core.review" {
 		component["tool"] = true

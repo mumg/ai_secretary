@@ -15,11 +15,75 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 const llmErrorResponseLimit = 16 << 20
 
+// Scoped to one model decision, including its provider retries. Only persist
+// a successful HTTP exchange if its batch later fails the execution contract.
+type chatBatchTrace struct {
+	capture    *llmErrorCapture
+	output     string
+	wireSchema json.RawMessage
+}
+
+func (t *chatBatchTrace) saveRejection(details M) any {
+	if t == nil || t.capture == nil {
+		return nil
+	}
+	c := t.capture
+	// JSONB reorders object properties. The order in the generation grammar
+	// matters to some providers, so retain its serialized form as well.
+	details["wire_schema_json"] = string(t.wireSchema)
+	details["wire_verdict"] = chatWireVerdict(string(t.wireSchema), t.output)
+	c.dispatch = details
+	c.history.event("tool.rejected", details)
+	c.save("tool_call_rejected", "Исполнитель отклонил вызов инструмента", t.output)
+	if !c.saved {
+		return nil
+	}
+	return c.savedID
+}
+
+// Evaluate the actual provider text against the transport grammar, before
+// unwrapping, resolving references or applying tool defaults. This is purely
+// diagnostic: it never changes the decision or submits another inference.
+func chatWireVerdict(rawSchema, output string) string {
+	if rawSchema == "" || output == "" {
+		return "missing_evidence"
+	}
+	definition, err := jsonschema.UnmarshalJSON(strings.NewReader(rawSchema))
+	if err != nil {
+		return "schema_unavailable"
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.UseLoader(jsonschema.SchemeURLLoader{})
+	const uri = "urn:ai-secretary:recorded-response"
+	if err := compiler.AddResource(uri, definition); err != nil {
+		return "schema_unavailable"
+	}
+	schema, err := compiler.Compile(uri)
+	if err != nil {
+		return "schema_unavailable"
+	}
+	answer, err := jsonschema.UnmarshalJSON(strings.NewReader(output))
+	if err != nil {
+		return "invalid_json"
+	}
+	if schema.Validate(answer) != nil {
+		return "wire_schema_violation"
+	}
+	return "wire_schema_valid"
+}
+
 type llmErrorCapture struct {
+	history            *chatHistory
+	historyPending     []byte
+	historyOffset      int
+	savedID            int64
+	dispatch           M
 	server             *Server
 	call               AnalysisRequest
 	cfg                M
@@ -37,6 +101,8 @@ type llmErrorCapture struct {
 }
 
 func (c *llmErrorCapture) start(attempt int) {
+	c.finishHistoryAttempt()
+	c.historyOffset = 0
 	c.attempt, c.status, c.saved, c.sent = attempt, 0, false, false
 	c.body.Reset()
 	c.bytes, c.length, c.eof = 0, -1, false
@@ -46,6 +112,10 @@ func (c *llmErrorCapture) start(attempt int) {
 }
 
 func (c *llmErrorCapture) write(data []byte) {
+	if c.history != nil {
+		c.historyPending = append(c.historyPending, data...)
+		c.historyResponse(false)
+	}
 	if c.digest == nil {
 		c.digest = sha256.New()
 	}
@@ -79,7 +149,11 @@ func (b *llmErrorBody) Close() error {
 // them. Keep a faulty HTTP endpoint from delaying retry/error reporting.
 func (c *llmErrorCapture) readHTTPError(response *http.Response, cancel context.CancelFunc) {
 	timer := time.AfterFunc(2*time.Second, cancel)
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, llmErrorResponseLimit+1))
+	var body io.Reader = response.Body
+	if c.history == nil {
+		body = io.LimitReader(body, llmErrorResponseLimit+1)
+	}
+	_, _ = io.Copy(io.Discard, body)
 	timer.Stop()
 	_ = response.Body.Close()
 }
@@ -142,6 +216,15 @@ func (c *llmErrorCapture) save(outcome, message, output string) {
 		"provider": c.cfg["provider"], "connection_id": telemetryConnectionID(c.cfg),
 		"schema": c.call.Schema, "app_version": c.server.Version,
 		"retry_kind": string(c.call.Retry.Kind), "retry_id": c.call.Retry.ID}
+	if c.dispatch != nil {
+		var dispatch any
+		encoded, err := json.Marshal(c.dispatch)
+		if err != nil || json.Unmarshal(encoded, &dispatch) != nil {
+			slog.Warn("Tool rejection could not be encoded")
+			return
+		}
+		data["dispatch"] = c.scrubValue(dispatch)
+	}
 	if c.digest != nil {
 		data["response_sha256"] = hex.EncodeToString(c.digest.Sum(nil))
 	}
@@ -159,8 +242,8 @@ func (c *llmErrorCapture) save(outcome, message, output string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, err = c.server.Pool.Exec(ctx, `INSERT INTO llm_error_exchanges(request_id,request_type,model,outcome,exchange) VALUES($1,$2,$3,$4,$5)`,
-		recent, string(c.call.Purpose), str(c.cfg, "model"), outcome, payload)
+	err = c.server.Pool.QueryRow(ctx, `INSERT INTO llm_error_exchanges(request_id,request_type,model,outcome,exchange) VALUES($1,$2,$3,$4,$5) RETURNING id`,
+		recent, string(c.call.Purpose), str(c.cfg, "model"), outcome, payload).Scan(&c.savedID)
 	if err != nil {
 		slog.Warn("LLM error exchange could not be saved")
 		return
@@ -192,6 +275,14 @@ func (s *Server) llmErrorRoutes() {
 			fail(422, "Invalid LLM error ID")
 		}
 		q.w.Header().Set("Cache-Control", "no-store")
-		return q.one("SELECT * FROM llm_error_exchanges WHERE id=$1", id)
+		record := q.one("SELECT * FROM llm_error_exchanges WHERE id=$1", id)
+		exchange := obj(record, "exchange")
+		dispatch := obj(exchange, "dispatch")
+		if record["outcome"] == "tool_call_rejected" && len(dispatch) > 0 && dispatch["wire_verdict"] == nil {
+			dispatch["wire_verdict"] = chatWireVerdict(str(dispatch, "wire_schema_json"), str(exchange, "output"))
+			exchange["dispatch"] = dispatch
+			record["exchange"] = exchange
+		}
+		return record
 	})
 }

@@ -99,3 +99,21 @@ func TestLocalModelToolsRequireDiagnosticAuthority(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkflowReferencesInToolVariants(t *testing.T) {
+	schema := memorySaveSchema()
+	for _, tc := range []struct {
+		args M
+		want bool
+	}{
+		{M{"title": "Synthetic", "source_run_id": "=context.run_id", "records": "table_rows"}, true},
+		{M{"title": "Synthetic", "content": "=original.note"}, true},
+		{M{"title": "Synthetic", "content": "=original.note", "records": "table_rows"}, false},
+		{M{"title": "Synthetic", "content": "=original.note", "source_run_id": "=context.run_id"}, false},
+		{M{"title": "Synthetic", "unknown": "=original.note"}, false},
+	} {
+		if got := workflowValidateToolParameters(schema, tc.args); got != tc.want {
+			t.Errorf("workflow arguments %v: got %t, want %t", tc.args, got, tc.want)
+		}
+	}
+}

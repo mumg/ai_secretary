@@ -41,8 +41,9 @@ func (s *Server) workflowPluginRoutes() {
 		}
 		token := newID()
 		q.wfExec(`UPDATE wf_steps SET lease_token=$2,lease_until=now()+interval '10 minutes' WHERE id=$1`, step["id"], token)
+		watchCancel := q.workflowChatRequestID(run) != ""
 		if pluginBinary(p) {
-			claimed := M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": pluginBinaryParameters(obj(obj(step, "operation"), "parameters")), "mode": run["mode"], "operation_id": step["id"], "file_transport": "binary"}
+			claimed := M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": pluginBinaryParameters(obj(obj(step, "operation"), "parameters")), "mode": run["mode"], "watch_cancel": watchCancel, "operation_id": step["id"], "file_transport": "binary"}
 			if boolean(obj(p, "package_manifest"), "workspace_files") {
 				claimed["workspace"] = workspace
 			} else {
@@ -50,7 +51,24 @@ func (s *Server) workflowPluginRoutes() {
 			}
 			return M{"step": claimed}
 		}
-		return M{"step": M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": obj(step, "operation")["parameters"], "input": step["input"], "mode": run["mode"], "operation_id": step["id"]}}
+		return M{"step": M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": obj(step, "operation")["parameters"], "input": step["input"], "mode": run["mode"], "watch_cancel": watchCancel, "operation_id": step["id"]}}
+	})
+	s.route("POST /api/v1/plugins/{plugin}/workflow:component-status", true, func(q *request) any {
+		p, b := q.workflowBody(pluginWorkflowExecute)
+		if !validUUID(str(b, "step_id")) || !validUUID(str(b, "lease_token")) {
+			fail(422, "Invalid step lease")
+		}
+		rows := q.wfRows(`SELECT r.mode,r.object_type,r.object_id,r.parent_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id
+			WHERE s.id=$1 AND s.lease_token=$2 AND s.lease_until>now()
+			AND s.operation->>'plugin_id'=$3 AND s.operation->>'digest'=$4
+			AND s.state='WAITING_PLUGIN' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED')`,
+			b["step_id"], b["lease_token"], p["id"], p["package_sha256"])
+		if len(rows) == 0 {
+			return M{"active": false}
+		}
+		chatID := q.workflowChatRequestID(rows[0])
+		active := chatID == "" || len(q.rows(`SELECT id FROM chat_requests WHERE id::text=$1 AND control_state='CANCELLED'`, chatID)) == 0
+		return M{"active": active}
 	})
 	s.route("POST /api/v1/plugins/{plugin}/workflow:component-complete", true, func(q *request) any {
 		p, b := q.workflowBody(pluginWorkflowExecute)
@@ -78,6 +96,14 @@ func (s *Server) workflowPluginRoutes() {
 			return M{"accepted": true}
 		}
 		cancelled := run["state"] == "CANCELLED" || run["state"] == "REJECTED"
+		// Stop commits its marker before acquiring the workflow locks. Fence late
+		// completions in this interval too, preserving receipts for remote effects.
+		if chatID := q.workflowChatRequestID(run); !cancelled && chatID != "" {
+			cancelled = len(q.rows(`SELECT id FROM chat_requests WHERE id::text=$1 AND control_state='CANCELLED'`, chatID)) != 0
+		}
+		if cancelled && !boolean(operation, "side_effects") {
+			fail(409, "Component is no longer awaited")
+		}
 		lateEffect := boolean(operation, "side_effects") && (step["state"] == "WAITING_EFFECT" || step["state"] == "WAITING_PLUGIN" || cancelled)
 		if step["state"] != "WAITING_PLUGIN" && !lateEffect {
 			fail(409, "Component is no longer awaited")

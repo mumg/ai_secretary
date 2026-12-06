@@ -36,9 +36,24 @@
 	        try {
 	          const record=await get("/api/v1/system/llm-errors/"+encodeURIComponent(item.id));
 	          const x=record.exchange;
-	          for (const [heading,value] of [[x.request_sent ? "Отправленный запрос" : "Запрос не отправлен",JSON.stringify(x.request,null,2)],
+	          const sections = [];
+	          if (x.dispatch) {
+	            const {wire_schema_json, wire_verdict, ...validation} = x.dispatch;
+	            const verdicts = {
+	              wire_schema_violation: "Ответ провайдера нарушил отправленную JSON-схему ещё до обработки вызовов сервером.",
+	              invalid_json: "Текст ответа провайдера не является корректным JSON.",
+	              wire_schema_valid: "Ответ прошёл проверку отправленной JSON-схемы. Причина отказа исполнителя указана ниже.",
+	              schema_unavailable: "Сохранённую схему не удалось проверить локально.",
+	              missing_evidence: "Для проверки требуются исходный текст ответа и отправленная схема."
+	            };
+	            if (verdicts[wire_verdict]) sections.push(["Где обнаружена ошибка", verdicts[wire_verdict]]);
+	            sections.push(["Проверка вызовов до запуска", JSON.stringify(validation,null,2)]);
+	            if (wire_schema_json) sections.push(["Схема ответа в порядке передачи модели", wire_schema_json]);
+	          }
+	          sections.push([x.request_sent ? "Отправленный запрос" : "Запрос не отправлен",JSON.stringify(x.request,null,2)],
 	            ["Полученный ответ",x.response || "Ответ не получен"],
-	            ["Текст генерации",x.output || ""]]) {
+	            ["Текст генерации",x.output || ""]);
+	          for (const [heading,value] of sections) {
 	            const h=document.createElement("h3");h.textContent=heading;
 	            const pre=document.createElement("pre");pre.textContent=value;
 	            article.append(h,pre);

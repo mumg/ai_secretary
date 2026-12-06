@@ -353,6 +353,7 @@ function populateSettings(data) {
   renderSignature(s.mail_signature?.text || "");
   setValue("autoConfidence", s.llm.auto_create_confidence);
   setValue("completionConfidence", s.llm.possible_completion_confidence);
+  $("llmChatHistoryLogging").checked = s.llm.chat_history_logging === true;
   setValue("llmThinkingMode", s.llm.thinking_mode ?? "auto");
 
   setValue("batchSize", s.worker.batch_size);
@@ -421,6 +422,8 @@ async function saveSettings(event) {
       const value=Number($(id).value);
       if ($(id).value!=="" && value!==settingsState.llm[key]) analysisSettings[key]=value;
     }
+    const chatHistoryLogging = $("llmChatHistoryLogging").checked;
+    if (chatHistoryLogging !== (settingsState.llm.chat_history_logging === true)) analysisSettings.chat_history_logging = chatHistoryLogging;
     const thinkingMode = $("llmThinkingMode").value;
     if (thinkingMode !== (settingsState.llm.thinking_mode ?? "auto")) analysisSettings.thinking_mode = thinkingMode;
     if (Object.keys(analysisSettings).length) s.llm = analysisSettings;

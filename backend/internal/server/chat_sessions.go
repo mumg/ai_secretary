@@ -51,12 +51,26 @@ func (q *request) deleteChatSession(id string) {
 
 func (q *request) chatSessionHistory(request M) []any {
 	history := []any{}
-	rows := q.rows(`SELECT id,query,answer,attachments FROM chat_requests WHERE session_id=$1 AND status='COMPLETED'
-  AND context_valid AND (created_at,id)<($2::timestamptz,$3::uuid)
+	rows := q.rows(`SELECT id,query,answer,attachments,control_state,user_updates FROM chat_requests WHERE session_id=$1
+  AND ((status='COMPLETED' AND context_valid) OR (status='FAILED' AND control_state='CANCELLED'))
+  AND (created_at,id)<($2::timestamptz,$3::uuid)
   ORDER BY created_at DESC,id DESC LIMIT 10`, request["session_id"], request["created_at"], request["id"])
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := rows[i]
 		history = append(history, map[string]any{"role": "user", "request_id": row["id"], "source": chatMessageSource(row, "query"), "content": str(row, "query") + chatAttachmentHistory(row)})
+		if row["control_state"] == "CANCELLED" {
+			for _, update := range workflowRecords(row["user_updates"]) {
+				if text := str(update, "text"); text != "" {
+					history = append(history, M{"role": "user", "request_id": row["id"], "content": text})
+				}
+			}
+			text := "Пользователь остановил выполнение поручения."
+			if plan := q.chatRequestPlanProgress(row["id"], "CANCELLED"); plan != nil {
+				text += " Состояние шагов на момент остановки: " + string(workflowJSON(plan["steps"]))
+			}
+			history = append(history, M{"role": "assistant", "request_id": row["id"], "content": text})
+			continue
+		}
 		if answer := stripSemanticSearchWarning(str(row, "answer")); answer != "" {
 			history = append(history, map[string]any{"role": "assistant", "request_id": row["id"], "source": chatMessageSource(row, "answer"), "content": answer})
 		}
@@ -82,7 +96,7 @@ func (q *request) chatPriorToolResources(request M) []M {
 	 JOIN wf_runs p ON p.id=r.parent_id AND p.definition_id='builtin.chat' AND p.parent_id IS NULL
 	 JOIN wf_steps s ON s.run_id=r.id AND s.node_id='step-1' AND s.state='COMPLETED'
 	 WHERE c.session_id=$1 AND (c.created_at,c.id)<($2::timestamptz,$3::uuid)
-	   AND r.mode='live' AND c.context_valid
+	   AND r.mode='live' AND (c.context_valid OR c.control_state='CANCELLED')
 	   AND jsonb_typeof(s.output#>'{context,tool_result,resource_id}')='string'
 	), drafts AS (
 	 SELECT DISTINCT ON (resource_id) * FROM receipts
