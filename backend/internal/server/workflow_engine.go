@@ -314,6 +314,7 @@ func (q *request) workflowRunState(run M) {
 }
 func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 	var step, run M
+	var chatID string
 	var token string
 	worked, err := s.job(ctx, func(q *request) bool {
 		paused := q.processingPaused()
@@ -335,6 +336,7 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 		}
 		step = rows[0]
 		run = q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, step["run_id"])
+		chatID = q.workflowChatRequestID(run)
 		token = newID()
 		q.wfExec(`UPDATE wf_steps SET state='RUNNING',lease_token=$2,lease_until=now()+$3::int*interval '1 second',attempts=attempts+1,updated_at=now() WHERE id=$1`, step["id"], token, int(workflowStepClaimLease/time.Second))
 		q.wfHistory(run["id"], step["id"], str(step, "node_id"), "running", M{"attempt": num(step, "attempts") + 1})
@@ -346,15 +348,12 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 		}
 		return false
 	}
-	executionCtx := ctx
-	if run["object_type"] == "chat" && run["mode"] == "live" {
-		var stop context.CancelFunc
-		executionCtx, stop = s.chatCancellationContext(ctx, str(run, "object_id"))
-		defer stop()
-	}
+	executionCtx, stop := s.chatCancellationContext(ctx, chatID)
+	defer stop()
 	_, err = s.job(executionCtx, func(q *request) bool {
 		q.workflowRoot = str(run, "root_schema")
 		q.workflowRun = run
+		q.historyOwner, q.historyStepID = chatID, str(step, "id")
 		locked := q.wfOne(`SELECT * FROM wf_runs WHERE id=$1 FOR UPDATE`, run["id"])
 		current := q.wfOne(`SELECT * FROM wf_steps WHERE id=$1 AND lease_token=$2 AND state='RUNNING' FOR UPDATE`, step["id"], token)
 		if locked["state"] == "CANCELLED" || locked["state"] == "REJECTED" {
@@ -400,7 +399,7 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 			terminal = lf.terminal
 		}
 		_, markErr := s.job(context.WithoutCancel(ctx), func(q *request) bool {
-			if run["object_type"] == "chat" && run["mode"] == "live" && len(q.rows(`SELECT id FROM chat_requests WHERE id=$1 AND control_state='CANCELLED'`, run["object_id"])) > 0 {
+			if chatID != "" && len(q.rows(`SELECT id FROM chat_requests WHERE id::text=$1 AND control_state='CANCELLED'`, chatID)) > 0 {
 				q.workflowCancel(run, true)
 				return false
 			}

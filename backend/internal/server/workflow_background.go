@@ -150,6 +150,7 @@ func (q *request) workflowDomainFailure(run M, state, detail string, attempt flo
 			return
 		}
 		q.exec(`UPDATE chat_requests SET status=CASE WHEN $3='FAILED' THEN 'FAILED' ELSE 'PENDING' END,error=$2,next_attempt_at=CASE WHEN $3='FAILED' THEN NULL ELSE now()+interval '10 seconds' END,updated_at=now() WHERE id=$1 AND control_state<>'CANCELLED'`, run["object_id"], detail, state)
+		q.historyEvent(run["object_id"], "workflow.failure", M{"run_id": run["id"], "state": state, "error": detail, "attempt": attempt})
 		live := &chatLiveWriter{server: q.server, ctx: q.Context, id: run["object_id"]}
 		stage, message := "retrying", "Повторю запрос после ошибки модели"
 		if state == "FAILED" {

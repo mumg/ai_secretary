@@ -254,7 +254,7 @@ func chatCompactObservationArguments(view, row M, index, total int) {
 // compaction. Losing a committed revision makes an old source look current.
 func chatResultControlFacts(result M) M {
 	control := M{}
-	for _, key := range []string{"id", "revision", "ok", "status", "state", "total_errors", "total_warnings", "slides_count", "total", "offset", "next_offset", "has_more"} {
+	for _, key := range []string{"id", "revision", "resource_id", "slide_number", "slide_revision", "draft_revision", "score", "inspection_required", "ok", "status", "state", "total_errors", "total_warnings", "slides_count", "total", "offset", "next_offset", "has_more"} {
 		switch value := result[key].(type) {
 		case string:
 			control[key] = bounded(value, 160)

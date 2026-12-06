@@ -121,7 +121,7 @@ func (w *llmChatTools) messages(input M, system string, final bool) ([]M, error)
 		}
 		function := M{"name": name, "arguments": arguments}
 		request := M{"type": "function", "function": function}
-		output := pick(observation, "status", "run_id", "result", "error", "errors", "artifact", "saved_state", "arguments_omitted", "execution", "timezone", "calendar_dates")
+		output := pick(observation, "status", "run_id", "result", "error", "errors", "repair_guidance", "artifact", "saved_state", "arguments_omitted", "execution", "timezone", "calendar_dates")
 		output["is_error"] = str(observation, "status") != "COMPLETED"
 		if observation["tool_id"] == "core.tools.search" {
 			result := workflowClone(obj(observation, "result"))

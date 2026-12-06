@@ -107,7 +107,7 @@ export async function createDraft(args, execution, read) {
  await captureAssets(directory, args, read);
  return updateDraft(directory, current => {
   if (current) return {result:receipt(current)};
-  const draft = {spec:args, inspections:args.slides.map(() => null), slide_revisions:args.slides.map(() => 1), replacements:{}};
+  const draft = {spec:args, slide_revisions:args.slides.map(() => 1), replacements:{}};
   return {draft, result:receipt(draft)};
  });
 }
@@ -163,7 +163,6 @@ export async function replaceSlide(args, execution, read) {
    throw new ToolInputError('/slide/id: такой идентификатор уже есть у другого слайда');
   current.spec.slides[index] = args.slide;
   current.slide_revisions[index]++;
-  current.inspections[index] = null;
   const revision = draftRevision(current);
   current.replacements[execution.stepId] = {draft_revision:revision};
   return {draft:current, result:receipt(revision)};
@@ -176,7 +175,7 @@ export async function inspectSlide(args, execution) {
  const slide = draft.spec.slides[index];
  const theme = {...draft.spec.theme};
  if (index !== 0) delete theme.cover_title_min_font_size;
- const {errors, warnings, layout_constraints, truncated} = await inspectPresentation(
+ const {errors, warnings, layout_constraints, truncated, checks} = await inspectPresentation(
   draftLayout({...draft.spec, theme, slides:[slide]}), draft.read, {diagnosticsOnly:true,overlapsAreErrors:true});
  const rebase = value => typeof value === 'string' ? value.replace(/^\/slides\/0(?=\/|$)/, `/slides/${index}`)
   .replace(/(\/blocks\/\d+)\/(x|y|w|h)$/, (_,prefix,key)=>`${prefix}/box/${['x','y','w','h'].indexOf(key)}`) : value;
@@ -193,19 +192,11 @@ export async function inspectSlide(args, execution) {
  if (draft.spec.slides.some((other, i) => i !== index && (other.id || `slide-${i+1}`) === id))
   layoutErrors.push({path:`/slides/${index}/id`, message:'Идентификатор слайда уже используется в этом черновике'});
  const ok = layoutErrors.length === 0;
- const revision = updateDraft(resourceDirectory(execution, args.resource_id), current => {
-  if (draft.slide_revisions[index] !== current.slide_revisions[index])
-   throw new ToolInputError('Слайд изменился во время проверки. Повтори inspect_presentation_slide для того же номера.');
-  current.inspections[index] = ok;
-  return {draft:current, result:draftRevision(current)};
- });
- return {resource_id:args.resource_id, draft_revision:revision, slide_number:args.slide_number, ok, errors:layoutErrors,
+ const slideIssue = checks.slideIssue || layoutErrors.length>errors.length || slideWarnings.length>warnings.length;
+ const passed = checks.total-checks.failed-Number(slideIssue);
+ const score = Math.floor(10000*Math.max(0,passed)/checks.total)/100;
+ return {resource_id:args.resource_id, draft_revision:draftRevision(draft), slide_number:args.slide_number, slide_revision:draft.slide_revisions[index], score, ok, errors:layoutErrors,
   warnings:slideWarnings,
   layout_constraints:layout_constraints.map(section => ({...section,path:rebase(section.path),blocks:section.blocks.map(rebaseIssue)})),
   ...(truncated ? {truncated:true} : {})};
-}
-
-export function requireInspectedSlides(draft) {
- const due = draft.inspections.flatMap((ok, i) => ok === true ? [] : [i+1]);
- if (due.length) throw new ToolInputError('Исправь ошибки и получи ok=true через inspect_presentation_slide для слайдов: '+due.join(', '));
 }

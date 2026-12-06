@@ -274,6 +274,7 @@ func (q *request) llmRecent() []M {
  WHEN outcome='pending' AND phase='waiting' THEN 0 ELSE duration_ms END AS duration_ms,
  wait_ms,input_bytes,output_bytes,
  EXISTS(SELECT 1 FROM llm_error_exchanges e WHERE e.request_id=recent.id) AS has_error_exchange,
+ EXISTS(SELECT 1 FROM llm_error_exchanges e WHERE e.request_id=recent.id AND e.outcome='tool_call_rejected') AS has_tool_rejection,
  ` + analysisRetryEligibilitySQL() + ` AS retryable
  FROM recent
  ORDER BY CASE WHEN outcome='pending' AND NOT interrupted THEN 0 ELSE 1 END,

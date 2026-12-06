@@ -295,6 +295,48 @@ func TestCompatibleServerRejectingReasoningEffortKeepsTemplateSwitch(t *testing.
 	}
 }
 
+func TestGoalReviewRecoversFromConflictingTemplateDefaults(t *testing.T) {
+	s := testServer(t)
+	var conflicts, successes atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			writeJSON(w, 200, M{"data": []M{{"id": "synthetic-template"}}})
+			return
+		}
+		var payload M
+		check(json.NewDecoder(r.Body).Decode(&payload))
+		template := obj(payload, "chat_template_kwargs")
+		if template["enable_thinking"] != false || payload["response_format"] == nil {
+			t.Error("goal verification lost its format or its reasoning switch")
+		}
+		if template["reasoning_effort"] != "off" {
+			conflicts.Add(1)
+			writeJSON(w, 500, M{"error": M{"message": "Jinja Exception: Conflicting thinking settings: enable_thinking=false with reasoning_effort=high."}})
+			return
+		}
+		if payload["reasoning_effort"] != nil {
+			t.Error("the API-level effort can override the template")
+		}
+		successes.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": `{"faithful":true,"issues":[],"permissions":[]}`}}}}))
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai_compatible", "base_url": upstream.URL, "model": "synthetic-template"}}}, 200)
+	for i := 0; i < 2; i++ {
+		policyJob(t, s, func(q *request) {
+			review := must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: "Проверь учебное поручение", Input: M{"user_request": "Подготовь учебный документ"}}))
+			if review["faithful"] != true {
+				t.Fatal("missing verified decision", review)
+			}
+		})
+	}
+	if conflicts.Load() != 1 || successes.Load() != 2 {
+		t.Fatal("repeated conflict or lost decision", conflicts.Load(), successes.Load())
+	}
+}
+
 // Program mode passes tool results to the planner by reference: the stored
 // body is read by a script and only selected facts reach model_output.
 func TestToolResultReachesStepModelWithinBudget(t *testing.T) {

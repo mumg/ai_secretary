@@ -365,6 +365,7 @@ type llmFailure struct {
 	unavailable       bool
 	// The model server refused the requested reasoning mode for this model.
 	thinkingUnsupported    bool
+	templateOffConflict    bool
 	unexpectedToolCall     bool
 	invalidNativeChatRound bool // Rejected before the chat executor received any calls.
 	// Reasoning consumed the generation and no answer text followed.
@@ -658,6 +659,26 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 }
 
 func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (answer M, err error) {
+	key := llmBudgetKey(cfg)
+	_, known := q.server.llmTemplateOff.Load(key)
+	if known {
+		cfg = copyMap(cfg)
+		cfg["explicit_template_off"] = true
+	}
+	answer, err = q.attemptLLMRequest(call, cfg, outputTokens)
+	var failure *llmFailure
+	if !known && errors.As(err, &failure) && failure.templateOffConflict {
+		cfg = copyMap(cfg)
+		cfg["explicit_template_off"] = true
+		answer, err = q.attemptLLMRequest(call, cfg, outputTokens)
+		if err == nil {
+			q.server.llmTemplateOff.Store(key, true)
+		}
+	}
+	return answer, err
+}
+
+func (q *request) attemptLLMRequest(call AnalysisRequest, cfg M, outputTokens int) (answer M, err error) {
 	system, user, schema := call.Prompt, call.Input, call.Schema
 	var sections *chatSections
 	if call.chatSections {
@@ -674,7 +695,27 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		schemaUser = call.schemaInput
 	}
 	purpose, emit := string(call.Purpose), call.Stream.Emit
-	cfg = localLLMConfig(withSharedLLMContext(cfg, sharedLLMContext(obj(q.settings(), "llm"))))
+	llmSettings := obj(q.settings(), "llm")
+	cfg = localLLMConfig(withSharedLLMContext(cfg, sharedLLMContext(llmSettings)))
+	var history *chatHistory
+	if boolean(llmSettings, "chat_history_logging") {
+		owner := q.historyOwner
+		if owner == "" {
+			owner = chatRequestID(q)
+		}
+		history = q.historyFor(owner)
+		if history != nil {
+			history.callID, history.secret = newID(), str(cfg, "api_key")
+			history.event("llm.start", M{"schema": schema, "purpose": purpose, "provider": cfg["provider"], "model": cfg["model"], "connection_id": cfg["connection_id"], "prompt": system, "input": user})
+			defer func() {
+				fields := M{"outcome": llmOutcome(err), "answer": answer}
+				if err != nil {
+					fields["error"] = err.Error()
+				}
+				history.event("llm.finish", fields)
+			}()
+		}
+	}
 	if message := str(cfg, "connection_error"); message != "" {
 		return nil, &llmFailure{message: message, unavailable: true}
 	}
@@ -728,8 +769,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	recentID := q.attemptRecent(call, cfg)
 	q.server.annotateLLMRecent(recentID, cfg)
-	capture := &llmErrorCapture{server: q.server, call: call, cfg: cfg, recentID: recentID, length: -1,
+	capture := &llmErrorCapture{history: history, server: q.server, call: call, cfg: cfg, recentID: recentID, length: -1,
 		request: M{"system": system, "input": user, "schema": schema}}
+	defer capture.finishHistoryAttempt()
 	var capturedOutput string
 	// The prompt the server tokenizes, kept for the refusal that counts it.
 	var messages []M
@@ -891,6 +933,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	debug.request(payload)
 	capture.request = payload
+	history.event("llm.request", M{"recent_id": recentID, "payload": payload})
 	measurement.inputBytes = len(encoded)
 	q.server.setLLMRecentInputBytes(recentID, measurement.inputBytes)
 	// Expose the submitted context while the provider is still processing its
@@ -929,8 +972,16 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		measurement.httpRequests++
 		capture.sent = true
+		history.event("llm.attempt", M{"attempt": attempt + 1})
 		response, e = (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 		if e != nil {
+			if history != nil {
+				cause := errors.Unwrap(e) // net/http wraps transport failures in url.Error.
+				if cause == nil {
+					cause = e
+				}
+				history.event("llm.transport_error", M{"attempt": attempt + 1, "error": cause.Error()})
+			}
 			cancelAttempt()
 			if ctx.Err() != nil {
 				return nil, context.Cause(ctx)
@@ -945,9 +996,13 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		idleTimeout.received()
 		capture.status, capture.length = response.StatusCode, response.ContentLength
+		history.event("llm.http_status", M{"attempt": attempt + 1, "http_status": response.StatusCode})
 		response.Body = &llmErrorBody{ReadCloser: &llmIdleBody{ReadCloser: response.Body, idle: idleTimeout, progress: func() { workerProgress(q.Context) }}, capture: capture, cancel: cancelAttempt}
 		if response.StatusCode >= 500 {
 			capture.readHTTPError(response, cancelAttempt)
+			if llmTemplateOffConflict(response.StatusCode, payload, capture.body.Bytes()) {
+				return nil, &llmFailure{message: "Сервер модели отклонил параметры отключения рассуждений", templateOffConflict: true, terminal: true}
+			}
 			// Local servers/proxies can wrap a deterministic context refusal
 			// in HTTP 500; repeating the same full input cannot resolve it.
 			if kind, classified := llmProviderError(bytes.NewReader(capture.body.Bytes())); kind == "context_limit" {
@@ -982,6 +1037,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		// its short diagnostic prefix.
 		if body, ok := response.Body.(*llmErrorBody); ok {
 			capture.readHTTPError(response, body.cancel)
+		}
+		if llmTemplateOffConflict(response.StatusCode, payload, capture.body.Bytes()) {
+			return nil, &llmFailure{message: "Сервер модели отклонил параметры отключения рассуждений", templateOffConflict: true, terminal: true}
 		}
 		// 4xx — детерминированный отказ: повтор того же запроса не изменит
 		// результат, поэтому событие не уходит в цикл из восьми повторов.
@@ -1266,6 +1324,15 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	resolvers := []func(M) (M, error){references.resolve}
 	if strictDecoder != nil {
 		resolvers = append([]func(M) (M, error){strictDecoder.resolve}, resolvers...)
+	}
+	if call.batchTrace != nil {
+		defer func() {
+			if err == nil && answer["action"] == "batch" {
+				call.batchTrace.capture = capture
+				call.batchTrace.output = content
+				call.batchTrace.wireSchema = wireSchema
+			}
+		}()
 	}
 	if openAIWrapped {
 		return parseOpenAIResponse(content, schema, resolvers...)
@@ -1862,6 +1929,9 @@ func (s *Server) llmRoutes() {
 				}
 				q.exec("UPDATE chat_requests SET attachments=$2 WHERE id=$1", active["id"], workflowJSON(files))
 				q.grantSystemDiagnostics("chat:" + str(active, "id"))
+				if len(attachments) > 0 {
+					q.historyEvent(active["id"], "user.attachments", attachments)
+				}
 				q.chatMessage(str(active, "id"), str(m, "query"))
 				q.status = 202
 				return q.chatRequestRead(q.get("chat_requests", str(active, "id")))
@@ -1873,6 +1943,8 @@ func (s *Server) llmRoutes() {
 		m["debug"] = false
 		q.status = 202
 		row := q.insert("chat_requests", pick(m, "query", "history", "tag_ids", "all_projects", "session_id", "debug"))
+		q.historySession = str(row, "session_id")
+		q.historyEvent(row["id"], "user.message", M{"query": m["query"], "history": m["history"], "attachments": attachments, "object_context": m["object_context"], "tag_ids": m["tag_ids"], "all_projects": m["all_projects"]})
 		q.grantSystemDiagnostics("chat:" + str(row, "id"))
 		q.exec("UPDATE chat_requests SET attachments=$2 WHERE id=$1", row["id"], workflowJSON(attachments))
 		row["attachments"] = attachments

@@ -6,7 +6,7 @@ import (
 )
 
 func (q *request) workflowCancel(run M, children bool) {
-	if str(run, "object_type") == "chat" {
+	if str(run, "object_type") == "chat" && run["parent_id"] == nil {
 		q.server.revokeSystemDiagnostics("chat:" + str(run, "object_id"))
 	} else if run["parent_id"] == nil {
 		q.server.revokeSystemDiagnostics("run:" + str(run, "id"))

@@ -52,6 +52,7 @@ type Server struct {
 	llmTokenObservations   atomic.Int64
 	llmChatBudgets         sync.Map // per-model advertised or learned chat packing budgets
 	llmThinkingUnsupported sync.Map // models whose server refused the reasoning mode
+	llmTemplateOff         sync.Map // models that need reasoning_effort=off inside the chat template
 	chatCompactionChecked  sync.Map // session → latest completed turn already prepared
 	llmDebug               llmDebugHub
 	recentActive           sync.Map // request IDs owned by this server process
@@ -69,23 +70,24 @@ type Server struct {
 }
 type request struct {
 	context.Context
-	db                      store.DB
-	w                       http.ResponseWriter
-	r                       *http.Request
-	server                  *Server
-	status                  int
-	notifications           [][2]string
-	historicalNotifications bool
-	checkpointSource        func(string)
-	workflowRoot            string
-	workflowRun             M
-	directorySeen           map[string]bool
-	addressBookPrepared     bool
-	addressBookPlans        []addressBookProvider
-	workflowSeeding         bool
-	fileFinalizers          []func(bool)
-	skillDependencyCatalog  map[string][]M
-	meetingAliases          map[string]string
+	db                                          store.DB
+	w                                           http.ResponseWriter
+	r                                           *http.Request
+	server                                      *Server
+	status                                      int
+	notifications                               [][2]string
+	historicalNotifications                     bool
+	checkpointSource                            func(string)
+	historyOwner, historySession, historyStepID string
+	workflowRoot                                string
+	workflowRun                                 M
+	directorySeen                               map[string]bool
+	addressBookPrepared                         bool
+	addressBookPlans                            []addressBookProvider
+	workflowSeeding                             bool
+	fileFinalizers                              []func(bool)
+	skillDependencyCatalog                      map[string][]M
+	meetingAliases                              map[string]string
 }
 type apiError struct {
 	Status int

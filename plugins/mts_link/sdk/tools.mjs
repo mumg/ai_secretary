@@ -1,4 +1,4 @@
-import { createSignedTransport } from './index.mjs';
+import { createSignedTransport, withComponentCancellation } from './index.mjs';
 
 // Uses the same durable lease protocol as workflow components. Completion is
 // retried with the same lease/result, never by rerunning a handler.
@@ -17,7 +17,8 @@ export async function runToolWorker({ transport, handlers, signal, onError = () 
         else if (step.mode !== 'live') completion = { error: 'External tool cannot execute in simulation', outcome_unknown: false };
         else {
           try {
-            const result = await handler(step.parameters, { operationId: step.operation_id, signal });
+            const result = await withComponentCancellation(step, transport, signal, stepSignal =>
+              handler(step.parameters, { operationId: step.operation_id, signal: stepSignal }));
             if (!result || typeof result !== 'object' || Array.isArray(result)) throw new TypeError('Tool result must be an object');
             completion = { output: { ...step.input, context: { ...step.input.context, tool_result: result } }, outputs: [0] };
           } catch (error) {

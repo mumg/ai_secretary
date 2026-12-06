@@ -53,7 +53,9 @@ func chatToolArgumentBoundary(schema M) M {
 			}
 			// Relaxing nested branches can make oneOf overlap. anyOf keeps
 			// this boundary a superset of the exact runtime contract.
-			if key == "oneOf" {
+			if key == "oneOf" && out["anyOf"] == nil {
+				out["anyOf"] = variants
+			} else if key == "oneOf" {
 				out["allOf"] = append(workflowRecords(out["allOf"]), M{"anyOf": variants})
 			} else {
 				out[key] = variants

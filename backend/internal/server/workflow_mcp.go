@@ -27,6 +27,7 @@ func (q *request) mcpOperationComponent(op M) M {
 // is reconciled by the existing WAITING_EFFECT flow, never replayed on restart.
 func (s *Server) dispatchMCPTools(ctx context.Context) bool {
 	var step, run M
+	var chatID string
 	token := newID()
 	worked, err := s.job(ctx, func(q *request) bool {
 		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ` + workflowQueuePredicate(ctx, "r") + ` AND s.state='WAITING_PLUGIN' AND s.operation->>'kind'='mcp' AND s.operation->>'status'='PENDING' AND r.mode='live' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
@@ -35,6 +36,7 @@ func (s *Server) dispatchMCPTools(ctx context.Context) bool {
 		}
 		step = rows[0]
 		run = q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, step["run_id"])
+		chatID = q.workflowChatRequestID(run)
 		if !q.workflowActionFresh(run) {
 			q.wfExec(`UPDATE wf_steps SET state='FAILED',error='Объект действия изменился до вызова MCP' WHERE id=$1`, step["id"])
 			q.workflowRunState(run)
@@ -52,12 +54,8 @@ func (s *Server) dispatchMCPTools(ctx context.Context) bool {
 	}
 	active, attempted, notReachable := false, false, false
 	var result map[string]any
-	executionCtx := ctx
-	if run["object_type"] == "chat" {
-		var stop context.CancelFunc
-		executionCtx, stop = s.chatCancellationContext(ctx, str(run, "object_id"))
-		defer stop()
-	}
+	executionCtx, stop := s.chatCancellationContext(ctx, chatID)
+	defer stop()
 	leaseCtx, stopLease := context.WithCancel(executionCtx)
 	leaseDone := make(chan struct{})
 	go func() {

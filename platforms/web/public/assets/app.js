@@ -1032,8 +1032,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     };
     const requestTypes = {chat_context_embedding: tr("Индексация контекста чата"), chat_context_search: tr("Поиск в контексте чата"), embedding_index: tr("Индексация базы знаний"), embedding_search: tr("Поиск по базе знаний"), embedding_check: tr("Проверка модели эмбеддингов"), tool_catalog_index: tr("Индексация каталога инструментов"), tool_catalog_search: tr("Поиск по каталогу инструментов")};
     const outcomeHTML = row => {
-      const label = e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome);
-      const color = row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error";
+      const label = e(row.has_tool_rejection ? tr("Вызов инструмента отклонён") : row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome);
+      const color = row.has_tool_rejection ? "error" : row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error";
       const retry = row.outcome === "timeout" && row.retryable;
       if (row.has_error_exchange) {
         const badge = `<button type="button" class="tag ${color} llm-error-exchange" data-llm-errors="${e(row.id)}" title="${e(tr("Открыть запрос и ответ"))}">${label}</button>`;

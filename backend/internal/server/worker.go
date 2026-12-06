@@ -760,6 +760,8 @@ func (s *Server) processChat(ctx context.Context) bool {
 		live.publish(chatUpdate{Stage: "complete", Message: "Ответ готов", Answer: finalAnswer})
 	}
 	if e != nil && id != nil {
+		probe := &request{Context: ctx, db: s.Pool, server: s}
+		probe.historyEvent(id, "chat.processing_error", M{"attempt": attempt, "error": e.Error()})
 		var failure *llmFailure
 		if errors.As(e, &failure) && failure.terminal {
 			if live != nil {

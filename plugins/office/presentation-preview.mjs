@@ -72,6 +72,7 @@ export function presentationLayout(spec,measure,options={}){
  const input=structuredClone(spec),{issues,preview=false}=options;
  const problem=(path,message,extra={})=>{
   if(!issues)throw new ToolInputError(path?`${path}: ${message}`:message);
+  options.onIssue?.(path);
   if(issues.length<200)issues.push({path:path||'/',message,...extra});
  };
  if(!Array.isArray(input.slides)||input.slides.length<1||input.slides.length>100){problem('/slides','A presentation layout requires 1 to 100 slides');input.slides=[];return input;}
@@ -83,7 +84,11 @@ export function presentationLayout(spec,measure,options={}){
  const coverTitleMinimum=input.theme?.cover_title_min_font_size;
  if(coverTitleMinimum!=null&&(!Number.isFinite(coverTitleMinimum)||coverTitleMinimum<8||coverTitleMinimum>80))problem('/theme/cover_title_min_font_size','theme.cover_title_min_font_size must be between 8 and 80');
  const keys=new Set(),adjustments=[];
- const adjusted=(path,requested,actual,suggestion)=>{if(actual<requested-1e-9&&adjustments.length<50)adjustments.push({path,requested_font_size:requested,font_size:actual,...suggestion});};
+ const adjusted=(path,requested,actual,suggestion)=>{
+  if(actual>=requested-1e-9)return;
+  options.onIssue?.(path);
+  if(adjustments.length<50)adjustments.push({path,requested_font_size:requested,font_size:actual,...suggestion});
+ };
  for(const [slideIndex,slide] of (input.slides||[]).entries()){
   slide.id=slide.id||`slide-${slideIndex+1}`;
   if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(slide.id))problem(`/slides/${slideIndex}/id`,'use 1-80 Latin letters, digits, _ or -, starting with a letter or digit');
@@ -111,6 +116,8 @@ export function presentationLayout(spec,measure,options={}){
     const coverTitle=slideIndex===0&&coverTitleMinimum!=null&&(b._title||isTitle(b));
     if(coverTitle)box.min_font_size=Math.max(box.min_font_size,coverTitleMinimum);
     if(!preview&&b.type!=='image'&&b.font_size!=null&&b.font_size<box.min_font_size)throw new ToolInputError(`font_size ${b.font_size} is below theme.${coverTitle?'cover_title_min_font_size':'min_font_size'} ${box.min_font_size}`);
+    if(b.font_size!=null && (!Number.isFinite(b.font_size)||b.font_size<8||b.font_size>(b.type==='table'?40:80)))
+     throw new ToolInputError(`font_size must be between 8 and ${b.type==='table'?40:80}pt`);
     if(b.type==='chart'){
      const series=b.series||[];
      if(!series.every(s=>Array.isArray(s.values)&&Array.isArray(s.labels)&&s.values.length===s.labels.length&&s.values.every(Number.isFinite)))throw new ToolInputError('each chart series needs labels and finite values of equal length');
@@ -176,6 +183,7 @@ export async function preparePresentationLayout(spec,loadAsset,options={}){
  const problem=(path,error)=>{
   if(!(error instanceof ToolInputError))throw error;
   if(!issues)throw new ToolInputError(`${path}: ${error.message}`);
+  options.onIssue?.(path);
   if(issues.length<200)issues.push({path,message:error.message});
  };
  const cache=new Map();
@@ -207,8 +215,15 @@ export async function preparePresentationLayout(spec,loadAsset,options={}){
 // correction it needs, plus warnings the renderer would silently accept.
 export async function inspectPresentation(spec,loadAsset,options={}){
  const errors=[],warnings=[];
- const warn=item=>{if(warnings.length<200)warnings.push(item);};
- const {layout,measure}=await preparePresentationLayout(spec,loadAsset,{issues:errors});
+ const failedBlocks=new Set(), overlappingBlocks=new Set();
+ let slideIssue=false;
+ const track=path=>{
+  if(!options.diagnosticsOnly)return;
+  const block=path?.match(/^\/slides\/\d+\/(?:blocks\/\d+|title)(?=\/|$)/)?.[0];
+  if(block)failedBlocks.add(block);else slideIssue=true;
+ };
+ const warn=item=>{track(item.path);if(warnings.length<200)warnings.push(item);};
+ const {layout,measure}=await preparePresentationLayout(spec,loadAsset,{issues:errors,onIssue:track});
  const presentation=options.diagnosticsOnly?null:structuredClone(spec),automatic_patch=[],automatic_adjustments=[];
  if(presentation)for(const key of ['context_id','context_revision','context_patch','page'])delete presentation[key];
  const cleanNumber=value=>Math.round(value*1e6)/1e6;
@@ -242,7 +257,10 @@ export async function inspectPresentation(spec,loadAsset,options={}){
     const w=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x),h=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);
     if(w>.02&&h>.02){
     const issue={path:info[index].path,other_path:info[other].path,message:`blocks overlap by ${w.toFixed(2)} x ${h.toFixed(2)} in; move or resize one of them`};
-    if(options.overlapsAreErrors){if(errors.length<200)errors.push(issue);}else warn(issue);
+    if(options.overlapsAreErrors){
+     overlappingBlocks.add(issue.path);overlappingBlocks.add(issue.other_path);
+     if(errors.length<200)errors.push(issue);
+    }else warn(issue);
    }
    }
   }
@@ -270,7 +288,11 @@ export async function inspectPresentation(spec,loadAsset,options={}){
   const body=blocks.filter(block=>block.y>=1.1&&block.minimum_h),total=cleanNumber(body.reduce((sum,block)=>sum+block.minimum_h,0));
   layout_constraints.push({path:`/slides/${slideIndex}`,canvas:{w:13.333,h:7.5},blocks,single_column_minimum_h:total,body_height:5.85,requires_columns_or_condensing:total>5.85});
  }
- return {ok:errors.length===0,slides_count:layout.slides.length,total_errors:errors.length,total_warnings:warnings.length,...(page?{page}:{}),errors:scopedErrors.slice(0,100),warnings:scopedWarnings.slice(0,100),...(presentation?{presentation,automatic_patch,automatic_adjustments}:{}),layout_constraints,
+ // Per-block checks count once even when many blocks collide or the report is truncated.
+ const blockCount=layout.slides[0]?.blocks.length||0;
+ const checks=options.diagnosticsOnly?{total:1+blockCount+(blockCount>1?blockCount:0),
+  failed:failedBlocks.size+overlappingBlocks.size,slideIssue}:undefined;
+ return {checks,ok:errors.length===0,slides_count:layout.slides.length,total_errors:errors.length,total_warnings:warnings.length,...(page?{page}:{}),errors:scopedErrors.slice(0,100),warnings:scopedWarnings.slice(0,100),...(presentation?{presentation,automatic_patch,automatic_adjustments}:{}),layout_constraints,
   repair_guidance:'Use layout_constraints for the entire affected slide. Never shrink h below minimum_h to remove an overlap. Move blocks within max_y, change columns, or condense visible text while keeping original notes and table cells. Another inspection without changed content returns the same warnings.',
   ...(scopedErrors.length>100||scopedWarnings.length>100||errors.length>=200||warnings.length>=200?{truncated:true}:{})};
 }
@@ -296,11 +318,12 @@ export function drawChart(b,t){
  series.forEach((s,i)=>{out+=`<rect x="${x+i*160}" y="${y+h+35}" width="12" height="12" fill="#${palette[i%3]}"/>`+text(s.name,x+i*160+17,y+h+46);});
  return out;
 }
-export async function renderPresentationPreview(spec,loadAsset){
+export async function renderPresentationPreview(spec,loadAsset,signal){
  const {layout,fontBuffers,measure,loadAsset:load}=await preparePresentationLayout(spec,loadAsset,{preview:true});const base=spec.style==='dark'?{font:'Arial',foreground:'F2F5FA',background:'182234',accent:'73B4FF',muted:'293C58'}:{font:'Arial',foreground:'202B3C',background:'FFFFFF',accent:'2058A5',muted:'E7EEF8'};
  const t={...base,...spec.theme};for(const k of ['foreground','background','accent','muted'])t[k]=color(t[k],base[k]);
  const pages=[];let total=0;
  for(let index=0;index<layout.slides.length;index++){
+    if(signal){await new Promise(resolve=>setImmediate(resolve));signal.throwIfAborted();}
   if(spec.page!=null&&index!==spec.page-1)continue;
   const slide=layout.slides[index];let body=`<rect width="${W}" height="${H}" fill="#${t.background}"/>`;
   for(const b of slide.blocks){

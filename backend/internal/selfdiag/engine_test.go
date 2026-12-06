@@ -358,3 +358,66 @@ func TestDiagnosticCheckDeadlineIncludesWaitingForSlot(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagnosticCallerCancellationStopsProbe(t *testing.T) {
+	started, stopped := make(chan struct{}), make(chan struct{})
+	host := &fakeHost{catalog: Catalog{Revision: 1, Checks: []Definition{fakeDefinition("database", "passive")}}}
+	host.check = func(ctx context.Context, _ Definition) Observation {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+		return Observation{}
+	}
+	engine, _ := fixtureEngine(t, host)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	result := make(chan Reply, 1)
+	go func() {
+		result <- engine.ExecuteAndWait(ctx, "owner", "check", Request{Action: "check", CheckID: "database"})
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("probe did not start")
+	}
+	stop()
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("probe survived stop")
+	}
+	select {
+	case reply := <-result:
+		if reply.JobID != "" || reply.Reason != "cancelled" {
+			t.Fatal(reply)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("caller still waiting")
+	}
+}
+
+func TestStableCheckIDSurvivesReordering(t *testing.T) {
+	target := fakeDefinition("plugin_check", "passive")
+	target.StableID, target.Target = "plugin_abc123", 1
+	h := &fakeHost{catalog: Catalog{Revision: 1, Checks: []Definition{target}}}
+	e, _ := fixtureEngine(t, h)
+	ctx := context.Background()
+	c := e.ExecuteAndWait(ctx, "owner", "", Request{Action: "capabilities"})
+	if c.Catalog == nil || c.Catalog.Checks[0].ID != target.StableID || c.Catalog.Checks[0].Target != 0 {
+		t.Fatal(c)
+	}
+	h.catalog.Checks[0].Target = 3
+	h.catalog.Revision++
+	req, err := Parse([]byte(`{"action":"check","check_id":"plugin_abc123"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := e.ExecuteAndWait(ctx, "owner", "", req)
+	if got.Snapshot == nil || got.Snapshot.Checks[0].ID != target.StableID || got.Snapshot.Checks[0].Status != "ok" {
+		t.Fatal(got)
+	}
+	h.catalog.Checks = nil
+	if r := e.ExecuteAndWait(ctx, "owner", "", req); r.Reason != "unknown_check" {
+		t.Fatal(r)
+	}
+}

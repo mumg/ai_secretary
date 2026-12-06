@@ -1,6 +1,6 @@
 {
   "name": "secretary-plantuml-plugin",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "type": "module",
   "description": "Offline PlantUML previews for AI Secretary chat",

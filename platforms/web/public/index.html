@@ -283,6 +283,8 @@
       <section id="llmRouting" aria-label="Модели и виды анализа" data-configuration-widget="llm">
         <div class="section-heading"><h3>Модели анализа</h3><button id="llmConnectionAdd" type="button">Подключить модель</button></div>
         <p class="hint">Подключите модели Ollama или внешних API и назначьте одну модель каждому типу запроса. Без отдельного назначения используется модель по умолчанию.</p>
+        <label class="toggle"><input id="llmChatHistoryLogging" type="checkbox" aria-describedby="llmChatHistoryHint"><span>Сохранять полную историю AI-чата в журнал</span></label>
+        <p id="llmChatHistoryHint" class="hint">Журнал включает переписку, контекст модели и результаты инструментов. В каталоге данных сервера logs/chat-history хранятся до 8 файлов по 32 МиБ.</p>
         <p id="llmRoutingStatus" role="status" aria-live="polite"></p>
         <p id="llmDefaultHint" class="hint">Подключите модель и назначьте её по умолчанию.</p>
         <div id="llmConnectionList" class="llm-connection-list"></div>
@@ -375,11 +377,11 @@
         <fieldset><legend>Политика уведомлений</legend>
           <label>Режим уведомлений<select id="notificationMode"><option value="immediate">Сразу</option><option value="digest">Сводками каждые 15 минут</option><option value="important">Только важное</option></select></label>
           <p class="hint">События объединяются за 2 минуты. Между обычными уведомлениями — минимум 5 минут. История до добавления источника не вызывает уведомлений.</p>
-          <label><input id="notificationQuiet" type="checkbox">Тихие часы</label>
+          <label class="toggle"><input id="notificationQuiet" type="checkbox"><span>Тихие часы</span></label>
           <label>Начало тихих часов<input id="notificationQuietStart" type="time" required></label>
           <label>Конец тихих часов<input id="notificationQuietEnd" type="time" required></label>
           <p class="hint">Используется часовой пояс сервера, указанный в настройках.</p>
-          <label><input id="notificationDaily" type="checkbox">Ежедневная сводка и повторное напоминание о просрочках</label>
+          <label class="toggle"><input id="notificationDaily" type="checkbox"><span>Ежедневная сводка и повторное напоминание о просрочках</span></label>
         </fieldset>
         <fieldset><legend id="scheduleLegend">Сроки</legend>
           <label id="dueSoonSetting">Предупреждать за, минут<input id="dueSoonMinutes" type="number" min="1" max="10080"></label>

@@ -4,7 +4,7 @@ import {mkdir, readFile, rename, rm} from 'node:fs/promises';
 import {pipeline} from 'node:stream/promises';
 import {Readable, Transform} from 'node:stream';
 
-export function createFileWorkspace(spec) {
+export function createFileWorkspace(spec, signal) {
   if (!spec || !path.isAbsolute(spec.root)) throw new TypeError('A host file workspace is required');
   const resolve = relative => {
     if (typeof relative !== 'string' || !relative || relative.includes('\\') || path.posix.normalize(relative) !== relative || relative.startsWith('../') || path.isAbsolute(relative)) throw new TypeError('Invalid workspace file path');
@@ -21,8 +21,8 @@ export function createFileWorkspace(spec) {
     root: spec.root,
     cacheDirectory: resolve(spec.cache_directory),
     input,
-    read: id => readFile(input(id).path),
-    readStream: id => createReadStream(input(id).path),
+    read: id => readFile(input(id).path, {signal}),
+    readStream: id => createReadStream(input(id).path, {signal}),
     async writeOutput(data, name = 'result.bin') {
       if (typeof name !== 'string' || path.basename(name) !== name || /[\\/\x00]/.test(name)) throw new TypeError('A simple output filename is required');
       const relative = spec.output_directory + '/' + name, destination = resolve(relative);
@@ -34,7 +34,7 @@ export function createFileWorkspace(spec) {
       }});
       const source = Buffer.isBuffer(data) || data instanceof Uint8Array ? Readable.from((function*(){for(let at=0;at<data.length;at+=1024*1024)yield data.subarray(at,at+1024*1024);})()) : data;
       try {
-        await pipeline(source, counter, createWriteStream(destination+'.partial', {mode:0o600}));
+        await pipeline(source, counter, createWriteStream(destination+'.partial', {mode:0o600}), {signal});
         if (!size) throw new Error('Empty output file');
         await rename(destination+'.partial', destination);
       } catch(error) {await rm(destination+'.partial', {force:true});throw error;}

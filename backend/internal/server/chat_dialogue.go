@@ -70,6 +70,7 @@ func (s *Server) processChatControls(ctx context.Context) bool {
 		}
 		row := rows[0]
 		id = str(row, "id")
+		q.historyOwner, q.historySession = id, str(row, "session_id")
 		guarded, stop := s.chatCancellationContext(q.Context, id)
 		defer stop()
 		q.Context = guarded
@@ -89,6 +90,7 @@ func (s *Server) processChatControls(ctx context.Context) bool {
 		if row["status"] == "COMPLETED" || row["status"] == "FAILED" {
 			// Completion raced with the incoming message: execute it as the next turn.
 			next := q.insert("chat_requests", M{"session_id": row["session_id"], "query": strings.Join(texts, "\n"), "history": []any{}, "tag_ids": row["tag_ids"], "all_projects": row["all_projects"], "debug": false})
+			q.historyEvent(next["id"], "user.message", M{"query": next["query"], "forwarded_from": id, "attachments": row["attachments"]})
 			q.exec(`UPDATE chat_requests SET object_context=$2 WHERE id=$1`, next["id"], workflowJSON(row["object_context"]))
 			q.exec(`UPDATE chat_requests SET attachments=$2 WHERE id=$1`, next["id"], workflowJSON(row["attachments"]))
 			q.exec(`INSERT INTO chat_request_live(request_id) VALUES($1)`, next["id"])

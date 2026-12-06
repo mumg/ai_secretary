@@ -29,6 +29,16 @@ func (q *request) chatStateExec(statement string, args ...any) {
 func (q *request) chatTaskSnapshot(row M) M {
 	id := str(row, "id")
 	state := M{"request_id": id, "status": row["status"], "source": chatMessageSource(row, "query"), "goal": bounded(str(row, "query"), 200), "goal_status": "source_excerpt", "state_source": M{"request_id": id, "field": "task_state", "reader": "core.chat_context.read_message"}, "plan": row["agent_plan"], "user_updates": row["user_updates"], "source_requests": []string{}}
+	if row["control_state"] == "CANCELLED" {
+		state["stopped_by_user"] = true
+		if progress := q.chatRequestPlanProgress(id, "CANCELLED"); progress != nil {
+			state["plan"] = progress["steps"]
+		}
+		if !boolean(row, "context_valid") {
+			state["source_context_stale"] = true
+			return state // Only the user's words and public plan survive source invalidation.
+		}
+	}
 	canonical := q.rows(`SELECT parent_request_id,inherited_goal,understanding FROM chat_task_states WHERE request_id=$1`, id)
 	if len(canonical) == 0 {
 		// Compatibility with conversations completed before canonical task state.
@@ -52,7 +62,7 @@ func (q *request) chatTaskSnapshot(row M) M {
  SELECT c.id,c.session_id,c.created_at,0 AS depth FROM chat_requests c WHERE c.id=$1
  UNION ALL
  SELECT p.id,p.session_id,p.created_at,chain.depth+1 FROM chain JOIN chat_task_states t ON t.request_id=chain.id JOIN chat_requests p ON p.id=t.parent_request_id
- WHERE p.session_id=chain.session_id AND p.context_valid AND (p.created_at,p.id)<(chain.created_at,chain.id)
+ WHERE p.session_id=chain.session_id AND (p.context_valid OR p.control_state='CANCELLED') AND (p.created_at,p.id)<(chain.created_at,chain.id)
 ), sources AS (
  SELECT id,depth FROM chain WHERE depth>0
  UNION ALL
@@ -77,7 +87,7 @@ func (q *request) chatPriorTasks(current M) []M {
 	if !validUUID(str(current, "session_id")) {
 		return []M{}
 	}
-	rows := q.rows(`SELECT id,session_id,query,status,agent_plan,user_updates FROM chat_requests WHERE session_id=$1 AND context_valid AND status IN ('COMPLETED','FAILED') AND (created_at,id)<($2::timestamptz,$3::uuid) ORDER BY created_at DESC,id DESC LIMIT 10`, current["session_id"], current["created_at"], current["id"])
+	rows := q.rows(`SELECT id,session_id,query,status,control_state,context_valid,agent_plan,user_updates FROM chat_requests WHERE session_id=$1 AND (context_valid OR control_state='CANCELLED') AND status IN ('COMPLETED','FAILED') AND (created_at,id)<($2::timestamptz,$3::uuid) ORDER BY created_at DESC,id DESC LIMIT 10`, current["session_id"], current["created_at"], current["id"])
 	tasks := []M{}
 	for _, row := range rows {
 		tasks = append(tasks, q.chatTaskSnapshot(row))
@@ -91,7 +101,7 @@ func (q *request) chatRememberTaskSelection(current, intent M) {
 	if parent != "" {
 		rows := []M{}
 		if validUUID(parent) {
-			rows = q.rows(`SELECT id,session_id,query,status,agent_plan,user_updates FROM chat_requests WHERE id=$1 AND session_id=$2 AND context_valid AND status IN ('COMPLETED','FAILED') AND (created_at,id)<($3::timestamptz,$4::uuid)`, parent, current["session_id"], current["created_at"], current["id"])
+			rows = q.rows(`SELECT id,session_id,query,status,control_state,context_valid,agent_plan,user_updates FROM chat_requests WHERE id=$1 AND session_id=$2 AND (context_valid OR control_state='CANCELLED') AND status IN ('COMPLETED','FAILED') AND (created_at,id)<($3::timestamptz,$4::uuid)`, parent, current["session_id"], current["created_at"], current["id"])
 		}
 		if len(rows) != 1 {
 			// A model reference is optional context, not a user instruction. Do
@@ -144,7 +154,7 @@ func (q *request) chatReadMessage(original, args M) M {
 	if field != "query" && field != "answer" && field != "task_state" {
 		fail(422, "Укажите query, answer или task_state")
 	}
-	rows := q.rows(`SELECT id,session_id,query,answer,status,agent_plan,user_updates FROM chat_requests WHERE id=$1 AND session_id=$2 AND (id=$3 OR context_valid) AND (created_at,id)<=($4::timestamptz,$3::uuid)`, id, current["session_id"], current["id"], current["created_at"])
+	rows := q.rows(`SELECT id,session_id,query,answer,status,control_state,context_valid,agent_plan,user_updates FROM chat_requests WHERE id=$1 AND session_id=$2 AND (id=$3 OR context_valid OR (control_state='CANCELLED' AND $5 IN ('query','task_state'))) AND (created_at,id)<=($4::timestamptz,$3::uuid)`, id, current["session_id"], current["id"], current["created_at"], field)
 	if len(rows) != 1 {
 		fail(404, "Сообщение не найдено в этом разговоре")
 	}
@@ -197,7 +207,7 @@ func (q *request) chatRecordSourceRanges(requestID any, ranges []M) {
 	for _, span := range ranges {
 		q.chatStateExec(`INSERT INTO chat_source_reads(request_id,source_request_id,field,sha256,start_offset,end_offset)
  SELECT c.id,s.id,$3,$4,$5,$6 FROM chat_requests c JOIN chat_requests s ON s.session_id=c.session_id
- WHERE c.id=$1 AND s.id=$2 AND (s.id=c.id OR s.context_valid) AND (s.created_at,s.id)<=(c.created_at,c.id)
+ WHERE c.id=$1 AND s.id=$2 AND (s.id=c.id OR s.context_valid OR (s.control_state='CANCELLED' AND $3='query')) AND (s.created_at,s.id)<=(c.created_at,c.id)
  ON CONFLICT DO NOTHING`, requestID, span["request_id"], span["field"], span["sha256"], span["offset"], span["end"])
 	}
 }
@@ -209,7 +219,7 @@ func (q *request) chatMissingSources(original, understanding M) []M {
 		if !validUUID(id) {
 			return
 		}
-		rows := q.rows(`SELECT id,query FROM chat_requests WHERE id=$1 AND session_id=$2 AND (id=$3 OR context_valid) AND (created_at,id)<=($4::timestamptz,$3::uuid)`, id, current["session_id"], current["id"], current["created_at"])
+		rows := q.rows(`SELECT id,query FROM chat_requests WHERE id=$1 AND session_id=$2 AND (id=$3 OR context_valid OR control_state='CANCELLED') AND (created_at,id)<=($4::timestamptz,$3::uuid)`, id, current["session_id"], current["id"], current["created_at"])
 		if len(rows) == 1 {
 			source := chatMessageSource(rows[0], "query")
 			required[chatSourceKey(source)] = source

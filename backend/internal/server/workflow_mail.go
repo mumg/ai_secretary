@@ -217,6 +217,7 @@ func (q *request) workflowFinishMail(run, step M, reconciled bool) {
 }
 func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 	var step, run M
+	var chatID string
 	token := newID()
 	worked, err := s.job(ctx, func(q *request) bool {
 		expired := q.wfRows(`SELECT s.id,s.run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ` + workflowQueuePredicate(ctx, "r") + ` AND s.operation->>'kind'='send_mail' AND s.state='WAITING_MAIL' AND s.operation->>'status'='SENDING' AND s.lease_until<now() FOR UPDATE OF r,s SKIP LOCKED`)
@@ -232,6 +233,7 @@ func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 		}
 		step = rows[0]
 		run = q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, step["run_id"])
+		chatID = q.workflowChatRequestID(run)
 		if !q.workflowActionFresh(run) {
 			q.wfExec(`UPDATE wf_steps SET state='FAILED',error='Объект действия изменился до отправки' WHERE id=$1`, step["id"])
 			q.workflowRunState(run)
@@ -254,7 +256,9 @@ func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 	// A stale action was stopped in the claim transaction.
 	var active bool
 	attempted := false
-	_, err = s.job(ctx, func(q *request) bool {
+	executionCtx, stop := s.chatCancellationContext(ctx, chatID)
+	defer stop()
+	_, err = s.job(executionCtx, func(q *request) bool {
 		current := q.wfRows(`SELECT s.*,r.state AS run_state FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE `+workflowQueuePredicate(ctx, "r")+` AND s.id=$1 AND s.lease_token=$2 AND s.operation->>'status'='SENDING'`, step["id"], token)
 		if len(current) == 0 || current[0]["run_state"] == "CANCELLED" || current[0]["run_state"] == "REJECTED" {
 			return false

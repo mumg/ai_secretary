@@ -48,7 +48,7 @@
 | Headless-стенд, концепции и регрессии с настоящей LLM | [llm-headless-lab.md](llm/llm-headless-lab.md) |
 | Диагностика и безопасное восстановление локальных моделей из AI-чата | [local-model-maintenance.md](llm/local-model-maintenance.md) |
 | Ускорение общего сервиса llama.cpp | [local-model-acceleration.md](llm/local-model-acceleration.md) |
-| Сохранение запросов и ответов при ошибках LLM | [llm-error-exchanges.md](llm/llm-error-exchanges.md) |
+| Журнал ошибок LLM и полная история AI-чата | [llm-error-exchanges.md](llm/llm-error-exchanges.md) |
 | Статистика токенов и скорость генерации провайдеров | [llm-token-usage.md](llm/llm-token-usage.md) |
 | Отдельная очередь чата, 30-секундное пенальти фона, очереди провайдеров LLM и выбор модели при запуске | [llm-queue.md](llm/llm-queue.md) |
 | Контекст LLM, ошибки провайдеров и обработка длинных документов | [llm-token-budget.md](llm/llm-token-budget.md) |

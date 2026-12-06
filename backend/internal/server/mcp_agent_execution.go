@@ -16,12 +16,14 @@ func (s *Server) mcpAgentControlTools(sdk *mcp.Server, client string) {
 	id := mcpAgentUUID()
 	offset := M{"type": "integer", "minimum": 0}
 	limit := M{"type": "integer", "minimum": 1}
-	add("workspace.open", "Create an isolated workspace for files, context and related tool calls. An empty tag_ids selects the installation owner's common workspace and permits search across spaces, as in the local product.", toolObject(M{
+	workspace := toolObject(M{
 		"title": M{"type": "string"}, "tag_ids": M{"type": "array", "items": id},
 		"all_projects": M{"type": "boolean"},
 		"object_type":  M{"type": "string", "enum": []string{"task", "delegation", "result", "review", "thread"}},
 		"object_id":    id,
-	}), (*request).mcpAgentOpenWorkspace)
+	})
+	workspace["dependentRequired"] = M{"object_id": []string{"object_type"}, "object_type": []string{"object_id"}}
+	add("workspace.open", "Create an isolated workspace for files, context and related tool calls. An empty tag_ids selects the installation owner's common workspace and permits search across spaces, as in the local product.", workspace, (*request).mcpAgentOpenWorkspace)
 	add("secretary.spaces.list", "List project spaces and their IDs for workspace.open.", toolObject(M{"offset": offset}), func(q *request, _ string, a M) M {
 		rows := q.rows(`SELECT id,name,parent_id FROM tags ORDER BY name,id`)
 		start := int(min(num(a, "offset"), float64(len(rows))))

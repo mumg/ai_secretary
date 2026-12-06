@@ -304,9 +304,26 @@ func TestSavedToolWorkflowStaysManualAndReusesArguments(t *testing.T) {
 	function := workflowLinear([]string{"core.trigger", "core.set", "core.finish"})
 	function.Nodes[0].Parameters = M{"object_type": "chat"}
 	function.Nodes[1].Parameters = M{"values": M{"context.result": "=original.input"}}
-	save := workflowLinear([]string{"core.trigger", "core.workflow.save", "core.finish"})
-	save.Nodes[1].Parameters = M{"name": "Synthetic reusable function", "description": "Returns a supplied input", "input_schema": toolObject(M{"input": M{"type": "string"}}, "input"), "graph": workflowMap(function)}
-	runID := startStandaloneToolRun(t, s, save)
+	turn := chatContextFixture(t, s, "", "Создай повторяемую функцию для учебного примера", false)
+	var runID string
+	policyJob(t, s, func(q *request) {
+		q.workflowSeed()
+		env := workflowEventEnvelope(M{})
+		env["original"] = turn
+		g := workflowLinear([]string{"core.trigger", "core.finish"})
+		parent := q.workflowStart(q.workflowDefinition("builtin.chat"), g, g.Nodes[0].ID, env, newID(), "live", "chat", str(turn, "id"), "", nil)
+		args := M{"name": "Synthetic reusable function", "description": "Returns a supplied input", "input_schema": toolObject(M{"input": M{"type": "string"}}, "input"), "graph": workflowMap(function)}
+		call := M{"tool_id": "core.workflow.save", "arguments": args}
+		if _, problem := q.chatStartTool(call, env, M{}, parent, nil, newID(), turn, true); !strings.Contains(problem, "app_admin") {
+			t.Fatalf("missing chat permission: %q", problem)
+		}
+		obj(env, "context")["session_turn"] = M{"permissions": M{"updates": hash(turn["user_updates"]), "flags": M{"app_admin": M{"require_review": false}}}}
+		frame, problem := q.chatStartTool(call, env, M{}, parent, nil, newID(), turn, true)
+		if problem != "" {
+			t.Fatal(problem)
+		}
+		runID = str(frame, "id")
+	})
 	s.drainWorkflow(context.Background(), runID)
 	var toolID string
 	policyJob(t, s, func(q *request) {

@@ -71,3 +71,60 @@ func TestChatRepeatAfterResourceCorrection(t *testing.T) {
 		}
 	}
 }
+
+func TestSlideRepairsCountOnlyInspectedRevisions(t *testing.T) {
+	rows := []M{}
+	for i, score := range []float64{40, 40, 65, 58, 65, 64} {
+		if i > 0 {
+			rows = append(rows, M{"base_revision": i})
+			if advice := chatSlideRepairProblem(rows); !strings.Contains(advice, "проверь") {
+				t.Fatal("missing inspection", advice)
+			}
+		}
+		check := M{"inspected": false, "inspected_revision": i + 1, "score": score}
+		rows = append(rows, check, check)
+		advice := chatSlideRepairProblem(rows)
+		if i < 5 && advice != "" || i == 5 && !strings.Contains(advice, "64%") {
+			t.Fatal(i, advice)
+		}
+	}
+}
+
+func TestChatSlideRepairReceipts(t *testing.T) {
+	s := testServer(t)
+	policyJob(t, s, func(q *request) {
+		q.workflowSeed()
+		def := q.workflowDefinition("builtin.chat")
+		g := workflowLinear([]string{"core.trigger", "core.finish"})
+		env := workflowEventEnvelope(M{})
+		requestID, resource := newID(), newID()
+		root := q.workflowStart(def, g, g.Nodes[0].ID, env, newID(), "live", "chat", requestID, "", nil)
+		args := M{"resource_id": resource, "slide_number": 2}
+		record := func(method string, revision, score int) {
+			child := q.workflowStart(def, g, g.Nodes[0].ID, env, newID(), "live", "chat", requestID, "", root["id"])
+			graph := workflowLinear([]string{"core.trigger", "synthetic:" + method, "core.finish"})
+			graph.Nodes[1].Parameters = workflowClone(args)
+			result := M{"ok": false, "score": score, "slide_revision": revision}
+			if method == "put" {
+				graph.Nodes[1].Parameters["slide_revision"] = revision
+				result = M{"inspection_required": true}
+			}
+			q.wfExec("UPDATE wf_runs SET graph=$2,output=$3,state='COMPLETED',created_at=clock_timestamp() WHERE id=$1", child["id"], workflowJSON(graph), workflowJSON(M{"context": M{"tool_result": result}}))
+		}
+		record("inspect", 1, 80)
+		for revision := 1; revision <= 3; revision++ {
+			record("put", revision, 0)
+			if problem := q.chatSlideRepairAdvice(requestID, "synthetic:put", args); !strings.Contains(problem, "проверь") {
+				t.Fatal("expected current revision to require inspection", problem)
+			}
+			record("inspect", revision+1, 60)
+		}
+		if problem := q.chatSlideRepairAdvice(requestID, "synthetic:put", args); !strings.Contains(problem, "60%") || !strings.Contains(problem, "80%") {
+			t.Fatal("expected final and best score", problem)
+		}
+		args["slide_number"] = 1
+		if problem := q.chatSlideRepairAdvice(requestID, "synthetic:put", args); problem != "" {
+			t.Fatal("other slide blocked", problem)
+		}
+	})
+}

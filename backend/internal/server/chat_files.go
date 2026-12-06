@@ -25,7 +25,7 @@ func (q *request) chatFileContext(row M) []M {
 	if str(row, "session_id") == "" {
 		return files
 	}
-	for _, previous := range q.rows("SELECT attachments FROM chat_requests WHERE session_id=$1 AND id<>$2 AND status='COMPLETED' AND created_at<=$3 ORDER BY created_at DESC,id DESC LIMIT 10", row["session_id"], row["id"], row["created_at"]) {
+	for _, previous := range q.rows("SELECT attachments FROM chat_requests WHERE session_id=$1 AND (created_at,id)<($3::timestamptz,$2::uuid) AND (status='COMPLETED' OR control_state='CANCELLED') ORDER BY created_at DESC,id DESC LIMIT 10", row["session_id"], row["id"], row["created_at"]) {
 		for _, file := range workflowRecords(previous["attachments"]) {
 			if len(files) < 20 && !slicesContainsFile(files, str(file, "id")) {
 				files = append(files, file)

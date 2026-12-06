@@ -1,6 +1,6 @@
 import { markdownToStorage } from "./markdown.mjs";
 import { ConfluenceProvider, loadConfig } from "./plugin.mjs";
-import { createSignedTransport } from "./sdk/index.mjs";
+import { createSignedTransport, fetchWithSignal, withComponentCancellation } from "./sdk/index.mjs";
 import { readingOperation } from "./reading.mjs";
 
 export class PublicationError extends Error {
@@ -243,10 +243,8 @@ export async function runPublicationWorker(
         continue;
       }
       const operation = step.component?.endsWith(':read_page') ? readingOperation : publicationOperation;
-      const output = await operation(
-        step,
-        new ConfluenceProvider(config),
-      );
+      const output = await withComponentCancellation(step, common, signal, stepSignal =>
+        operation(step, new ConfluenceProvider(config, fetchWithSignal(stepSignal))));
       // Retrying this acknowledgement never repeats the external write.
       await complete(
         {

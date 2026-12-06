@@ -226,20 +226,20 @@ export async function createXlsx(spec) {
   }
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
-export async function createPptx(spec,loadAsset,report={}) {
-  const prepared=await preparePresentationLayout(spec,loadAsset);spec=prepared.layout;loadAsset=prepared.loadAsset;
+export async function createPptx(spec,loadAsset,report={},signal,layoutOptions={}) {
+  const prepared=await preparePresentationLayout(spec,loadAsset,layoutOptions);spec=prepared.layout;loadAsset=prepared.loadAsset;
   if(spec.font_adjustments)report.font_adjustments=spec.font_adjustments;
   const t=theme(spec),pptx=new PptxGenJS();pptx.layout='LAYOUT_WIDE';pptx.author='AI Secretary';pptx.subject=spec.title||'';pptx.title=spec.title||'';
   pptx.theme={headFontFace:t.font,bodyFontFace:t.font,lang:'ru-RU'};
   for(const [slideIndex,input] of items(spec.slides,100).entries()) {
+    if(signal){await new Promise(resolve=>setImmediate(resolve));signal.throwIfAborted();}
     const slide=pptx.addSlide();slide.background={color:t.background};
     const blocks=items(input.blocks||[],100);
     // The shared layout has already resolved automatic and explicit headings.
     for(const [blockIndex,b] of blocks.entries()) try {
-      const geom={x:number(b.x,.6,0,13.333),y:number(b.y,1.35,0,7.5),w:number(b.w,12.1,.1,13.333),h:number(b.h,4.8,.1,7.5)};
-      limit(geom.x+geom.w<=13.334&&geom.y+geom.h<=7.501,'Slide block exceeds canvas');
-      if(b.type==='text')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:b._title?t.accent:t.foreground,bold:!!b.bold,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,breakLine:false,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
-      else if(b.type==='bullets')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:t.foreground,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
+      const geom={x:b.x,y:b.y,w:b.w,h:b.h};
+      if(b.type==='text')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:b._title?t.accent:t.foreground,bold:!!b.bold,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,breakLine:false,valign:'top',fit:layoutOptions.preview||spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
+      else if(b.type==='bullets')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:t.foreground,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,valign:'top',fit:layoutOptions.preview||spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
       else if(b.type==='image'){const image=await imageData(b.file_id,loadAsset);slide.addImage({...geom,data:image.data,altText:b.alt||''});}
       else if(b.type==='table')slide.addTable(items(b.rows,50).map(r=>items(r,20).map(v=>string(cellText(v),4000))),{...geom,fontFace:t.font,fontSize:number(b.font_size,14,8,40),color:t.foreground,fill:t.background,border:{color:t.accent,pt:1},margin:.08,autoPage:false});
       else if(b.type==='chart'){

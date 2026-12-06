@@ -346,7 +346,7 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
     resourceClaim: 'resource-jobs:claim', resourceComplete: 'resource-jobs:complete',
     workflowSubmit: 'workflow:submit', workflowPoll: 'workflow:poll', workflowDataComplete: 'workflow:data-complete',
     editorExecute: 'editor:execute',
-    workflowComponentClaim: 'workflow:component-claim', workflowComponentComplete: 'workflow:component-complete',
+    workflowComponentClaim: 'workflow:component-claim', workflowComponentStatus: 'workflow:component-status', workflowComponentComplete: 'workflow:component-complete',
     workflowClaim: 'workflow:claim', workflowSave: 'workflow:save', workflowComplete: 'workflow:complete', workflowData: 'workflow:data',
     resourceAvailability: 'resource-availability', contextGet: 'context:get',
     contextPut: 'context:put', contextDelete: 'context:delete', llm: 'llm:analyze'};
@@ -389,6 +389,41 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
     }
     return result;
   };
+}
+
+// Only the owner of the claimed lease can observe its cancellation. The
+// plugin lifecycle signal remains independent of each operation's signal.
+export async function withComponentCancellation(step, transport, parent, execute) {
+  if (!step.watch_cancel) return execute(parent);
+  const controller = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
+  const status = createSignedTransport({...transport, resource: 'workflowComponentStatus', maxAttempts: 1});
+  let timer;
+  async function check() {
+    try {
+      const current = await status({step_id: step.id, lease_token: step.lease_token}, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+      });
+      if (current.active !== true) controller.abort(new Error('Component execution stopped'));
+    } catch (error) {
+      controller.abort(error);
+    }
+    if (!signal.aborted) timer = setTimeout(check, 1000);
+  }
+  try {
+    await check();
+    signal.throwIfAborted();
+    return await execute(signal);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+export function fetchWithSignal(signal, fetchImpl = globalThis.fetch) {
+  if (!signal) return fetchImpl;
+  return (url, options = {}) => fetchImpl(url, {...options,
+    signal: options.signal ? AbortSignal.any([signal, options.signal]) : signal});
 }
 
 /** LLM calls are not retried by HTTP transport to avoid duplicate model work. */
