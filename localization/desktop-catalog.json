@@ -4455,5 +4455,13 @@
   "Совпадений нет": {
     "en": "No matches",
     "zh": "无匹配项"
+  },
+  "Сохранять полную историю AI-чата в журнал": {
+    "en": "Save the full AI chat history to a log",
+    "zh": "将完整的 AI 聊天记录保存到日志"
+  },
+  "Журнал включает переписку, контекст модели и результаты инструментов. В каталоге данных сервера logs/chat-history хранятся до 8 файлов по 32 МиБ.": {
+    "en": "The log includes conversations, model context and tool results. The server keeps up to eight 32 MiB files under logs/chat-history in its data directory.",
+    "zh": "日志包含对话、模型上下文和工具结果。服务器数据目录的 logs/chat-history 下最多保留 8 个文件，每个文件最多 32 MiB。"
   }
 }
