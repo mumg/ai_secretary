@@ -82,7 +82,6 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
     "realtime.js",
     "object-chat.js",
     "chat-files.js",
-    "chat-skills.js",
     "chat-unread.js",
     "app.js",
   ])

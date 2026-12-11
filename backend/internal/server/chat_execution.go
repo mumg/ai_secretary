@@ -146,6 +146,16 @@ func (q *request) chatExecution(id string) M {
 	reviews := q.wfRows(owned+`SELECT w.id,w.title,w.description,w.choice,w.revision,w.state FROM wf_reviews w JOIN owned o ON o.id=w.run_id WHERE w.state='PENDING' ORDER BY w.created_at`, id)
 	return M{"control_state": row["control_state"], "status": row["status"], "plan": row["agent_plan"], "activity": q.rows(`SELECT id,kind,title,details,created_at FROM chat_activity WHERE request_id=$1 ORDER BY id`, id), "active": active, "reviews": reviews, "updates": row["user_updates"]}
 }
+func (q *request) cancelChatRequest(id string) {
+	q.get("chat_requests", id)
+	check(q.server.stopChat(q.Context, id))
+	q.server.revokeSystemDiagnostics("chat:" + id)
+	for _, run := range q.wfRows(`SELECT * FROM wf_runs WHERE object_type='chat' AND object_id=$1 AND parent_id IS NULL`, id) {
+		q.workflowCancel(run, true)
+	}
+	q.chatActivity(id, "user-stop", "control", "cancel", M{})
+}
+
 func (s *Server) chatExecutionRoutes() {
 	s.route("GET /api/v1/chat/requests/{id}/execution", false, func(q *request) any { return q.chatExecution(q.id("id")) })
 	s.route("POST /api/v1/chat/requests/{id}/control", true, func(q *request) any {
@@ -153,13 +163,7 @@ func (s *Server) chatExecutionRoutes() {
 		b := q.body()
 		action := str(b, "action")
 		if action == "cancel" {
-			q.get("chat_requests", id)
-			check(s.stopChat(q.Context, id))
-			s.revokeSystemDiagnostics("chat:" + id)
-			for _, run := range q.wfRows(`SELECT * FROM wf_runs WHERE object_type='chat' AND object_id=$1 AND parent_id IS NULL`, id) {
-				q.workflowCancel(run, true)
-			}
-			q.chatActivity(id, "user-stop", "control", "cancel", M{})
+			q.cancelChatRequest(id)
 			return q.chatExecution(id)
 		}
 		row := q.one(`SELECT * FROM chat_requests WHERE id=$1 FOR UPDATE`, id)

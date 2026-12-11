@@ -28,6 +28,7 @@
 | --- | --- |
 | Цикл AI-чата, чат объектов и инструменты | [dynamic-object-chat.md](chat/dynamic-object-chat.md) |
 | Встраиваемый движок AI-чата, ресурсы и состояние операций | [chat-engine.md](chat/chat-engine.md) |
+| Встраивание LibreChat в общий AI-чат | [librechat.md](chat/librechat.md) |
 | Каталог инструментов, выполнение вызовов и выбор в ревью | [tool-catalog.md](chat/tool-catalog.md) |
 | Уведомления о завершении и непрочитанных результатах AI-чата | [chat-unread-results.md](chat/chat-unread-results.md) |
 | Запись, полное чтение карточек и повторное использование знаний в AI-чате | [chat-memory-tools.md](chat/chat-memory-tools.md) |

@@ -307,7 +307,7 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 	})
 	s.route("GET /api/v1/ui/config", false, func(q *request) any {
 		settings := q.settings()
-		return M{"timezone": obj(settings, "server")["timezone"], "outgoing_draft_only": false, "important_enabled": importanceEnabled(settings)}
+		return M{"timezone": obj(settings, "server")["timezone"], "outgoing_draft_only": false, "important_enabled": importanceEnabled(settings), "librechat_url": libreChatURL}
 	})
 	s.live.subscribers = map[chan string]bool{}
 	s.mux.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) {
@@ -321,6 +321,7 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 	s.routes()
 	s.systemDiagnosticRoutes()
 	s.mcpAgentRoutes()
+	s.libreChatRoutes()
 	for _, prefix := range []string{"/app/assets/", "/admin/assets/"} {
 		assets := http.StripPrefix(prefix, http.FileServer(http.Dir(filepath.Join(c.WebDir, "assets"))))
 		s.mux.HandleFunc("GET "+prefix, func(w http.ResponseWriter, r *http.Request) {

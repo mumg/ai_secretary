@@ -157,33 +157,7 @@ func (s *Server) chatSessionRoutes() {
 		row := q.insert("chat_sessions", M{"title": "Чат по объекту", "context_type": kind, "context_id": id})
 		return project("ChatSessionRead", q.chatSessionObjectTitle(row))
 	})
-	s.route("POST /api/v1/chat/sessions", true, func(q *request) any {
-		body := q.body()
-		probe := M{"query": "scope", "tag_ids": body["tag_ids"]}
-		validateChat(probe)
-		for _, id := range stringsArray(probe["tag_ids"]) {
-			q.memoryProject(id)
-		}
-		kind, id := str(body, "context_type"), str(body, "context_id")
-		q.chatObject(kind, id)
-		title := "Новый чат"
-		if body["title"] != nil {
-			textField(body, "title", 1, 200, true)
-			title = clean(str(body, "title"))
-		}
-		if value, exists := body["all_projects"]; exists {
-			if _, ok := value.(bool); !ok {
-				fail(422, "Invalid project scope")
-			}
-		}
-		q.status = 201
-		row := q.insert("chat_sessions", M{"title": title, "tag_ids": probe["tag_ids"], "all_projects": boolean(body, "all_projects")})
-		if kind != "" {
-			q.exec(`UPDATE chat_sessions SET context_type=$2,context_id=$3 WHERE id=$1`, row["id"], kind, id)
-			row["context_type"], row["context_id"] = kind, id
-		}
-		return project("ChatSessionRead", q.chatSessionObjectTitle(row))
-	})
+	s.route("POST /api/v1/chat/sessions", true, func(q *request) any { return project("ChatSessionRead", q.createChatSession(q.body())) })
 	s.route("GET /api/v1/chat/sessions", false, func(q *request) any {
 		args := []any{q.paramInt("limit", 100, 1, 500)}
 		predicate, args := q.chatScopeSQL(q.r.URL.Query().Get("scope"), args)
@@ -216,4 +190,31 @@ func (q *request) conversationalAnswer(m M, emit func(string), progress func(str
 	result := must(q.analysisValue(AnalysisRequest{Prompt: prompt, Input: M{"object_context": m["object_context"], "query": m["query"], "history": fitChatHistory(m["history"]), "retrieval": m["retrieval"], "current_datetime": q.now()}, Schema: "", Stream: AnalysisStream{Emit: emit, Progress: progress, Live: progress != nil}, Purpose: AnalysisPurpose("chat_conversation")}))
 	result["references"] = []M{}
 	return result
+}
+
+func (q *request) createChatSession(body M) M {
+	probe := M{"query": "scope", "tag_ids": body["tag_ids"]}
+	validateChat(probe)
+	for _, id := range stringsArray(probe["tag_ids"]) {
+		q.memoryProject(id)
+	}
+	kind, id := str(body, "context_type"), str(body, "context_id")
+	q.chatObject(kind, id)
+	title := "Новый чат"
+	if body["title"] != nil {
+		textField(body, "title", 1, 200, true)
+		title = clean(str(body, "title"))
+	}
+	if value, exists := body["all_projects"]; exists {
+		if _, ok := value.(bool); !ok {
+			fail(422, "Invalid project scope")
+		}
+	}
+	q.status = 201
+	row := q.insert("chat_sessions", M{"title": title, "tag_ids": probe["tag_ids"], "all_projects": boolean(body, "all_projects")})
+	if kind != "" {
+		q.exec(`UPDATE chat_sessions SET context_type=$2,context_id=$3 WHERE id=$1`, row["id"], kind, id)
+		row["context_type"], row["context_id"] = kind, id
+	}
+	return q.chatSessionObjectTitle(row)
 }

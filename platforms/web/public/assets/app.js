@@ -247,6 +247,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       params.set("kind", state.selected.kind);
       params.set("id", state.selected.id);
     }
+    if (state.chatArchive) params.set("chat_archive", "1");
     if (state.chat) {params.set("chat","1");if(state.chatSession)params.set("chat_id",state.chatSession);if($("chat-project").value)params.set("chat_scope",$("chat-project").value);}
     if (state.selected?.kind === "knowledge" && (state.chatScope || $("chat-project").value)) params.set("chat_scope", state.chatScope || $("chat-project").value);
     const next = `#${params}`;
@@ -311,11 +312,45 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     // Keep links from the former header chat compatible with the dedicated tab.
     state.chat = p.get("chat") === "1" || state.tab === "chat" && !state.selected;
     if (state.chat) {state.tab = "chat";state.selected = null;}
+    state.chatArchive = p.get("chat_archive") === "1";
+    state.librechatPending = null;
     state.chatSession=p.get("chat_id")||null;
     state.chatScope=p.get("chat_scope")||"";
     if(previousChat!==state.chatSession||previousScope!==state.chatScope){chatRevision++;state.chatRows=[];state.chatRowsSession=null;}
     if([...$("chat-project").options].some(option=>option.value===state.chatScope))$("chat-project").value=state.chatScope;
   }
+  function useLibreChat() {
+    return state.chat && !!state.librechatURL && !state.chatArchive &&
+      !state.chatSessions.find(session => session.id === state.chatSession)?.context_type;
+  }
+  function showLibreChat() {
+    const frame = $("librechat-frame");
+    const conversation = state.chatSession || state.librechatPending || "";
+    if (frame.hasAttribute("src") && frame.dataset.conversation === conversation) return;
+    const url = new URL(state.librechatURL, location.origin);
+    if (conversation) {
+      url.pathname = url.pathname.replace(/\/c\/new\/?$/, `/c/${conversation}`);
+      url.search = "";
+    }
+    url.searchParams.set("secretary_parent", location.origin);
+    frame.dataset.conversation = conversation;
+    frame.src = url.href;
+  }
+  window.addEventListener("message", event => {
+    const frame = $("librechat-frame");
+    if (!useLibreChat() || event.source !== frame.contentWindow ||
+        event.origin !== new URL(state.librechatURL, location.origin).origin ||
+        event.data?.type !== "secretary:librechat-conversation" ||
+        typeof event.data.conversation !== "string" ||
+        !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(event.data.conversation)) return;
+    const conversation = event.data.conversation;
+    if (frame.dataset.conversation && frame.dataset.conversation !== conversation) return;
+    frame.dataset.conversation = conversation;
+    if (state.chatSession === conversation) return;
+    state.librechatPending = conversation;
+    state.librechatPendingUntil = Date.now() + 20000;
+    void loadChat();
+  });
   function chrome() {
     document.querySelector('[data-tab="important"]').hidden = !state.importantEnabled;
     if (!state.configured && state.tab === "important") return;
@@ -357,7 +392,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       );
     document.querySelector(".layout").classList.toggle("chat-section", state.tab === "chat");
     document.querySelector(".list-body").hidden = state.tab === "chat";
-    $("chat-pane").hidden = !state.chat;
+    const embedded = useLibreChat();
+    $("chat-shell").hidden = !state.chat;
+    $("chat-pane").hidden = !state.chat || embedded;
+    $("librechat-pane").hidden = !embedded;
+    if (embedded) showLibreChat();
     $("detail").hidden = state.chat;
     $("detail-error").hidden = state.chat || !$("detail-error").textContent;
   }
@@ -1309,6 +1348,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     state.order = "rank";
     state.selected = null;
     state.chat = tab === "chat";
+    state.chatArchive = false;
+    if (tab !== "chat") state.librechatPending = null;
     saveLocation();
     chrome();
     renderList();
@@ -1318,7 +1359,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     await loadList();
     if (state.chat) {
       await loadChat();
-      $("message").focus();
+      if (!useLibreChat()) $("message").focus();
     }
   }
   function paintHealth(error = state.statusUnavailable) {
@@ -1405,7 +1446,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     chatStreams.clear();
   }
   function watchChatRows() {
-    if (!state.chat || typeof EventSource === "undefined") { closeChatStreams(); return; }
+    if (!state.chat || useLibreChat() || typeof EventSource === "undefined") { closeChatStreams(); return; }
     const active = new Set(state.chatRows.filter(row => row.status !== "COMPLETED" && row.status !== "FAILED").map(row => row.id));
     for (const [id, stream] of chatStreams) if (!active.has(id)) { stream.close(); chatStreams.delete(id); }
     for (const row of state.chatRows) {
@@ -1443,7 +1484,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       };
     }
   }
-  let chatSkills=null;
   const chatPreviews=window.SecretaryChatPreviews?.create({host:$("chat-previews"),timeline:$("chat-messages"),api,tr,isVisible:()=>state.chat&&!document.hidden,onError:message=>errorBox("chat-error",message)});
   const chatUnread=window.SecretaryChatUnread?.create({host:$("chat-messages"),scroller:$("chat-scroll"),api,
     isVisible:()=>state.chat&&(!window.SecretaryDesktopNotifications||document.hasFocus())&&!document.querySelector("dialog[open]"),
@@ -1507,7 +1547,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   $("chat-stop").onclick = stopChat;
  function renderChat() {
  chatPreviews?.selectSession(state.chatSession);
- chatSkills?.selectSession(state.chatSession);
     const scroller = $("chat-scroll"),
       atBottom =
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
@@ -1553,28 +1592,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const chatFiles=window.SecretaryChatFiles.create({pane:$("chat-pane"),list:$("chat-files"),button:$("chat-attach"),input:$("chat-file-input"),
     getKey:()=>state.chatSession||"new:"+(state.chatScope||""),onError:message=>errorBox("chat-error",message),
     upload:(session,file)=>api(`/chat/sessions/${encodeURIComponent(session)}/files?filename=${encodeURIComponent(file.name)}`,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file})});
-  chatSkills=window.SecretaryChatSkills?.create({button:$("chat-skills"),api,tr,getSession:()=>state.chatSession,
-    ensureSession:async()=>{
-      if($("send").disabled)throw Error(tr("Дождитесь создания текущего чата."));
-      $("send").disabled=true;
-      try {
-        const revision=chatRevision,oldKey=state.chatSession||"new:"+(state.chatScope||"");
-        saveChatDraft();
-        const session=await api("/chat/sessions",{method:"POST",body:JSON.stringify(chatScopeBody())});
-        if(revision!==chatRevision)return null;
-        state.chatDrafts[session.id]=state.chatDrafts[oldKey]||"";
-        chatFiles.move(oldKey,session.id);
-        chatRevision++;closeChatStreams();state.chatSession=session.id;state.chatSessions=[session,...state.chatSessions.filter(item=>item.id!==session.id)];state.chatRows=[];
-        restoreChatDraft();saveLocation(true);renderChatSessions();renderChat();void loadChat();return session.id;
-      } finally {if(!chatSubmission)$("send").disabled=false;}
-    }});
-  $("chat-skills").addEventListener("chat-skills-error",event=>errorBox("chat-error",event.detail));
   function saveChatDraft(){state.chatDrafts[state.chatSession||"new:"+(state.chatScope||"")]=$("message").value;}
   function restoreChatDraft(){$("message").value=state.chatDrafts[state.chatSession||"new:"+(state.chatScope||"")]||"";chatFiles.render();}
   $("message").addEventListener("input",saveChatDraft);
   function renderChatSessions() {
     const select=$("chat-session");
-    select.replaceChildren(...(state.chatSessions.length ? state.chatSessions.map(session=>new Option(tr(session.title)+(Number(session.unread_count)>0?" · "+tr("Непрочитанных результатов: {0}",session.unread_count):""),session.id)) : [new Option(tr("Новый чат"),"")]));
+    const options = state.chatSessions.map(session => new Option(tr(session.title)+(Number(session.unread_count)>0?" · "+tr("Непрочитанных результатов: {0}",session.unread_count):""),session.id));
+    if (!state.chatSession || options.length === 0) options.unshift(new Option(tr("Новый чат"),""));
+    select.replaceChildren(...options);
     select.value=state.chatSession||"";
     $("chat-delete").disabled=!state.chatSession;
   }
@@ -1587,13 +1612,31 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const sessions=await api('/chat/sessions?limit=500&include_objects=true');
       if(revision!==chatRevision)return;
       state.chatSessions=sessions;
-      if(!sessions.some(session=>session.id===state.chatSession)) {
+      if (state.librechatPending) {
+        const bound = sessions.find(session => session.id === state.librechatPending);
+        if (bound) {
+          state.chatSession = bound.id;
+          state.librechatPending = null;
+        } else if (Date.now() < state.librechatPendingUntil) {
+          const pending = state.librechatPending;
+          setTimeout(() => {
+            if (state.chat && state.librechatPending === pending) void loadChat();
+          }, 1200);
+        }
+      }
+      if (!useLibreChat() && !sessions.some(session=>session.id===state.chatSession)) {
         const oldKey=state.chatSession||"new:"+(state.chatScope||"");
         state.chatSession=sessions[0]?.id||null;state.chatRows=[];
         if(oldKey.startsWith("new:") && state.chatSession && chatFiles.items(oldKey).length) chatFiles.move(oldKey,state.chatSession);
       }
       if (state.chat) saveLocation(true);
       renderChatSessions();
+      chrome();
+      if (useLibreChat()) {
+        closeChatStreams();
+        errorBox("chat-error","");
+        return;
+      }
       const session=state.chatSession;
       if(state.chatRowsSession!==session){state.chatRows=[];state.chatRowsSession=session;restoreChatDraft();}
       if(state.pendingChatDraft?.scope===$("chat-project").value){$("message").value=state.pendingChatDraft.value;state.pendingChatDraft=null;saveChatDraft();}
@@ -1611,7 +1654,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     } catch(error) {if(revision===chatRevision)errorBox("chat-error",failText(error),"chat");}
     finally {chatBusy=false;if(revision!==chatRevision&&state.chat)void loadChat();}
   }
-  $("chat-session").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=$("chat-session").value||null;state.chatRows=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
+  $("chat-session").onchange=()=>{
+    saveChatDraft();chatRevision++;closeChatStreams();
+    state.chatSession=$("chat-session").value||null;
+    state.chatArchive=false;state.librechatPending=null;state.chatRows=[];
+    restoreChatDraft();saveLocation(true);chrome();renderChat();void loadChat();
+  };
   $("chat-new").onclick=async()=>{
     const button=$("chat-new");if(button.disabled)return;button.disabled=true;
     $("message").readOnly=true;$("send").disabled=true;
@@ -1620,7 +1668,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const session=await api("/chat/sessions",{method:"POST",body:JSON.stringify(chatScopeBody())});
       if(revision!==chatRevision)return;
       saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=session.id;state.chatSessions.unshift(session);state.chatRows=[];restoreChatDraft();
-      saveLocation(true);renderChatSessions();renderChat();$("message").focus();void loadChat();
+      state.chatArchive=false;state.librechatPending=null;
+      saveLocation(true);chrome();renderChatSessions();renderChat();if(!useLibreChat())$("message").focus();void loadChat();
     }catch(error){errorBox("chat-error",failText(error),"chat");}finally{button.disabled=false;$("message").readOnly=false;$("send").disabled=Boolean(chatSubmission);}
   };
   $("chat-delete").onclick=async()=>{
@@ -1632,6 +1681,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         delete state.chatDrafts[id];chatFiles.clear(id);$("message").value="";
         chatRevision++;closeChatStreams();state.chatSession=null;state.chatRows=[];
         state.chatSessions=state.chatSessions.filter(session=>session.id!==id);
+        state.librechatPending=null;
+        state.chatArchive=false;
+        chrome();
         if(!state.chatSessions.length){
           const key="new:"+(state.chatScope||"");
           delete state.chatDrafts[key];chatFiles.clear(key);
@@ -2335,6 +2387,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const config = await api("/ui/config");
     new Intl.DateTimeFormat("ru", { timeZone: config.timezone });
     state.zone = config.timezone;
+    state.librechatURL = config.librechat_url || "";
     state.importantEnabled = config.important_enabled === true;
     state.configured = true;
     if (!tabVisible(state.tab)) fromLocation();

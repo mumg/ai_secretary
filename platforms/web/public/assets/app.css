@@ -1389,20 +1389,6 @@ dialog select {
 #chat-form #send {grid-column:3;}
 #chat-form > .chat-composer-tools {grid-column:1;display:flex;flex-direction:column;justify-content:space-between;gap:6px;align-self:stretch;}
 #chat-form .chat-composer-tools > button {padding:10px;line-height:0;}
-.chat-skills-dialog {width:min(620px,calc(100vw - 32px));max-height:80vh;padding:0;overflow:hidden;}
-.chat-skills-dialog[open] {display:flex;flex-direction:column;}
-.chat-skills-heading {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;border-bottom:1px solid var(--line);flex:none;}
-.chat-skills-heading h2 {margin:0;font-size:20px;}
-.chat-skills-heading button {padding:4px 12px;font-size:24px;}
-.chat-skills-body {padding:0 20px 20px;overflow:auto;min-height:0;}
-.chat-skill-choice {display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer;}
-.chat-skills-dialog .chat-skill-toggle {display:flex;align-items:flex-start;gap:12px;flex:1;min-width:0;margin:0;cursor:inherit;}
-.chat-skill-toggle > input {width:18px;height:18px;flex:none;margin-top:3px;accent-color:var(--accent);}
-.chat-skill-toggle > span {display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere;}
-.chat-skill-choice > button {flex:none;padding:6px 10px;font-size:12px;}
-.chat-skill-choice .muted {font-size:13px;line-height:1.5;}
-.chat-skill-choice:has(input:checked) {background:var(--hover);}
-.chat-skill-choice:has(input:disabled) {cursor:default;}
 @media(max-width:600px){#chat-form #message{grid-column:2 / -1;}#chat-form #send{grid-column:2 / -1;}}
 
 .workflow-object-actions { display: inline-flex; flex-wrap: wrap; gap: .5rem; max-width: 100%; }
@@ -1555,3 +1541,19 @@ dialog.context-links-dialog[open] { display: flex; flex-direction: column; }
 .context-links-body .task-merge-choice input { width: auto; flex: none; }
 .task-merge-choice span { display: block; overflow-wrap: anywhere; }
 .task-source-card p { overflow-wrap: anywhere; }
+
+.chat-shell:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.librechat-pane:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.librechat-pane iframe {
+  width: 100%;
+  border: 0;
+}

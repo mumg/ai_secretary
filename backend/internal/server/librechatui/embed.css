@@ -1,0 +1,7 @@
+/* Selectors match the bundled LibreChat client. Topics are managed by the host. */
+.secretary-embed :has(> [data-testid="app-pane"]) > :not([data-testid="app-pane"]),
+.secretary-embed [data-testid="app-pane"] div:has(> div > [data-testid="header-open-sidebar-button"]),
+.secretary-embed [data-testid="app-pane"] .animate-fadeIn.mt-2.max-w-md.justify-center.text-center.text-sm,
+.secretary-embed [data-testid="app-pane"] [class~="gap-0.5"][class~="self-end"][class~="lg:justify-start"] {
+  display: none !important;
+}

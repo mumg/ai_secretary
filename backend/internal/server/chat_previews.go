@@ -287,7 +287,7 @@ func (s *Server) chatPreviewRoutes() {
 		}
 		return M{"items": out}
 	})
-	s.route("GET "+base+"/{preview}/pages/{page}", false, func(q *request) any {
+	readPage := func(q *request) any {
 		session := q.id("session")
 		q.chatSession(session)
 		file := q.one(`SELECT f.* FROM chat_previews v JOIN chat_preview_pages p ON p.preview_id=v.id JOIN plugin_files f ON f.id=p.image_file_id WHERE v.id=$1 AND v.session_id=$2 AND p.page_key=$3 AND f.deleted_at IS NULL`, q.id("preview"), session, q.r.PathValue("page"))
@@ -296,7 +296,12 @@ func (s *Server) chatPreviewRoutes() {
 			fail(422, "Предпросмотр повреждён")
 		}
 		return previewImageResponse{data}
-	})
+	}
+	page := base + "/{preview}/pages/{page}"
+	s.route("GET "+page, false, readPage)
+	// The embedded LibreChat client resolves root-relative image links against
+	// its /librechat base. Use the same protected handler in either case.
+	s.route("GET "+libreChatPath+page, false, readPage)
 	s.route("GET "+base+"/{preview}/text", false, func(q *request) any {
 		session := q.id("session")
 		q.chatSession(session)

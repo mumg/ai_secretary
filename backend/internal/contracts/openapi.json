@@ -4000,6 +4000,9 @@
                     },
                     "important_enabled": {
                       "type": "boolean"
+                    },
+                    "librechat_url": {
+                      "type": "string"
                     }
                   },
                   "required": [
