@@ -74,8 +74,6 @@ def fixtures(font):
             dest.writestr(item, data)
     save('shared-formulas.xlsx', replacement.getvalue())
 
-    writer = PdfWriter(); writer.add_blank_page(width=200, height=200)
-    buf = BytesIO(); writer.write(buf); save('blank.pdf', buf.getvalue())
     for password, name in [('secret', 'encrypted.pdf'), ('', 'encrypted-empty.pdf')]:
         secured = PdfWriter(); secured.add_blank_page(width=200, height=200); secured.encrypt(password)
         buf = BytesIO(); secured.write(buf); (output / name).write_bytes(buf.getvalue())

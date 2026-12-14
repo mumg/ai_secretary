@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -29,11 +30,17 @@ func TestPythonCompatibility(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.File+"/"+strconv.Itoa(test.Limit), func(t *testing.T) {
-			data, err := os.ReadFile("../../testdata/" + test.File)
-			if err != nil {
-				t.Fatal(err)
+			var input []byte
+			if test.File == "blank.pdf" {
+				input = blankPDF()
+			} else {
+				var err error
+				input, err = os.ReadFile("../../testdata/" + test.File)
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
-			result, err := Extract(context.Background(), data, filepath.Ext(test.File), "", test.Limit)
+			result, err := Extract(context.Background(), input, filepath.Ext(test.File), "", test.Limit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,6 +61,29 @@ func TestPythonCompatibility(t *testing.T) {
 		})
 	}
 }
+
+func blankPDF() []byte {
+	objects := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> >>",
+	}
+	var pdf bytes.Buffer
+	pdf.WriteString("%PDF-1.4\n")
+	offsets := make([]int, len(objects))
+	for i, object := range objects {
+		offsets[i] = pdf.Len()
+		fmt.Fprintf(&pdf, "%d 0 obj\n%s\nendobj\n", i+1, object)
+	}
+	xref := pdf.Len()
+	fmt.Fprintf(&pdf, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
+	for _, offset := range offsets {
+		fmt.Fprintf(&pdf, "%010d 00000 n \n", offset)
+	}
+	fmt.Fprintf(&pdf, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xref)
+	return pdf.Bytes()
+}
+
 func TestRejectInvalidDocuments(t *testing.T) {
 	for _, suffix := range []string{".pdf", ".docx", ".xlsx", ".txt"} {
 		if _, err := Extract(context.Background(), []byte("invalid"), suffix, "", 100); err == nil {
