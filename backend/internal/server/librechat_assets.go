@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"path"
@@ -25,6 +26,10 @@ func (s *Server) libreChatAssetsRoutes() {
 	packed := must(libreChatAssets.ReadFile("librechatui/client.zip"))
 	static := must(zip.NewReader(bytes.NewReader(packed), int64(len(packed))))
 	page := must(fs.ReadFile(static, "index.html"))
+	// Give modules and their relative imports a fresh URL when the client changes.
+	digest := sha256.Sum256(packed)
+	modules := fmt.Sprintf("assets/%x/", digest[:8])
+	page = bytes.ReplaceAll(page, []byte(`"./assets/`), []byte(`"./`+modules))
 	inlineScripts := regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindAllSubmatch(page, -1)
 	scriptSrc := "script-src 'self'"
 	for _, script := range inlineScripts {
@@ -56,9 +61,12 @@ func (s *Server) libreChatAssetsRoutes() {
 		w.Header().Set("Cache-Control", cache)
 		http.ServeContent(w, r, path.Base(name), time.Time{}, bytes.NewReader(data))
 	}
-	s.mux.HandleFunc("GET /librechat/assets/{file...}", func(w http.ResponseWriter, r *http.Request) {
+	serveAsset := func(w http.ResponseWriter, r *http.Request) {
 		asset(static, "assets/"+r.PathValue("file"), "public, max-age=3600", w, r)
-	})
+	}
+	for _, prefix := range []string{"assets/", modules} {
+		s.mux.HandleFunc("GET /librechat/"+prefix+"{file...}", serveAsset)
+	}
 	for _, name := range []string{"manifest.webmanifest", "theme-boot.json"} {
 		s.mux.HandleFunc("GET /librechat/"+name, func(w http.ResponseWriter, r *http.Request) {
 			asset(static, name, "no-cache", w, r)

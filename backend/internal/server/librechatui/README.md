@@ -8,3 +8,10 @@ The archive includes `index.html`, `assets/`, `theme-boot.json`, and
 its base to `/librechat/`, loads the sibling embedding files, and omits the
 upstream service-worker registration. The Go server serves these assets from
 its binary on the same origin as the rest of the application.
+
+The embedded client supports chats that Secretary saves before the first
+message. In `packages/chat/src/components/pane/view.ts`, `getChatPaneView`
+returns `empty` after the history request completes with zero messages for a
+saved conversation. `packages/chat/src/components/pane/ChatPane.tsx` renders
+that column as a flexible blank area above the composer. The corresponding
+code is `D0` and `T0` in the bundled `assets/chat-boot.DnLqksYT.js`.

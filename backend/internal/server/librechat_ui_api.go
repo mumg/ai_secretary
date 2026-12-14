@@ -37,6 +37,7 @@ func (s *Server) libreChatRoutes() {
 		"/keys":                                M{"expiresAt": nil},
 		"/agents/" + libreChatAgentID:          agent,
 		"/agents":                              M{"data": []M{agent}, "nextCursor": nil},
+		"/agents/chat/queued-turns":            M{"queuedTurns": []any{}, "capability": M{"supported": false}, "revision": 0},
 		"/agents/tools/web_search/auth":        M{"authenticated": false, "authTypes": []any{}},
 		"/prompts/groups":                      M{"promptGroups": []any{}, "has_more": false},
 		"/permissions/mcpServer/effective/all": M{},
@@ -70,6 +71,9 @@ func (s *Server) libreChatRoutes() {
 		}
 		if q.r.PathValue("second") == "subagents" {
 			return M{"parentConversationId": q.id("first"), "children": []any{}, "childrenTruncated": false}
+		}
+		if q.r.PathValue("second") == "background-tasks" {
+			return M{"conversationId": q.id("first"), "tasks": []any{}, "complete": true, "cancellable": false}
 		}
 		fail(404, "Not found")
 		return nil
