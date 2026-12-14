@@ -260,7 +260,18 @@ func TestMCPAgentInvokesCatalogWithoutLocalChatPlanner(t *testing.T) {
 	if names["tools.search"] {
 		t.Fatal("MCP must publish tool descriptions directly")
 	}
+	chat := M(call(t, s, "POST", "/api/v1/chat/sessions", M{"title": "Учебный чат"}, 201).(map[string]any))
 	space := tool(client, "workspace.open", M{"title": "Учебная область"}, false)
+	workspaceID := str(space, "workspace_id")
+	sessions := call(t, s, "GET", "/api/v1/chat/sessions?include_objects=true", nil, 200).([]any)
+	if len(sessions) != 1 || M(sessions[0].(map[string]any))["id"] != chat["id"] {
+		t.Fatal("Chat picker must only list the user conversation")
+	}
+	call(t, s, "GET", "/api/v1/chat/sessions/"+workspaceID, nil, 404)
+	call(t, s, "GET", "/librechat/api/messages/"+workspaceID, nil, 404)
+	if requests := call(t, s, "GET", "/api/v1/chat/requests", nil, 200).([]any); len(requests) != 0 {
+		t.Fatal("MCP workspace anchor appeared in chat history")
+	}
 	worker, stopWorker := context.WithCancel(t.Context())
 	workerDone := make(chan struct{})
 	go func() {

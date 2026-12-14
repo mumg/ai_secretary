@@ -2,7 +2,7 @@ package server
 
 func (q *request) newObjectCounts() M {
 	return q.one(`SELECT
- (SELECT count(*) FROM chat_requests WHERE session_id IS NOT NULL AND ` + unreadChatResult + `) AS chat,
+ (SELECT count(*) FROM chat_requests r JOIN chat_sessions s ON s.id=r.session_id WHERE s.context_type<>'mcp' AND ` + unreadChatResult + `) AS chat,
  (SELECT count(*) FROM meeting_results r LEFT JOIN meetings m ON m.id=r.calendar_meeting_id WHERE r.parent_result_id IS NULL AND r.viewed_at IS NULL AND btrim(coalesce(r.summary,''))<>'' AND coalesce(m.starts_at,r.starts_at)<=now()) AS results,
  (SELECT count(*) FROM tasks WHERE viewed_at IS NULL AND (status NOT IN ('COMPLETED','CANCELLED') OR notification_revision IS NOT NULL)) AS tasks,
  (SELECT count(*) FROM delegations WHERE viewed_at IS NULL AND (status NOT IN ('COMPLETED','CANCELLED') OR notification_revision IS NOT NULL)) AS delegations,

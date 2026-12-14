@@ -6,7 +6,7 @@ import (
 
 func (q *request) chatSession(id string) M {
 	textField(M{"id": id}, "id", 36, 36, true)
-	return q.chatSessionObjectTitle(q.one("SELECT s.*,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id AND "+unreadChatResult+") AS unread_count FROM chat_sessions s WHERE s.id::text=$1", id))
+	return q.chatSessionObjectTitle(q.one("SELECT s.*,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id AND "+unreadChatResult+") AS unread_count FROM chat_sessions s WHERE s.id::text=$1 AND s.context_type<>'mcp'", id))
 }
 
 // Resolve the object's current title for existing and newly created sessions.
@@ -167,7 +167,7 @@ func (s *Server) chatSessionRoutes() {
 			args = append(args, kind, id)
 			predicate += fmt.Sprintf(" AND context_type=$%d AND ($%d='' OR context_id::text=$%d)", len(args)-1, len(args), len(args))
 		}
-		rows := q.rows("SELECT s.*,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id) AS message_count,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id AND "+unreadChatResult+") AS unread_count FROM chat_sessions s WHERE true"+predicate+" ORDER BY updated_at DESC,id DESC LIMIT $1", args...)
+		rows := q.rows("SELECT s.*,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id) AS message_count,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id AND "+unreadChatResult+") AS unread_count FROM chat_sessions s WHERE s.context_type<>'mcp'"+predicate+" ORDER BY updated_at DESC,id DESC LIMIT $1", args...)
 		result := []M{}
 		for _, row := range rows {
 			result = append(result, project("ChatSessionRead", q.chatSessionObjectTitle(row)))

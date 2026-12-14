@@ -1903,7 +1903,9 @@ func (s *Server) llmRoutes() {
 	s.route("GET /api/v1/chat/requests", false, func(q *request) any {
 		limit := q.paramInt("limit", 100, 1, 500)
 		before := q.r.URL.Query().Get("before")
-		sql := "SELECT * FROM chat_requests WHERE true"
+		sql := `SELECT * FROM chat_requests WHERE NOT EXISTS (
+			SELECT 1 FROM chat_sessions s WHERE s.id=chat_requests.session_id AND s.context_type='mcp'
+		)`
 
 		args := []any{limit}
 		sessionID := q.r.URL.Query().Get("session_id")

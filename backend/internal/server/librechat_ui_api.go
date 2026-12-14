@@ -178,6 +178,7 @@ func (q *request) libreChatLatest(session string) M {
 	rows := q.rows(`SELECT r.*, r.session_id::text AS bound_session, t.turn_id::text, t.created_at AS turn_started,
        COALESCE(l.partial_answer,'') AS partial_answer
 FROM librechat_conversations c JOIN librechat_turns t USING (owner_id,conversation_id)
+JOIN chat_sessions s ON s.id=c.session_id AND s.context_type<>'mcp'
 JOIN chat_requests r ON r.id=t.request_id LEFT JOIN chat_request_live l ON l.request_id=r.id
 WHERE c.session_id=$1 ORDER BY t.created_at DESC,t.turn_id DESC LIMIT 1`, session)
 	if len(rows) == 0 {
