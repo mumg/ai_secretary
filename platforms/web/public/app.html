@@ -121,6 +121,15 @@
                   ×
                 </button>
               </div>
+              <div id="result-date-filter" class="result-date-filter" hidden>
+                <button id="result-date-open" type="button" aria-haspopup="dialog" aria-controls="result-calendar" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>
+                  </svg>
+                  <span id="result-date-label">Дата встречи</span>
+                </button>
+                <button id="result-date-clear" type="button" aria-label="Сбросить дату встречи" hidden>×</button>
+              </div>
               <button id="create-task" class="primary">＋ Новая задача</button>
             </div>
             <div id="delegation-filters" hidden>
@@ -268,6 +277,17 @@
         <span id="app-version"></span>
       </footer>
     </main>
+    <dialog id="result-calendar" class="result-calendar" aria-labelledby="result-calendar-month">
+      <div class="result-calendar-heading">
+        <button id="result-calendar-prev" type="button" aria-label="Предыдущий месяц">‹</button>
+        <h2 id="result-calendar-month" aria-live="polite"></h2>
+        <button id="result-calendar-next" type="button" aria-label="Следующий месяц">›</button>
+        <button id="result-calendar-close" type="button" aria-label="Закрыть календарь">×</button>
+      </div>
+      <div id="result-calendar-weekdays" class="result-calendar-grid" aria-hidden="true"></div>
+      <div id="result-calendar-days" class="result-calendar-grid" role="group" aria-labelledby="result-calendar-month"></div>
+      <p id="result-calendar-error" class="muted" role="status" hidden></p>
+    </dialog>
     <dialog id="task-dialog" aria-labelledby="form-title">
       <form id="task-form">
         <div class="dialog-heading">

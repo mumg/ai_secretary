@@ -70,6 +70,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const state = {
     tab: "tasks",
     q: "",
+    resultDay: "",
     order: "rank",
     archive: false,
     selected: null,
@@ -174,6 +175,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       : x.time_known === false
         ? tr("Время встречи неизвестно · письмо получено {0}", date(x.received_at))
         : interval(x);
+  const calendarLabel = (day, options) => new Intl.DateTimeFormat(
+    globalThis.SecretaryI18n?.locale || "ru-RU", {timeZone: "UTC", ...options},
+  ).format(new Date(`${day}T00:00:00Z`));
+  function resultDayFromURL(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return "";
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : "";
+  }
   const link = (url, title) =>
     C.safeURL(url)
       ? `<a href="${e(C.safeURL(url))}" target="_blank" rel="noopener noreferrer">${e(title)}</a>`
@@ -241,6 +250,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function saveLocation(replace = false, detailBack = false) {
     const params = new URLSearchParams({ tab: state.tab });
     if (state.q) params.set("q", state.q);
+    if (state.tab === "results" && state.resultDay) params.set("day", state.resultDay);
     if (state.order !== "rank") params.set("order", state.order);
     if (state.archive && ["tasks", "delegations"].includes(state.tab)) params.set("archive", "1");
     if (state.selected) {
@@ -293,6 +303,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     state.tab = tabs.includes(p.get("tab")) ? p.get("tab") : "tasks";
     state.q = (p.get("q") || "").slice(0, 200);
+    if (state.tab === "results") {
+      const day = resultDayFromURL(p.get("day"));
+      if (day !== state.resultDay) {
+        state.resultDay = day;
+        resetSearchRows();
+      }
+    }
     state.order = p.get("order") === "due" ? "due" : "rank";
     state.archive = p.get("archive") === "1" && ["tasks", "delegations"].includes(state.tab);
     const kind = p.get("kind"),
@@ -320,10 +337,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if([...$("chat-project").options].some(option=>option.value===state.chatScope))$("chat-project").value=state.chatScope;
   }
   function useLibreChat() {
-    return state.chat && !!state.librechatURL && !state.chatArchive &&
-      !state.chatSessions.find(session => session.id === state.chatSession)?.context_type;
+    return state.chat && !!state.librechatURL && !state.chatArchive;
   }
-  function showLibreChat() {
+  function showLibreChat(prompt) {
     const frame = $("librechat-frame");
     const conversation = state.chatSession || state.librechatPending || "";
     if (frame.hasAttribute("src") && frame.dataset.conversation === conversation) return;
@@ -331,6 +347,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (conversation) {
       url.pathname = url.pathname.replace(/\/c\/new\/?$/, `/c/${conversation}`);
       url.search = "";
+    }
+    if (prompt) {
+      url.searchParams.set("prompt", prompt);
+      url.searchParams.set("submit", "true");
     }
     url.searchParams.set("secretary_parent", location.origin);
     frame.dataset.conversation = conversation;
@@ -351,7 +371,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     state.librechatPendingUntil = Date.now() + 20000;
     void loadChat();
   });
-  function chrome() {
+  function chrome(chatPrompt) {
     document.querySelector('[data-tab="important"]').hidden = !state.importantEnabled;
     if (!state.configured && state.tab === "important") return;
     $("page-title").textContent = state.archive
@@ -374,6 +394,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     $("search").setAttribute("aria-label", $("search").placeholder);
     $("search-wrap").hidden = state.tab === "status";
     $("clear-search").hidden = !state.q;
+    renderResultDateFilter();
     $("memory-filters").hidden = state.tab !== "memory";
     $("delegation-filters").hidden = state.tab !== "delegations";
     $("delegation-status").querySelectorAll("option").forEach((option) => {
@@ -396,7 +417,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     $("chat-shell").hidden = !state.chat;
     $("chat-pane").hidden = !state.chat || embedded;
     $("librechat-pane").hidden = !embedded;
-    if (embedded) showLibreChat();
+    if (embedded) showLibreChat(chatPrompt);
     $("detail").hidden = state.chat;
     $("detail-error").hidden = state.chat || !$("detail-error").textContent;
   }
@@ -537,7 +558,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           ) +
           (x.supplement_count
             ? badge(tr("Дополнений: {0}", x.supplement_count))
-            : "") + (x.needs_summary_send ? badge(tr("Резюме не отправлено"), "warning") : ""),
+            : "") + (x.needs_summary_send ? badge(tr("Резюме не отправлено"), "warning") : "") +
+          (state.tab === "results" && state.resultDay && !x.calendar_meeting_id && x.time_known !== false ? badge(tr("Без связи с календарём")) : ""),
       };
     else if (row.kind === "memory") c = {title:x.title, sub:date(x.updated_at), preview:x.content, tags:badge(memoryStatus(x.status)) + badge(x.project_name || tr("Общая память"))};
     else if (row.kind === "thread")
@@ -572,7 +594,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           return h + card(row);
         })
         .join("") ||
-      `<div class="empty">${!v.loaded ? (v.failed ? tr("Не удалось загрузить.") : tr("Загрузка…")) : state.q ? tr("По запросу ничего не найдено.") : state.tab === "important" ? tr("Важных записей пока нет.") : tr("Здесь пока нет записей.")}</div>`;
+      `<div class="empty">${!v.loaded ? (v.failed ? tr("Не удалось загрузить.") : tr("Загрузка…")) : state.q ? tr("По запросу ничего не найдено.") : state.tab === "results" && state.resultDay ? tr("За этот день итогов нет.") : state.tab === "important" ? tr("Важных записей пока нет.") : tr("Здесь пока нет записей.")}</div>`;
     if (html !== renderedList) {
       const focused = document.activeElement?.closest("#list [data-open-id]")
         ?.dataset.openId;
@@ -601,7 +623,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     const tab = state.tab,
       v = view(),
-      signature = `${state.q}|${state.order}|${state.archive}|${$("delegation-assignee").value}|${$("delegation-status").value}|${$("delegation-due").value}`,
+      resultDay = tab === "results" ? state.resultDay : "",
+      signature = `${state.q}|${state.order}|${state.archive}|${$("delegation-assignee").value}|${$("delegation-status").value}|${$("delegation-due").value}|${resultDay}`,
       serial = ++listSerial;
     listController?.abort();
     listController = new AbortController();
@@ -665,7 +688,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         do {
           const limit = Math.min(100, target - items.length);
           page = await api(
-            `/${path}?${new URLSearchParams({ q: state.q, offset, limit, ...(tab === "delegations" ? { assignee: $("delegation-assignee").value, status: $("delegation-status").value, due: $("delegation-due").value, ...(state.archive ? { archive: "true" } : {}) } : {}) })}`,
+            `/${path}?${new URLSearchParams({ q: state.q, offset, limit, ...(resultDay ? { day: resultDay } : {}), ...(tab === "delegations" ? { assignee: $("delegation-assignee").value, status: $("delegation-status").value, due: $("delegation-due").value, ...(state.archive ? { archive: "true" } : {}) } : {}) })}`,
             { signal },
           );
           items.push(...page.items);
@@ -1159,9 +1182,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=session.id;
           state.chatSessions.unshift(session);state.chatRows=[];state.chatRowsSession=session.id;
           restoreChatDraft();renderChatSessions();renderChat();
-          await switchTab('chat');
-          if(analyze&&state.chatSession===session.id){
-            $("message").value=tr("Проанализируй, почему назначена эта задача или поручение. Используй core.assignments.explain с kind={0} и id={1}. Подготовь отчёт с основаниями, алгоритмом обработки, подтверждёнными фактами и ограничениями, предложением коррекции и обезличенным проверочным сценарием. Ничего не изменяй и не отправляй обращений.",selection.kind,selection.id);
+          const prompt = analyze ? tr("Проанализируй, почему назначена эта задача или поручение. Используй core.assignments.explain с kind={0} и id={1}. Подготовь отчёт с основаниями, алгоритмом обработки, подтверждёнными фактами и ограничениями, предложением коррекции и обезличенным проверочным сценарием. Ничего не изменяй и не отправляй обращений.",selection.kind,selection.id) : "";
+          await switchTab('chat', prompt);
+          if(prompt && state.chatSession===session.id && !useLibreChat()){
+            $("message").value=prompt;
             saveChatDraft();$("chat-form").requestSubmit();
           }
         }catch(error){toast(failText(error),true);}finally{button.disabled=false;if(explain)explain.disabled=false;}
@@ -1335,7 +1359,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     renderList();
   }
-  async function switchTab(tab) {
+  async function switchTab(tab, chatPrompt) {
     if (!tabVisible(tab)) return;
     clearTimeout(searchTimer);
     storeScroll();
@@ -1351,7 +1375,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     state.chatArchive = false;
     if (tab !== "chat") state.librechatPending = null;
     saveLocation();
-    chrome();
+    chrome(chatPrompt);
     renderList();
     $("list-scroll").scrollTop = old?.scroll || 0;
     state.detailKey = "";
@@ -1624,7 +1648,16 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           }, 1200);
         }
       }
-      if (!useLibreChat() && !sessions.some(session=>session.id===state.chatSession)) {
+      if (useLibreChat() && state.chatSession && !sessions.some(session => session.id === state.chatSession)) {
+        const id = state.chatSession;
+        const session = await api(`/chat/sessions/${encodeURIComponent(id)}`).catch(error => {
+          if (error.status !== 404) throw error;
+          return null;
+        });
+        if (revision !== chatRevision || state.chatSession !== id) return;
+        if (session) sessions.push(session);
+        else state.chatSession = null;
+      } else if (!useLibreChat() && !sessions.some(session=>session.id===state.chatSession)) {
         const oldKey=state.chatSession||"new:"+(state.chatScope||"");
         state.chatSession=sessions[0]?.id||null;state.chatRows=[];
         if(oldKey.startsWith("new:") && state.chatSession && chatFiles.items(oldKey).length) chatFiles.move(oldKey,state.chatSession);
@@ -2182,9 +2215,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   $("active-toggle").onclick = () => switchArchive(false);
   $("archive-toggle").onclick = () => switchArchive(true);
-  $("search").addEventListener("input", () => {
+  function resetSearchRows() {
+    Object.assign(view(), {rows: [], loaded: false, failed: false, hasMore: false});
+  }
+  function reloadSearch(delay, replaceLocation) {
     clearTimeout(searchTimer);
-    state.q = $("search").value;
     state.selected = null;
     listController?.abort();
     listSerial++;
@@ -2193,21 +2228,142 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     state.detailKey = "";
     state.detail = null;
     $("clear-search").hidden = !state.q;
-    saveLocation(true);
+    saveLocation(replaceLocation);
     setDetail(`<p class="empty">${tr("Выберите запись в результатах поиска.")}</p>`);
-    searchTimer = setTimeout(() => {
-      view().rows = [];
-      view().loaded = false;
-      view().hasMore = false;
+    const reload = () => {
+      resetSearchRows();
       renderList();
-      loadList();
-    }, 300);
+      void loadList();
+    };
+    if (delay) searchTimer = setTimeout(reload, delay);
+    else reload();
+  }
+  $("search").addEventListener("input", () => {
+    state.q = $("search").value;
+    reloadSearch(300, true);
   });
   $("clear-search").onclick = () => {
     $("search").value = "";
     $("search").dispatchEvent(new Event("input"));
     $("search").focus();
   };
+  const resultCalendar = $("result-calendar");
+  let resultCalendarMonth = "", resultCalendarRequest;
+  const todayForResults = () => dateInput(Date.now()).slice(0, 10);
+  const dayLabels = {day: "numeric", month: "long", year: "numeric"};
+  const calendarDay = (value) => value.toISOString().slice(0, 10);
+  function renderResultDateFilter() {
+    const label = tr("Дата встречи");
+    $("result-date-filter").hidden = state.tab !== "results";
+    $("result-date-label").textContent = state.resultDay
+      ? calendarLabel(state.resultDay, {day: "numeric", month: "long"})
+      : label;
+    $("result-date-open").setAttribute("aria-label", state.resultDay
+      ? `${label} · ${calendarLabel(state.resultDay, dayLabels)}`
+      : label);
+    $("result-date-clear").hidden = !state.resultDay;
+  }
+  function selectResultDay(day) {
+    if (resultCalendar.open) closeDialog(resultCalendar);
+    if (state.resultDay === day) return;
+    storeScroll();
+    state.resultDay = day;
+    renderResultDateFilter();
+    reloadSearch(0, false);
+    $("result-date-open").focus({preventScroll: true});
+  }
+  function focusResultCalendarDay(button) {
+    $("result-calendar-days").querySelector('[tabindex="0"]')?.setAttribute("tabindex", "-1");
+    button.tabIndex = 0;
+    button.focus({preventScroll: true});
+  }
+  function positionResultCalendar() {
+    if (!resultCalendar.open) return;
+    const anchor = $("result-date-open").getBoundingClientRect();
+    const left = Math.max(12, Math.min(anchor.left, innerWidth - resultCalendar.offsetWidth - 12));
+    const top = Math.max(12, Math.min(anchor.bottom + 6, innerHeight - resultCalendar.offsetHeight - 12));
+    resultCalendar.style.setProperty("--calendar-left", `${left}px`);
+    resultCalendar.style.setProperty("--calendar-top", `${top}px`);
+  }
+  async function renderResultMonth(month, focusDay = "") {
+    resultCalendarMonth = month;
+    resultCalendarRequest?.abort();
+    resultCalendarRequest = new AbortController();
+    const {signal} = resultCalendarRequest;
+    const first = new Date(`${month}-01T00:00:00Z`);
+    const offset = (first.getUTCDay() + 6) % 7;
+    const last = new Date(first);
+    last.setUTCMonth(last.getUTCMonth() + 1, 0);
+    const count = last.getUTCDate();
+    const today = todayForResults();
+    const initial = [focusDay, state.resultDay, today].find(day => day.startsWith(`${month}-`)) || `${month}-01`;
+    const grid = $("result-calendar-days");
+    $("result-calendar-month").textContent = calendarLabel(`${month}-01`, {month: "long", year: "numeric"});
+    errorBox("result-calendar-error", "");
+    grid.innerHTML = '<span aria-hidden="true"></span>'.repeat(offset) + Array.from({length: count}, (_, index) => {
+      const day = `${month}-${String(index + 1).padStart(2, "0")}`;
+      return `<button type="button" data-result-day="${day}" tabindex="${day === initial ? 0 : -1}" aria-label="${e(calendarLabel(day, dayLabels))}" aria-pressed="${day === state.resultDay}"${day === today ? ' aria-current="date"' : ""}>${index + 1}</button>`;
+    }).join("");
+    if (focusDay && resultCalendar.open) focusResultCalendarDay(grid.querySelector('[tabindex="0"]'));
+    positionResultCalendar();
+    try {
+      const marked = new Set(await api(`/meeting-results/calendar?${new URLSearchParams({month})}`, {signal}));
+      if (signal.aborted) return;
+      for (const button of grid.querySelectorAll("[data-result-day]")) {
+        if (!marked.has(button.dataset.resultDay)) continue;
+        button.dataset.hasResults = "";
+        button.setAttribute("aria-label", `${button.getAttribute("aria-label")} · ${tr("Есть итоги")}`);
+      }
+    } catch (error) {
+      if (!signal.aborted) errorBox("result-calendar-error", tr("Не удалось загрузить дни с итогами."));
+    }
+  }
+  function stepResultMonth(offset) {
+    const date = new Date(`${resultCalendarMonth}-01T00:00:00Z`);
+    date.setUTCMonth(date.getUTCMonth() + offset);
+    void renderResultMonth(calendarDay(date).slice(0, 7));
+  }
+  $("result-date-open").onclick = () => {
+    const day = state.resultDay || todayForResults();
+    $("result-calendar-weekdays").innerHTML = Array.from({length: 7}, (_, index) =>
+      `<span>${e(calendarLabel(`2024-01-0${index + 1}`, {weekday: "short"}))}</span>`,
+    ).join("");
+    void renderResultMonth(day.slice(0, 7));
+    openDialog("result-calendar");
+    $("result-date-open").setAttribute("aria-expanded", "true");
+    positionResultCalendar();
+    $("result-calendar-days").querySelector('[tabindex="0"]').focus({preventScroll: true});
+  };
+  $("result-date-clear").onclick = () => selectResultDay("");
+  $("result-calendar-prev").onclick = () => stepResultMonth(-1);
+  $("result-calendar-next").onclick = () => stepResultMonth(1);
+  $("result-calendar-close").onclick = () => closeDialog(resultCalendar);
+  resultCalendar.addEventListener("close", () => {
+    resultCalendarRequest?.abort();
+    $("result-date-open").setAttribute("aria-expanded", "false");
+  });
+  resultCalendar.addEventListener("click", event => {
+    const button = event.target.closest("[data-result-day]");
+    if (button) selectResultDay(button.dataset.resultDay);
+    if (event.target === resultCalendar) {
+      const rect = resultCalendar.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)
+        closeDialog(resultCalendar);
+    }
+  });
+  resultCalendar.addEventListener("keydown", event => {
+    const button = event.target.closest("[data-result-day]");
+    const offset = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7}[event.key];
+    if (!button || !offset) return;
+    event.preventDefault();
+    const date = new Date(`${button.dataset.resultDay}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + offset);
+    const day = calendarDay(date);
+    const next = $("result-calendar-days").querySelector(`[data-result-day="${day}"]`);
+    if (next) focusResultCalendarDay(next);
+    else void renderResultMonth(day.slice(0, 7), day);
+  });
+  window.addEventListener("resize", positionResultCalendar);
   $("sort").onchange = () => {
     state.order = $("sort").value;
     saveLocation(true);

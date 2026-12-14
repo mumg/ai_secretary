@@ -3312,6 +3312,16 @@
         "operationId": "list_meeting_results_api_v1_meeting_results_get",
         "parameters": [
           {
+            "name": "day",
+            "in": "query",
+            "description": "Meeting start date in the configured time zone.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
             "name": "offset",
             "in": "query",
             "required": false,
@@ -3359,6 +3369,53 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MeetingResultPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meeting-results/calendar": {
+      "get": {
+        "tags": [
+          "meeting-results"
+        ],
+        "summary": "List Dates with Meeting Results",
+        "operationId": "list_meeting_result_dates",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": true,
+            "description": "Calendar month in the configured time zone.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Meeting start dates with at least one result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "date"
+                  }
                 }
               }
             }

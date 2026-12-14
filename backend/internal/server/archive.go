@@ -42,6 +42,15 @@ func (q *request) pagination() (int, int, string) {
 	}
 	return offset, limit, query
 }
+func (q *request) resultCalendarDate(field, layout string) time.Time {
+	loc := q.now().Location()
+	value := q.r.URL.Query().Get(field)
+	day, err := time.ParseInLocation(layout, value, loc)
+	if err != nil || day.Format(layout) != value {
+		fail(422, "Invalid "+field+" for meeting results")
+	}
+	return day
+}
 func hash(value any) string {
 	b := must(json.Marshal(value))
 	return fmt.Sprintf("%x", sha256.Sum256(b))
@@ -287,10 +296,31 @@ func (s *Server) archiveRoutes() {
 	})
 	s.route("GET /api/v1/meetings/{id}/context", true, func(q *request) any { return q.meetingContext(q.id("id"), false) })
 	s.route("POST /api/v1/meetings/{id}/context/refresh", true, func(q *request) any { return q.meetingContext(q.id("id"), true) })
-	resultSQL := "SELECT r.*,e.analysis_state,e.raw_headers,e.occurred_at AS received_at,e.author,e.participants,coalesce(s.label,r.source_id) AS source_label FROM meeting_results r JOIN communication_events e ON e.id=r.source_event_id LEFT JOIN communication_sources s ON s.id=r.source_id LEFT JOIN meetings cm ON cm.id=r.calendar_meeting_id WHERE r.parent_result_id IS NULL AND coalesce(cm.starts_at,r.starts_at)<=now()"
+	const resultStart = "coalesce(cm.starts_at,r.starts_at)"
+	const resultKnownDate = "(cm.id IS NOT NULL OR r.origin_type<>'email_followup')"
+	const resultMeetings = " FROM meeting_results r LEFT JOIN meetings cm ON cm.id=r.calendar_meeting_id"
+	const resultVisible = " WHERE r.parent_result_id IS NULL AND " + resultStart + "<=now()"
+	const resultSQL = "SELECT r.*,e.analysis_state,e.raw_headers,e.occurred_at AS received_at,e.author,e.participants,coalesce(s.label,r.source_id) AS source_label" +
+		resultMeetings + " JOIN communication_events e ON e.id=r.source_event_id LEFT JOIN communication_sources s ON s.id=r.source_id" + resultVisible
+	s.route("GET /api/v1/meeting-results/calendar", false, func(q *request) any {
+		month := q.resultCalendarDate("month", "2006-01")
+		days := []string{}
+		for _, row := range q.rows("SELECT DISTINCT to_char("+resultStart+" AT TIME ZONE $3,'YYYY-MM-DD') AS day"+resultMeetings+resultVisible+
+			" AND "+resultKnownDate+" AND "+resultStart+">=$1 AND "+resultStart+"<$2 ORDER BY day", month, month.AddDate(0, 1, 0), month.Location().String()) {
+			days = append(days, str(row, "day"))
+		}
+		return days
+	})
 	s.route("GET /api/v1/meeting-results", false, func(q *request) any {
 		offset, limit, query := q.pagination()
-		rows := q.rows(resultSQL+" AND ($1='' OR "+searchClause("r", "$1")+" OR "+searchClause("cm", "$1")+" OR EXISTS(SELECT 1 FROM meeting_results c WHERE c.parent_result_id=r.id AND "+searchClause("c", "$1")+")) ORDER BY coalesce(cm.starts_at,r.starts_at) DESC,r.id DESC OFFSET $2 LIMIT $3", query, offset, limit+1)
+		sql := resultSQL + " AND ($1='' OR " + searchClause("r", "$1") + " OR " + searchClause("cm", "$1") + " OR EXISTS(SELECT 1 FROM meeting_results c WHERE c.parent_result_id=r.id AND " + searchClause("c", "$1") + "))"
+		args := []any{query, offset, limit + 1}
+		if q.r.URL.Query().Get("day") != "" {
+			day := q.resultCalendarDate("day", "2006-01-02")
+			sql += " AND " + resultKnownDate + " AND " + resultStart + ">=$4 AND " + resultStart + "<$5"
+			args = append(args, day, day.AddDate(0, 0, 1))
+		}
+		rows := q.rows(sql+" ORDER BY "+resultStart+" DESC,r.id DESC OFFSET $2 LIMIT $3", args...)
 		out := []M{}
 		for _, r := range rows {
 			out = append(out, q.resultRead(r, false))

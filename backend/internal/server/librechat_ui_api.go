@@ -96,7 +96,7 @@ FROM chat_requests r WHERE r.session_id=$1 ORDER BY r.created_at,r.id`, id)
 				parent = idPart
 			}
 			status := q.libreChatStatus(row)
-			if result := libreChatAnswer(status); result != "" {
+			if result := libreChatAnswer(status, ""); result != "" {
 				messages = append(messages, libreChatAssistantMessage(id, request, parent, result))
 				parent = request
 			}
@@ -224,16 +224,26 @@ func (q *request) libreChatViewed(row M) {
 	}
 }
 
-func libreChatAnswer(status M) string {
+func libreChatAnswer(status M, draft string) string {
+	dialogue := strings.Join(stringsArray(status["messages"]), "\n\n")
 	answer := str(status, "answer")
 	if answer == "" {
-		answer = str(status, "error")
+		draft = strings.TrimSpace(draft)
+		switch {
+		case draft == "":
+			answer = str(status, "error")
+		case !strings.HasPrefix(dialogue, draft) && !strings.HasSuffix(dialogue, "\n\n"+draft):
+			answer = draft
+		}
 	}
 	parts := []string{}
 	for _, page := range workflowRecords(status["pages"]) {
 		parts = append(parts, "!"+libreChatLink(str(page, "title"), str(page, "url")))
 	}
-	if answer != "" {
+	if dialogue != "" {
+		parts = append(parts, dialogue)
+	}
+	if answer != "" && dialogue != answer && !strings.HasSuffix(dialogue, "\n\n"+answer) {
 		parts = append(parts, answer)
 	}
 	for _, file := range workflowRecords(status["files"]) {
@@ -265,7 +275,6 @@ func (s *Server) libreChatStream(w http.ResponseWriter, r *http.Request) {
 	var emitted bool
 	var turn, published string
 	var userMessage M
-	pages := map[string]bool{}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	send := func(data M) {
@@ -275,9 +284,6 @@ func (s *Server) libreChatStream(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = fmt.Fprintf(w, "data: %s\n\n", body)
 		flusher.Flush()
-	}
-	delta := func(text string) {
-		send(M{"event": "on_message_delta", "data": M{"id": turn, "delta": M{"content": []M{{"type": "text", "text": text}}}}})
 	}
 	for {
 		var status, row, session M
@@ -321,26 +327,21 @@ AND (answer<>'' OR error IS NOT NULL) ORDER BY created_at DESC,id DESC LIMIT 1`,
 			w.Header().Set("X-Accel-Buffering", "no")
 			emitted = true
 			send(M{"created": true, "message": userMessage, "streamId": id})
-			send(M{"event": "on_run_step", "data": M{"stepIndex": 0, "id": turn, "type": "message_creation", "index": 0,
-				"stepDetails": M{"type": "message_creation", "message_creation": M{"message_id": row["id"], "content_type": "text"}},
-				"status":      "in_progress", "runId": row["id"], "created_at": libreChatMillis(row["turn_started"])}})
-		}
-		for _, page := range workflowRecords(status["pages"]) {
-			href := str(page, "url")
-			if !pages[href] {
-				delta("\n\n!" + libreChatLink(str(page, "title"), href) + "\n\n")
-				pages[href] = true
-			}
-		}
-		text := str(row, "partial_answer")
-		if strings.HasPrefix(text, published) && len(text) > len(published) {
-			delta(strings.TrimPrefix(text, published))
-			published = text
 		}
 		if libreChatTerminal(str(status, "state")) {
 			send(M{"final": true, "conversation": libreChatConversation(session), "title": session["title"], "requestMessage": userMessage,
-				"responseMessage": libreChatAssistantMessage(id, str(row, "id"), turn, libreChatAnswer(status)), "generationProtocolVersion": 1})
+				"responseMessage": libreChatAssistantMessage(id, str(row, "id"), turn, libreChatAnswer(status, "")), "generationProtocolVersion": 1})
 			return
+		}
+		// Synchronize the visible message because the draft can be cleared
+		// or rewritten between attempts.
+		text := libreChatAnswer(status, str(row, "partial_answer"))
+		if text != published {
+			send(M{"sync": true, "resumeState": M{
+				"conversationId": id, "userMessage": userMessage, "responseMessageId": row["id"],
+				"aggregatedContent": []M{{"type": "text", "text": text}},
+			}})
+			published = text
 		}
 		select {
 		case <-ctx.Done():

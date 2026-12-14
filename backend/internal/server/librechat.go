@@ -5,15 +5,14 @@ import "net/url"
 func (q *request) libreChatStatus(row M) M {
 	session := str(row, "bound_session")
 	state := q.chatWorkState(row)
-	answer := str(row, "answer")
-	if state == "waiting_user" || state == "paused" {
-		for _, message := range q.chatPublicDialogue(row["id"]) {
-			if message["role"] == "assistant" && !boolean(message, "is_operation") {
-				answer = str(message, "content")
-			}
+	q.chatPublicFailureFields(row)
+	messages := []string{}
+	for _, message := range q.rows(`SELECT title FROM chat_activity
+WHERE request_id=$1 AND kind IN ('assistant','pause') ORDER BY id`, row["id"]) {
+		if text := q.chatPublicFailureText(str(message, "title")); text != "" {
+			messages = append(messages, text)
 		}
 	}
-	q.chatPublicFailureFields(row)
 	pages := []M{}
 	for _, page := range q.rows(`SELECT v.id,p.page_key,p.title
 FROM chat_previews v
@@ -38,5 +37,5 @@ ORDER BY f.filename,f.id`, row["id"], row["turn_started"]) {
 			files = append(files, M{"name": file["filename"], "path": path, "url": path})
 		}
 	}
-	return M{"state": state, "answer": answer, "error": row["error"], "pages": pages, "files": files}
+	return M{"state": state, "answer": row["answer"], "error": row["error"], "messages": messages, "pages": pages, "files": files}
 }

@@ -4463,5 +4463,41 @@
   "Журнал включает переписку, контекст модели и результаты инструментов. В каталоге данных сервера logs/chat-history хранятся до 8 файлов по 32 МиБ.": {
     "en": "The log includes conversations, model context and tool results. The server keeps up to eight 32 MiB files under logs/chat-history in its data directory.",
     "zh": "日志包含对话、模型上下文和工具结果。服务器数据目录的 logs/chat-history 下最多保留 8 个文件，每个文件最多 32 MiB。"
+  },
+  "Дата встречи": {
+    "en": "Meeting date",
+    "zh": "会议日期"
+  },
+  "Сбросить дату встречи": {
+    "en": "Clear meeting date",
+    "zh": "清除会议日期"
+  },
+  "Предыдущий месяц": {
+    "en": "Previous month",
+    "zh": "上个月"
+  },
+  "Следующий месяц": {
+    "en": "Next month",
+    "zh": "下个月"
+  },
+  "Закрыть календарь": {
+    "en": "Close calendar",
+    "zh": "关闭日历"
+  },
+  "Без связи с календарём": {
+    "en": "No calendar link",
+    "zh": "未关联日历"
+  },
+  "За этот день итогов нет.": {
+    "en": "No meeting results for this day.",
+    "zh": "这一天没有会议纪要。"
+  },
+  "Есть итоги": {
+    "en": "Meeting results available",
+    "zh": "有会议纪要"
+  },
+  "Не удалось загрузить дни с итогами.": {
+    "en": "Could not load dates with meeting results.",
+    "zh": "无法加载有会议纪要的日期。"
   }
 }

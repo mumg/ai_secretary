@@ -49,6 +49,10 @@ func TestChatSectionsPublishBeforeEndAndKeepIntentPrivate(t *testing.T) {
 	if err != nil || result["category"] != "tools" || result["_message"] != "Проверю материалы.\n\nСохраняю область запроса." || result["answer"] != nil {
 		t.Fatal("intent and multiple public sections were not separated", result, err)
 	}
+	messages := workflowRecords(result["_messages"])
+	if len(messages) != 2 || messages[0]["content"] != "Проверю материалы." || messages[1]["content"] != "Сохраняю область запроса." {
+		t.Fatal("END without a newline must preserve the last public section", messages)
+	}
 }
 
 func TestChatSectionsEscapeLiteralCurrentMarkersAndIgnoreOtherIDs(t *testing.T) {

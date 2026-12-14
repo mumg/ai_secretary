@@ -316,6 +316,25 @@ p {
 .search-row .primary {
   flex-shrink: 0;
 }
+.result-date-filter {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  flex: none;
+}
+.result-date-filter button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  background: var(--panel);
+  white-space: nowrap;
+}
+.result-date-filter button:hover { background: var(--hover); }
+.result-date-filter svg { width: 16px; height: 16px; }
+.result-date-filter button:last-child { padding-inline: 9px; }
+.search-row:has(.result-date-filter:not([hidden])) { flex-wrap: wrap; }
+.search-row:has(.result-date-filter:not([hidden])) .search { min-width: min(100%, 130px); }
 /* Controls on the grey list pane sit on --bg: give them an elevated
    surface in the light theme so they don't merge with the pane. */
 html[data-theme="light"] .search,
@@ -1115,6 +1134,65 @@ dialog {
 }
 dialog::backdrop {
   background: var(--backdrop);
+}
+dialog.result-calendar {
+  width: 320px;
+  padding: 14px;
+}
+.result-calendar-heading {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.result-calendar-heading h2 {
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+}
+.result-calendar-heading button { padding: 4px 9px; }
+.result-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  text-align: center;
+}
+#result-calendar-weekdays { color: var(--muted); font-size: 12px; }
+#result-calendar-days button {
+  position: relative;
+  min-width: 0;
+  min-height: 34px;
+  padding: 3px 0 7px;
+  border-color: transparent;
+}
+#result-calendar-days button[aria-current="date"] { border-color: var(--line); }
+#result-calendar-days button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+#result-calendar-days button[data-has-results]::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(50% - 2px);
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+#result-calendar-days button[aria-pressed="true"]::after { background: currentColor; }
+#result-calendar-error { margin: 8px 0 0; }
+@media (min-width: 621px) {
+  dialog.result-calendar {
+    position: fixed;
+    inset: var(--calendar-top, 12px) auto auto var(--calendar-left, 12px);
+    margin: 0;
+  }
+  dialog.result-calendar::backdrop { background: transparent; }
+}
+@media (max-width: 620px) {
+  .search-row:has(.result-date-filter:not([hidden])) .search { flex-basis: 100%; }
 }
 .dialog-heading {
   display: flex;

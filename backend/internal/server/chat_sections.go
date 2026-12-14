@@ -231,6 +231,12 @@ func (p *chatSections) finish(resolvers ...func(M) (M, error)) (M, error) {
 	if !p.ended() {
 		return nil, fmt.Errorf("chat response ended without its END marker")
 	}
+	if !p.done {
+		if err := p.begin("END"); err != nil {
+			return nil, err
+		}
+		p.pending = ""
+	}
 	intent := M{"category": "conversation", "continuation_request_id": nil}
 	if p.hasIntent {
 		var err error
